@@ -1,0 +1,6 @@
+---
+__wherry_systemd_receiver_plugin_commits:
+  "0.3.0": bed01cdc83b0cfa766ca63aa15bfc6ced63ac45c
+  "0.4.0": 254a23b6df8b6c0e8f0b4c5e1a1d0c6e9bd6d73c
+# The release archives' architecture names for the host's.
+__wherry_systemd_receiver_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts.architecture] }}"

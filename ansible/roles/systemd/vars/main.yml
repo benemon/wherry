@@ -1,0 +1,7 @@
+---
+__wherry_systemd_plugin_commits:
+  "0.3.0": bed01cdc83b0cfa766ca63aa15bfc6ced63ac45c
+  "0.4.0": 254a23b6df8b6c0e8f0b4c5e1a1d0c6e9bd6d73c
+__wherry_systemd_examples: >-
+  {{ 'https://raw.githubusercontent.com/benemon/wherry-plugins/' ~
+  __wherry_systemd_plugin_commits[wherry_systemd_plugin_version] ~ '/examples/systemd' }}
