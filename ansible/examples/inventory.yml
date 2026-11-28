@@ -10,7 +10,7 @@ all:
     wherry_version: v0.1.8-rc.11
     wherry_nomad_plugin_version: "0.3.1"
     wherry_kubernetes_plugin_version: "0.3.0"
-    wherry_systemd_plugin_version: "0.3.0"
+    wherry_systemd_plugin_version: "0.4.0"
     wherry_tenant: acme
     wherry_broker: kafka.example.com:9093
     wherry_ca_cert: "{{ lookup('ansible.builtin.env', 'WHERRY_KAFKA_CA_CERT') }}"
