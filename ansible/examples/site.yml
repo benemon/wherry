@@ -88,8 +88,8 @@
                     agent: mock
                     config:
                       runtime:
-                        command: [/bin/sh, -c]
-                        args: [cd /wherry && exec /usr/local/bin/wherry dev mock]
+                        command: [/usr/local/bin/wherry]
+                        args: [dev, mock]
 
 - name: Enrol the wherry host
   hosts: controllers
