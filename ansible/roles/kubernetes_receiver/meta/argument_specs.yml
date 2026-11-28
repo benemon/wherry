@@ -9,7 +9,8 @@ argument_specs:
       - >-
         With wherry_kubernetes_receiver_state=absent, deletes the objects of the pinned receiver.yaml and of
         wherry_kubernetes_receiver_overlay_resources, and the Secrets and ConfigMaps the base's generators made, state
-        claim included.
+        claim included. Before the claims it deletes the Kubernetes plugin's agent pods that mount them, which stay
+        after their runs until the plugin's sweep.
     options:
       wherry_kubernetes_receiver_state:
         type: str
