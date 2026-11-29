@@ -2176,7 +2176,7 @@ Waits for a run to finish and collects it. Without `--timeout`, `result`
 waits until the run's recorded `task_ended_by` plus the ten-minute upload
 grace and 30 seconds, and at least one minute from now, so a finished run's
 result stays readable however late `result` runs. The
-[ten-minute upload grace](security.md#envelope-bounds) covers one large output.
+[ten-minute upload grace](security.md#envelope-bounds) covers one 5 GiB output.
 Several large S3
 outputs left by one run stopped at `task_ended_by` are not covered. A run
 recorded before `task_ended_by` was takes `2h10m` from its submission, the

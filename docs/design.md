@@ -44,7 +44,7 @@ profile is ready, so a task reaches only eligible loops.
 | `wherry.tenant.<tenant>.transcript` | receivers of the tenant's pools | the tenant's hosts | transcript chunks, output chunks |
 | `wherry.host.<tenant>.<host>` | that host | that host, receivers of the tenant's pools | its key |
 | `wherry.requests` | live hosts | the operator | hosts' credential requests |
-| `wherry.traces` | hosts, receivers and the operator | the operator | operator and receiver spans ([Tracing](tracing.md)) |
+| `wherry.traces` | receivers and the operator | the operator | operator and receiver spans ([Tracing](tracing.md)) |
 | `wherry.traces.<tenant>` | that tenant's hosts, receivers of its pools and the operator | that tenant's hosts and the operator | the tenant's spans ([Tracing](tracing.md)) |
 
 `wherry.operator` can also read and write every one of these topics
@@ -420,13 +420,24 @@ pool membership. A tenant's feed and transcript topics are created only by
 The transcript index follows the attempt rule used by `wherry host logs`.
 It keeps the highest attempt's line for a repeated sequence. Below that
 attempt's first sequence, it keeps earlier attempts' lines. The empty final
-chunk is not a line.
+chunk is not a line. Each finished attempt's `transcript_chunks` in the run
+detail is the count its terminal status carries. It counts the empty final
+chunk, so the page treats it as an estimate.
 
-Each indexed chunk must verify under the receiver's key history. It must name
-the run's tenant, pool and task hash. Its signer must be a receiver in the
-run's pool. The index is bound to the model's pool and task hash. A change to
-either drops it. A later key retirement drops indexes that contain the
-owner's chunks and increments `transcript_retracted`.
+An output chunk on the transcript topic is dropped by its JWS type before it
+is verified. Each indexed chunk must verify under the receiver's key history.
+It must name the run's tenant, pool and task hash. Its signer must be a
+receiver in the run's pool. The index is bound to the model's pool and task
+hash. A change to either drops it. A later key retirement drops indexes that
+contain the owner's chunks and increments `transcript_retracted`. A rotation
+read while a request was indexing is told from the request's key snapshot, and
+the index is dropped at the request's end.
+
+A run's chunks and its terminal status commit in one transaction but are read
+from two topics, so a terminal on the feed can show before its attempt's last
+chunks are stable on the transcript topic. `complete` waits for them. An open
+transaction pins the last stable offset of the tenant's whole transcript topic
+for up to the broker's transaction timeout.
 
 No tick tails transcript topics. The first request starts one minute before
 the earlier of the run's first record and admission. It records each
@@ -459,7 +470,7 @@ The model applies these limits while folding records:
 | `attempts` | 1,000,000 |
 | `echoes`, `cancels`, `opens`, `progress` | 200,000 each |
 | `bytes` | 512 MiB |
-| `response_bytes` | less than 8 MiB |
+| `response_bytes` | less than 8 MiB; a JSON response's runs list is cut by halves to fit |
 | `event_bytes` | 64 KiB |
 | `sessions` | 1,024 |
 

@@ -65,9 +65,10 @@ the acting hosts and receivers decide who may write at that time. A removed
 receiver's completed run remains. A still-credentialed receiver's status from
 a closed interval also remains. The view shows each such signed fact with its
 `signer`. The signer comes from the verified key owner in the configuration.
-It never comes from record text. Operator, progress and trace records are
-unsigned and authenticated by their topic. A held run therefore carries the
-progress topic as `source` and carries no signer.
+It never comes from record text, so a wrap the custodian signed naming another
+receiver is labelled with the custodian. Operator, progress and trace records
+are unsigned and authenticated by their topic. A held run therefore carries
+the progress topic as `source` and carries no signer.
 
 The view tails every host and receiver key topic before it folds each record
 batch. A key rotation is therefore seen within a tick. A retired key stops
@@ -88,12 +89,16 @@ labels and job names are not kept. The `run_bytes` cap includes message bytes.
 The run detail uses the highest attempt's terminal message as `reason`.
 Transcript lines are read on request from the tenant transcript topic.
 
-Names from configuration use their validated value. Unknown configured names
-show as `unknown`. Values from fixed sets show as `other` when outside the
-set. IDs and hashes must follow wherry's grammar. An invalid event ID is
-derived from the record digest. A record whose key is not a run ID is refused.
-An invalid output name shows as `(invalid name)`. The page renders all text
-with `textContent` under its Content-Security-Policy.
+No other string a record or span carries reaches a response, the stream or the
+log unless it is rebuilt from the operator's configuration or a fixed set. A
+tenant, pool, receiver, host, agent, model, profile or topic shows when the
+configuration, the pool's terms over the window or the topic names wherry
+derives from them name it, and as `unknown` otherwise. Values from fixed sets
+show as `other` when outside the set. IDs and hashes must follow wherry's
+grammar. An invalid event ID is derived from the record digest. A record whose
+key is not a run ID is refused. An invalid output name shows as
+`(invalid name)`. The page renders all text with `textContent` under its
+Content-Security-Policy.
 
 Failure classes are fixed. Start failures use `start-failure:dispatch`,
 `start-failure:platform` or `start-failure:input-too-large`. Failed and
@@ -143,7 +148,7 @@ carries `first` when the preceding response supplied it.
 
 | Response field | Meaning |
 | --- | --- |
-| `lines` | entries with `at`, `attempt`, `receiver`, signer, `seq` and `text` |
+| `lines` | entries with `at`, the record's append time; `attempt`; `receiver`, the signer's principal; `seq`, the line's byte offset in the agent's output; and `text` |
 | `raw`, `size` | the line is not valid UTF-8 |
 | `oversize`, `size` | the receiver omitted a line over 512 KiB |
 | `truncated`, `size` on a line | a line over 16 KiB was cut |
@@ -232,11 +237,11 @@ exception is a result's alone, and a span's attribute is not a result's; anythin
 dropped and marked. A span whose IDs are not their fixed length is skipped as malformed.
 
 Every request passes one guard before routing. The guard checks `Host`, then
-`Origin` when present, then the path and session cookie. An empty, dot or
-encoded dot or slash segment gets a fixed 404. `CONNECT` gets 405 and
-`OPTIONS *` gets 400. Guard and handler responses carry the fixed headers.
-Go's server answers an unreadable request, malformed line, oversized header
-or slow header itself with 400, 431 or 408.
+`Origin` when present, then the path, then the session cookie on the routes
+that need one. An empty, dot or encoded dot or slash segment gets a fixed 404.
+`CONNECT` gets 405 and `OPTIONS *` gets 400. Guard and handler responses carry
+the fixed headers. Go's server answers an unreadable request, malformed line,
+oversized header or slow header itself with 400, 431 or 408.
 
 Errors carry a fixed text. Request bodies, the token, the cookie and the request path are never logged; the log
 holds one line per request, the method as one of the fixed set (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`,

@@ -6,7 +6,7 @@ Upgrade wherry and its plugins in place, and uninstall a receiver or a host.
 
 Read this page's migration notes for record and key-file format changes.
 Check the [plugin pairing](plugins.md#which-platform-do-you-use) and the
-plugin protocol version before upgrading.
+[plugin protocol version](plugin-protocol.md#transport) before upgrading.
 Keep each receiver's local configuration, bundle and state directory.
 Verify the new binary as described in [Install the wherry CLI](install-cli.md).
 Every pre-1.0 format change is a clean break ([ADR-0032](design.md)).
@@ -67,37 +67,13 @@ Check that it worked: `wherry operator list tenants` no longer lists the host un
 Every command is its role word then a verb, one level deep, and the
 operator's resources are flags: `wherry operator <verb>` with `--pool POOL`,
 `--receiver RECEIVER`, `--tenant TENANT` or `--host HOST --tenant TENANT`.
-The commands below were renamed. The old forms fail with
+[Operator commands](commands.md#operator-commands) maps each renamed
+command's old form to its new one. The old forms fail with
 `unknown operator command`, and there are no aliases. Short flags are gone
-everywhere, and the option that lengthens a removal's wait is `--timeout`;
-the table gives each. Output
-and exit codes of every renamed command are unchanged. Update scripts that
-call the old forms; the plugin READMEs' and e2e scripts' examples follow with
-their next release.
-
-| Before | Now |
-| --- | --- |
-| `wherry operator tenant list` | `wherry operator list tenants`; `list hosts [--tenant T]` for its host lines |
-| `wherry operator receiver show RECEIVER` | `wherry operator show --receiver RECEIVER` |
-| `wherry operator pool apply POOL [-f PATH] [--dry-run]` | `wherry operator apply --pool POOL [--file PATH] [--dry-run]` |
-| `wherry operator receiver apply RECEIVER [-f PATH] [--dry-run]` | `wherry operator apply --receiver RECEIVER [--file PATH] [--dry-run]` |
-| `wherry operator receiver apply RECEIVER --force` | `wherry operator apply --receiver RECEIVER --force` |
-| `wherry operator tenant add TENANT` | `wherry operator add --tenant TENANT` |
-| `wherry operator tenant host add TENANT HOST` | `wherry operator add --host HOST --tenant TENANT` |
-| `wherry operator tenant host add TENANT HOST --force` | `wherry operator revoke --tenant TENANT --host HOST` |
-| `wherry operator tenant pool add TENANT POOL` | `wherry operator allow --tenant TENANT --pool POOL` |
-| `wherry operator tenant pool remove TENANT POOL` | `wherry operator deny --tenant TENANT --pool POOL` |
-| `wherry operator tenant remove TENANT` | `wherry operator remove --tenant TENANT` |
-| `wherry operator tenant host remove TENANT HOST [--wait D]` | `wherry operator remove --host HOST --tenant TENANT [--timeout D]` |
-| `wherry operator receiver remove RECEIVER [--wait D]` | `wherry operator remove --receiver RECEIVER [--timeout D]` |
-| `wherry operator pool suspend POOL` | `wherry operator suspend --pool POOL` |
-| `wherry operator pool resume POOL` | `wherry operator resume --pool POOL` |
-| `wherry operator pool rotate-key POOL [--suspect-key KID]...` | `wherry operator rotate --pool POOL [--suspect-key KID]...` |
-| `wherry operator tenant storage TENANT [-]` | `wherry operator storage --tenant TENANT [-]` |
-| `wherry operator tenant host refresh TENANT HOST` | `wherry operator rotate --tenant TENANT --host HOST --storage` |
-| `wherry host key rotate` | `wherry host rotate --key` |
-| `wherry receiver run --rotate-key` | `wherry receiver rotate --key`, a one-shot run while the receiver is stopped |
-| `wherry host logs RUN_ID -f` | `wherry host logs RUN_ID --follow` |
+everywhere, and the option that lengthens a removal's wait is `--timeout`.
+Output and exit codes of every renamed command are unchanged. Update scripts
+that call the old forms; the plugin READMEs' and e2e scripts' examples follow
+with their next release.
 
 [`wherry receiver rotate --key`](commands.md#wherry-receiver-rotate) is a
 one-shot: it runs while the receiver is stopped, takes the lock `run` holds on

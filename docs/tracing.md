@@ -99,7 +99,7 @@ and trace. A refused topic does not fail another topic's group.
 | Buffer | 256 records and 4 MiB per client; a receiver therefore has 512 records and 8 MiB across its two clients |
 | Acknowledgement | one second, including the produce request and delivery timeouts; unacknowledged records report `timeout` and are dropped |
 | Shutdown | two seconds to flush and close before the process closes its task-record client |
-| Batch | 1 MiB; one record has 256 bytes less for record and batch overhead |
+| Batch | 1 MiB, the topics' `max.message.bytes`; a record holds at most 1 MiB less 256 bytes |
 | Oversize trace | split by span into records under the trace key |
 | Oversize span | dropped as `oversize`; the rest of the export continues |
 | Missing topic | may report `timeout` when metadata lookup reaches the bound |
@@ -113,9 +113,10 @@ produces.
 
 A failed export logs its topic and a fixed class: a Kafka error name,
 `timeout`, `canceled`, `client closed`, `oversize` or `error`. It logs no span
-content. Each topic and class logs at most once a minute. Expected
-`UNKNOWN_TOPIC_OR_PARTITION` and `TOPIC_AUTHORIZATION_FAILED` refusals log at
-most once an hour. A failure outside an export logs
+content. Each topic and class logs at most once a minute. An
+`UNKNOWN_TOPIC_OR_PARTITION` or `TOPIC_AUTHORIZATION_FAILED` refusal that a
+topic not yet created or an ended entitlement explains logs at most once an
+hour, marked expected. A failure outside an export logs
 `tracing: export failed: error`.
 
 ## Trace context on the records

@@ -651,11 +651,11 @@ topic as holding passwords:
   often enough that undecided requests do not pile up
   ([Approve a host's credential request](operations-operator.md#approve-a-host-s-credential-request)).
 - A pass moves the topic's log start up to the oldest request still undecided
-  or under approval (`DeleteRecords`). That does not remove
-  it. Its bytes stay on the brokers' disks until the first request produced
-  more than a day after the segment began rolls the segment, and the next
-  retention check deletes the segment. On a quiet topic nothing bounds that
-  time. Whoever reads a broker's disk reads them.
+  or under approval (`DeleteRecords`). Records below the new log start can no
+  longer be fetched. Their bytes stay on the brokers' disks until the first
+  request produced more than a day after the segment began rolls the segment,
+  and the next retention check deletes the segment. On a quiet topic nothing
+  bounds that time. Whoever reads a broker's disk reads them.
 - A live host can write any record there, with any ID and any Kafka key, as
   often as its quota allows. A pass approves only a request signed with the
   current key of the host it names, and drops every other record, so a copy
@@ -675,11 +675,10 @@ and `revoke` does not change the host key:
 
 ### The operator lock
 
-`approve`, `reject`, `revoke`, `remove --host` and `remove --tenant` take an
-exclusive lock on `operator.lock` in the operator directory, held until they
-exit ([Concurrent operator commands](operations-operator.md#concurrent-operator-commands)).
-It is the only thing that keeps an approval apart from a `revoke` or removal
-of the same host: Kafka has no conditional update of a SCRAM credential. The
+The lock on `operator.lock`
+([Concurrent operator commands](operations-operator.md#concurrent-operator-commands))
+is the only thing that keeps an approval apart from a `revoke` or removal of
+the same host: Kafka has no conditional update of a SCRAM credential. The
 lock reaches the processes of one machine that open the same directory. It
 does not reach a clone of the operator directory, a synced copy of it, or
 another machine, and on a network mount only where the file system carries
@@ -718,12 +717,9 @@ is no sign that none is left. These are accepted limits:
   login succeeds, it has no ACLs, and the next operator command that converges
   deletes the credential.
 
-A host command logs in on its bundle's broker alone. Brokers apply an approved
-password in turn, so right after an approval another broker can refuse the
-password the host now uses until it has applied it. The client does not retry
-that refusal: the command fails naming the broker, and running it again
-succeeds. A running `wherry host mcp` keeps the password it started with and is
-restarted after an approval.
+A host command logs in on its bundle's broker alone and does not retry
+another broker's refusal of a password it has not applied yet
+([Rotate the Kafka password](operations-hosts.md#rotate-the-kafka-password)).
 
 "Every broker" in `revoke`'s and removal's login checks is every broker the
 cluster metadata lists. A fenced broker is not listed, as

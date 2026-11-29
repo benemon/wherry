@@ -2,7 +2,8 @@
 # The collection's role run, for the ./cmd/wherry/ entry of ci.yml's broker job: install, prepare, probe and run, in
 # that order, after the job's checkouts of wherry-plugins at WHERRY_PLUGIN_VERSION into wherry-plugins/ and of this
 # revision into wherry-plugins/wherry-src/. examples/site.yml and examples/retire.yml run with examples/inventory.yml,
-# which names the wherry release and plugin versions, and an inventory of this run's addresses, images and pins.
+# which names the plugin versions, and an inventory of this run's addresses, images and pins, whose wherry release is
+# the newest published one gh release list names.
 # Needs sudo, systemd, docker, Go and jq.
 set -euo pipefail
 src=$(cd "$(dirname "$0")/../.." && pwd)

@@ -1424,7 +1424,7 @@ writes, each with `v`, `kind` and `at_ms` (Unix milliseconds).
 | `enrolled` | `tenant`, `host`, `enrolment` | records the host's enrolment credential |
 | `approving` | `tenant`, `host`, `id`, `replaces`, `digest` | opens approval of the request payload whose digest it names |
 | `credential` | `tenant`, `host`, `id`, `replaces` | records the approved request as the host's current credential |
-| `rejected` | `tenant`, `host`, `id`, `replaces` | records the request as rejected |
+| `rejected` | `tenant`, `host`, `id`, `replaces`, `reason` | records the request as rejected |
 | `expired` | `tenant`, `host`, `id`, `replaces` | records the request as expired |
 | `suspend` | `pool` | suspends the pool ([Suspension](concepts.md#suspension)) |
 | `resume` | `pool` | resumes a suspended pool |
@@ -1542,8 +1542,8 @@ release. Otherwise a receiver that claims a submission:
     task credential has the target of one of the agent's credentials;
 12. rejects it when the host of the run's [git input](#git-input) is not
     one of the pool's current VCS hosts, and with `pool <pool> has no
-    storage for S3 inputs and outputs` when the run has S3 inputs or
-    outputs and the pool's terms have no `storage`;
+    storage for S3 inputs` when the run has S3 inputs and the pool's terms
+    have no `storage`;
 13. rejects it with `unsupported message part` when a `url` part appears
     in the message;
 14. writes the echo and the `claimed` status, its `task_topic` and

@@ -53,9 +53,9 @@ Summary always appears.
 After Summary, it prints one ready line per agent of each pool your tenant is entitled to:
 
 ```
+request <id> sent
 Summary  1 of 1
 Host key <key ID> registered
-request <id> sent
 Wrote /home/me/.config/wherry/config.yaml
 pool build agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN
 ```
