@@ -79,62 +79,44 @@ their feed grants do; the topic stays and expires by its retention
 
 ## Delivery
 
-Delivery is best-effort. Spans are batched by the OpenTelemetry SDK and
-exported through a trace client of the process's own: a second franz-go
-client built from the same broker, credentials and trust as the process's
-Kafka client, authenticated as the same principal. A host or operator command
-holds one trace client; a receiver holds two, one for the receiver and one for
-its custodian. Each trace client can open its own metadata and produce
-connections to the brokers. The trace client is connected in the
-background when tracing starts, so no submit waits for its session. It never
-creates a topic, keeps a small buffer (256 records, 4 MiB per trace client, so
-512 records and 8 MiB in a receiver) and produces
-without idempotence: a trace record is written once or dropped, never resent
-after its export has timed out. The process's own client, the one its task
-records go through, is never touched by tracing.
+Delivery is best-effort. The OpenTelemetry SDK batches spans and sends them
+through separate franz-go clients. These clients use the process's broker,
+credentials, trust and principal. Tracing never uses the process's task-record
+client.
 
-An export groups its spans by tenant and trace, produces every group in one
-call and waits for each record's acknowledgement or failure:
+| Process | Trace clients |
+| --- | --- |
+| host command | one host client |
+| operator command | one operator client |
+| receiver | one receiver client and one custodian client |
 
-- An export has one second to be acknowledged. The trace client's produce
-  request timeout and delivery timeout are that second too, both under the
-  two-second shutdown bound. A record the broker has not acknowledged by then
-  is failed by the client, reported as a `timeout` and dropped, and nothing is
-  retried beyond the client's own produce retries within the second.
-- A refused topic fails its own records alone: the other tenants' groups in
-  the same export are delivered.
-- A short process, a host command or an operator command, flushes its spans
-  and closes the trace client within two seconds before it closes its own
-  Kafka client; a receiver does the same when it stops. A refused or
-  unreachable broker adds at most those bounds to a command.
-- A topic that does not exist is reported as a `timeout` rather than
-  `UNKNOWN_TOPIC_OR_PARTITION` when the client is still asking the broker for
-  it at the bound.
-- The trace client batches at most 1 MiB on every role, the topics'
-  `max.message.bytes`, whatever the process's own client batches. A record
-  holds at most that less 256 bytes of record and batch overhead. A trace's
-  group over the limit is split by spans into as many records under its key;
-  a span over the limit alone is dropped and reported as `oversize` for its
-  topic, the rest of its export delivered.
+Each client connects in the background and can open its own metadata and
+produce connections. It creates no topic. An export groups spans by tenant
+and trace. A refused topic does not fail another topic's group.
 
-On a stall, a broker that answers produce requests with a retriable error or
-not at all, each export waits out its second, fails its records and reports
-one `timeout`; the next export starts with an empty buffer and is not failed
-by the earlier deadline. The spans of exports that time out are lost. The
-process's own produces, a submit on the host or a status on the receiver,
-go through its own client and are not delayed; the trace client's buffer cap
-bounds what a stall can hold. A broker that never answers holds a produce
-request for at most two seconds, the request timeout plus the client's one
-second of overhead, after which the request's records are failed.
+| Bound or failure | Result |
+| --- | --- |
+| Buffer | 256 records and 4 MiB per client; a receiver therefore has 512 records and 8 MiB across its two clients |
+| Acknowledgement | one second, including the produce request and delivery timeouts; unacknowledged records report `timeout` and are dropped |
+| Shutdown | two seconds to flush and close before the process closes its task-record client |
+| Batch | 1 MiB; one record has 256 bytes less for record and batch overhead |
+| Oversize trace | split by span into records under the trace key |
+| Oversize span | dropped as `oversize`; the rest of the export continues |
+| Missing topic | may report `timeout` when metadata lookup reaches the bound |
+| Stalled broker | the export fails after its bound; the next export starts with an empty buffer |
+| Unanswered produce request | held for at most two seconds, including client overhead |
 
-A failed export is logged with the topic and the error's class, the Kafka
-error name or `timeout`, `canceled`, `client closed`, `oversize` or `error`,
-and nothing of the spans: at most once a minute for each topic and class, every refused or
-timed-out topic of an export on its own line. A refusal a topic not yet created
-or an ended entitlement explains, `UNKNOWN_TOPIC_OR_PARTITION` or
-`TOPIC_AUTHORIZATION_FAILED`, is logged once an hour and marked expected. A
-failure that is no export's is logged as `tracing: export failed: error`,
-never with its own text.
+The clients produce without idempotence. They may retry within the one-second
+export bound. They never resend a record after the export times out. A trace
+record is written once or dropped. A tracing stall does not delay task-record
+produces.
+
+A failed export logs its topic and a fixed class: a Kafka error name,
+`timeout`, `canceled`, `client closed`, `oversize` or `error`. It logs no span
+content. Each topic and class logs at most once a minute. Expected
+`UNKNOWN_TOPIC_OR_PARTITION` and `TOPIC_AUTHORIZATION_FAILED` refusals log at
+most once an hour. A failure outside an export logs
+`tracing: export failed: error`.
 
 ## Trace context on the records
 

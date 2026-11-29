@@ -7,12 +7,14 @@ For a deployment across machines, follow [Install](install.md).
 
 ## Before you start
 
-You need Linux or macOS, Docker or Podman, and an installed agent harness.
-Without a harness, you can run the built-in mock agent instead.
-
-## Install wherry
-
-Install wherry on this machine, as [Install the wherry CLI](install-cli.md) shows.
+- Linux or macOS on `amd64` or `arm64`.
+- Docker or Podman. On macOS, Podman runs through `podman machine`.
+- An agent harness on `PATH`, `claude`, `codex` or `gemini`, logged in. You
+  can use the built-in mock agent without one.
+- Ports 4646, 4647, 4648 and 9093 free on 127.0.0.1. Storage also needs port
+  18080.
+- 1536 MB of memory for Kafka and enough memory for the agents. Storage
+  reserves another 2048 MB.
 
 ## Start your instance
 
@@ -24,20 +26,12 @@ is for development. Nomad's ACLs are off and every agent runs with your
 rights.
 [Dev commands](commands-dev.md#dev-commands) describes each command.
 
-### What your machine needs
+### 1. Install wherry
 
-- Linux or macOS, `amd64` or `arm64`, with wherry installed as
-  [Install wherry](#install-wherry) shows.
-- Docker or Podman that answers `docker version` or `podman version`. On
-  macOS, Podman runs through `podman machine`.
-- An agent harness on `PATH`, `claude`, `codex` or `gemini`, logged in.
-  Without one, use the mock agent, as step 1 shows.
-- Ports 4646, 4647, 4648 and 9093 free on 127.0.0.1, and 18080 with
-  storage.
-- 1536 MB of memory for Kafka, which its Nomad job reserves, and the
-  memory the agents use. Storage reserves 2048 MB more.
+Install wherry on this machine, as [Install the wherry CLI](install-cli.md)
+shows.
 
-### 1. Acquire
+### 2. Acquire
 
 ```sh
 wherry dev init
@@ -56,7 +50,7 @@ default agent when it finds more than one harness. `--agent NAME` chooses it.
 `--storage-enabled` adds S3 storage on 127.0.0.1:18080. The ceph-aio job's
 data lives in the container and goes with `down`.
 
-### 2. Start
+### 3. Start
 
 ```sh
 wherry dev up
@@ -93,7 +87,7 @@ They reach an agent only through its run.
 one [`agent.Containerfile`](https://github.com/benemon/wherry/blob/main/docs/agent.Containerfile)
 builds.
 
-### 3. Submit
+### 4. Submit
 
 ```sh
 wherry submit --prompt "List the files in your input directory."
@@ -105,7 +99,7 @@ not resolve. Each harness runs its own
 default model. `wherry submit` is a [shortcut](commands.md#shortcuts) for
 `wherry host submit`, as `wherry result` is for `wherry host result`.
 
-### 4. Wait
+### 5. Wait and check
 
 ```sh
 wherry result run-<id>
@@ -113,13 +107,10 @@ wherry result run-<id>
 
 `result` prints the agent's message once the run ends. `wherry logs run-<id>`
 prints its transcript.
-
-### Check that it worked
-
 Confirm that `result` prints the agent's response and exits successfully.
 Use `wherry host status RUN_ID` to inspect the terminal state.
 
-### 5. Stop
+### 6. Stop
 
 ```sh
 wherry dev down

@@ -23,6 +23,8 @@ systemd 0.4.0.
 
 ## Why Nomad
 
+One Nomad cluster can run containers, host processes and virtual machines
+side by side through its task drivers.
 The Nomad plugin passes each profile's driver settings to Nomad.
 You can define several profiles for the same plugin.
 Give each profile labels that describe its capabilities.

@@ -33,6 +33,35 @@ Restart a pool's receivers one at a time.
 A stopping key custodian needs a live successor to re-key its tasks.
 Follow [Stop a pool's key custodian](operations-receivers.md#stop-a-pool-s-key-custodian).
 
+## Upgrade and uninstall a receiver
+
+Each receiver page gives its platform's upgrade and uninstall steps.
+
+| Platform | Upgrade | Uninstall |
+| --- | --- | --- |
+| Nomad | [Upgrade](install-receiver-nomad.md#upgrade) | [Uninstall](install-receiver-nomad.md#uninstall) |
+| Kubernetes and OpenShift | [Upgrade](install-receiver-kubernetes.md#upgrade) | [Uninstall](install-receiver-kubernetes.md#uninstall) |
+| systemd | [Upgrade](install-receiver-systemd.md#upgrade) | [Uninstall](install-receiver-systemd.md#uninstall) |
+
+## Uninstall a host
+
+1. On the operator machine, in the working directory, remove the host:
+
+   ```sh
+   wherry operator remove --host HOST --tenant TENANT
+   ```
+
+   For this guide's host, that is `wherry operator remove --host laptop --tenant acme`.
+   [`remove --host`](commands.md#wherry-operator-remove) runs the host's revocation steps.
+
+2. After it succeeds, delete `~/.config/wherry/` on the laptop.
+   It holds `config.yaml`, `bundle.yaml` and `host.key`.
+3. Delete `~/claude-oauth-token` on the laptop when Set up a host made it and nothing else uses it.
+
+Removing the host does not revoke the Claude token.
+
+Check that it worked: `wherry operator list tenants` no longer lists the host under its tenant.
+
 ## Command grammar
 
 Every command is its role word then a verb, one level deep, and the
@@ -435,34 +464,6 @@ Upgrade a reader that reports this error.
 Host and receiver signing keys must be private JWKs.
 Follow the release's migration instructions when formats change.
 For a [deployment reset](operations-operator.md#reset-a-deployment), move incompatible keys aside before provisioning new identities.
-
-## Upgrade and uninstall a receiver
-
-Each receiver page gives its platform's upgrade and uninstall steps.
-
-| Platform | Upgrade | Uninstall |
-| --- | --- | --- |
-| Nomad | [Upgrade](install-receiver-nomad.md#upgrade) | [Uninstall](install-receiver-nomad.md#uninstall) |
-| Kubernetes and OpenShift | [Upgrade](install-receiver-kubernetes.md#upgrade) | [Uninstall](install-receiver-kubernetes.md#uninstall) |
-| systemd | [Upgrade](install-receiver-systemd.md#upgrade) | [Uninstall](install-receiver-systemd.md#uninstall) |
-
-## Uninstall a host
-
-1. On the operator machine, in the working directory, remove the host:
-
-   ```sh
-   wherry operator remove --host HOST --tenant TENANT
-   ```
-
-   For this guide's host, that is `wherry operator remove --host laptop --tenant acme`.
-   [`remove --host`](commands.md#wherry-operator-remove) runs the host's revocation steps.
-
-2. After it succeeds, delete `~/.config/wherry/` on the laptop.
-   It holds `config.yaml`, `bundle.yaml` and `host.key`.
-3. Delete `~/claude-oauth-token` on the laptop when Set up a host made it and nothing else uses it.
-Removing the host does not revoke the Claude token.
-
-Check that it worked: `wherry operator list tenants` no longer lists the host under its tenant.
 
 ## Outputs are required, `--git` returns a bundle, inputs go to S3 by size
 

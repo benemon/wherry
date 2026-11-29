@@ -602,11 +602,9 @@ file. With one set, it says the certificate is signed neither by the
 machine's trust store nor by the CA in `ca_cert` in that file, and asks for
 no key already set. Go's x509 error ends the message.
 
-Go's own `SSL_CERT_FILE` and `SSL_CERT_DIR`, no wherry setting, reach every
-Go program the shell that sets them starts: with either set, Go on macOS and
-Windows skips the platform verifier and trusts the named files alone, and on
-Linux the file stands in for the default bundle files while the default
-directories are still read unless `SSL_CERT_DIR` is set.
+`SSL_CERT_FILE` and `SSL_CERT_DIR` are Go's own variables; wherry has no
+equivalent setting. [`x509.SystemCertPool`](https://pkg.go.dev/crypto/x509#SystemCertPool)
+documents their platform behavior, including Linux's bundle files.
 
 ### Install a private CA
 
@@ -616,11 +614,9 @@ wherry alone as `ca_cert`. A renewal means the new certificate the same way
 while the brokers still present a chain the old one signs; no bundle and no
 password changes.
 
-- The machine's trust store, for every program on it. macOS: add it to the
-  System keychain and trust it for SSL, through Keychain Access or with
-  `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain broker-ca.pem`.
-  RHEL and its derivatives: copy it to `/etc/pki/ca-trust/source/anchors/`
-  and run `sudo update-ca-trust`.
+- The machine's trust store, for every program on it. Follow the platform's
+  instructions for [macOS](https://support.apple.com/guide/keychain-access/change-trust-settings-kyca11871/mac)
+  or [RHEL](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/securing_networks/using-shared-system-certificates_securing-networks).
 - `ca_cert`, for wherry's Kafka and S3 connections alone: `wherry host init
   BUNDLE --ca-cert @broker-ca.pem` on a host and `wherry operator init
   --ca-cert @broker-ca.pem` on the operator's machine write it; a receiver's
@@ -687,7 +683,8 @@ of the same host: Kafka has no conditional update of a SCRAM credential. The
 lock reaches the processes of one machine that open the same directory. It
 does not reach a clone of the operator directory, a synced copy of it, or
 another machine, and on a network mount only where the file system carries
-`flock` between clients, as Linux NFS does. Run these commands from one
+[`flock`](https://man7.org/linux/man-pages/man2/flock.2.html) between clients,
+as Linux NFS does. Run these commands from one
 directory on one machine.
 
 ### An upsert the broker makes later
@@ -729,9 +726,10 @@ succeeds. A running `wherry host mcp` keeps the password it started with and is
 restarted after an approval.
 
 "Every broker" in `revoke`'s and removal's login checks is every broker the
-cluster metadata lists. A fenced broker is not listed, so it is not asked, and
-keeps the credentials it had: a password it still accepts works there after
-`revoke`, as after a removal.
+cluster metadata lists. A fenced broker is not listed, as
+[KIP-631](https://cwiki.apache.org/confluence/display/KAFKA/KIP-631%3A+The+Quorum-based+Kafka+Controller)
+describes, so it is not asked, and keeps the credentials it had: a password
+it still accepts works there after `revoke`, as after a removal.
 
 ## Trace topics
 
