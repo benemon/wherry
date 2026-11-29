@@ -150,7 +150,7 @@ addressing serves, such as Ceph RGW, NooBaa or MinIO.
    encryption, store-managed or KMS. Every run's objects live under
    `wherry/<tenant>/<run>/` in it. Set a quota and a lifecycle rule on it
    ([Tenants](operations-operator.md#add-tenants-and-hosts)): a receiver's upload policy
-   is scoped to a run's output prefix, not to named objects.
+   covers the run's whole output prefix. It is not limited to named objects.
 
 2. Name it in the pool's [terms](configuration-operator.md#pool-terms). The endpoint is
    `https://` and the host, with `:port` when it is not 443, and no path.

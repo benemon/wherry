@@ -447,8 +447,8 @@ host loses its storage:
    and the same password; a rerun reports a refreshed bundle as current, so
    a run interrupted part way is run again for every host and converges.
 4. Hand each refreshed bundle to its host over a channel you trust. Ask the
-   host's user to run `wherry host init BUNDLE`, which replaces the host's
-   copy, and to restart the harness sessions that run `wherry host mcp`,
+   host's user to run `wherry host init BUNDLE`, which takes the new storage
+   pair and keeps the host's own password, and to restart the harness sessions that run `wherry host mcp`,
    which read the bundle at start. A host that maps the pool to credentials
    of its own in its configuration keeps using them. Ask its user to update
    those sources too.
@@ -457,5 +457,5 @@ host loses its storage:
 
 For a compromised host, the administrator disables the pair at once and
 accepts the outage: every host of the tenant loses storage until it holds a
-bundle with the new pair. Then run `wherry operator remove --host
-TENANT HOST` for the compromised host and the steps above for the rest.
+bundle with the new pair. Then run `wherry operator remove --host HOST
+--tenant TENANT` for the compromised host and the steps above for the rest.

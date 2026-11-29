@@ -59,7 +59,7 @@ carries `signer`, the principal of the key that verified it, `wherry.rcv.<receiv
 built from the configuration, never from the record's text: a wrap the custodian signed naming another receiver is
 labelled with the custodian. Operator, progress and trace records are unsigned; they are authenticated by their topic,
 written under `wherry.operator`'s or the receiver's ACL, so a run a receiver holds carries `source`, the progress
-topic it was read from, not a signer.
+topic it was read from. It carries no signer.
 
 The key topics of every receiver and host, ended or not, are tailed before each batch of records is folded, so a
 rotation is seen within a tick. A rotation retires a key from its append time; a record signed with it and appended
@@ -101,7 +101,7 @@ A receiver's runs in flight come from its progress records and its advertised co
 the model holds at the same or a higher attempt, or naming another tenant or task than the run's echo, is discarded;
 a live receiver's advertised count is its number in flight, the progress records supply identities up to that count,
 newest first, and the rest show as stale; where the count exceeds the identities the remainder shows as `in flight,
-not identified`. A stale or silent receiver's runs show as `unknown`, not ended. A released run that exhausted its
+not identified`. A stale or silent receiver's runs show as `unknown`. They are not shown as ended. A released run that exhausted its
 pool's delivery limit without a terminal shows as `no terminal recorded`.
 
 A run's S3 destination is the pool's `storage` in the terms in force when the run was admitted, from the terms
@@ -183,7 +183,7 @@ taken before a scan slot, so concurrent requests for one run take turns and a re
 
 ## Bounds
 
-The caps apply while reading, not after, and each reports in the model's `bounds` list when hit: a record count and
+The caps apply while reading. Each reports in the model's `bounds` list when hit: a record count and
 byte budget per read, a record over 2 MiB skipped before decoding, 50,000 runs kept with the oldest by last activity
 dropped, 400,000 digests, 10,000 records pending a key or an echo, 10,000 topics, 8 MiB per JSON response with the
 runs list cut by halves to fit, 64 KiB per stream event, 1,024 sessions with the oldest dropped. The retained state is
@@ -252,7 +252,7 @@ failed tick logs its error class alone, a Kafka error's name, `timeout`, `cancel
 ## Behind a reverse proxy
 
 To use the view from another machine, run it on the operator's host behind a reverse proxy that terminates TLS,
-such as HAProxy, nginx, Caddy or an OpenShift Route, and tell it the origin the proxy serves:
+such as HAProxy, nginx or Caddy, and tell it the origin the proxy serves:
 
 ```sh
 wherry operator view --dir /srv/wherry/operator --port 8440 --external-url https://wherry-view.example.com

@@ -69,8 +69,8 @@ tenant is refused by the broker with `TOPIC_AUTHORIZATION_FAILED` and lands
 nowhere; a host's spans all carry its tenant, so none routes to
 `wherry.traces` and no host is granted there. The same holds the other way:
 any host of a tenant can write that tenant's topic, so a span is evidence of
-timing, not of a run's state; the signed records on the tenant feed stay the
-authority for what happened. Every host of a tenant reads all its tenant's
+timing. The signed records on the tenant feed stay the authority for a run's
+state. Every host of a tenant reads all its tenant's
 retained spans, other hosts' runs included, and keeps reading them after an
 entitlement ends, so it sees the spans of runs finishing then. Tenant removal
 revokes the hosts' grants, and the receivers' follow the ended entitlement as
@@ -183,9 +183,9 @@ error's text.
 ## Attributes
 
 Every span, event and link attribute is one of these keys. The list is
-enforced by the tests of each role, which check every exported span against
-it and search the spans for sentinel values, not by a filter at export: a span
-is built only from fixed keys and values the role already holds.
+enforced by the tests of each role. They check every exported span against
+the list and search the spans for sentinel values. No filter runs at export.
+A span is built only from fixed keys and values the role already holds.
 
 | Key | Value |
 | --- | --- |

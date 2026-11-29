@@ -214,9 +214,9 @@ admission: a malformed first task can win its run and then fail at open with
   `start_by_limit` plus six hours and ten minutes must not exceed 7 days.
   The host signs with its static storage credential, so the 7-day ceiling
   and those deadlines are the only bounds on a link or a policy.
-- **Accepted residual: the policy.** The policy is scoped to the run's output
-  prefix, not to named objects, so a receiver that holds it, compromised or
-  not, can create any number of objects of up to 5 GiB under that prefix, or
+- **Accepted residual: the policy.** The policy covers the run's whole output
+  prefix. A receiver that holds it, including a compromised receiver, can
+  create any number of objects of up to 5 GiB under that prefix, or
   overwrite the run's own outputs, until `task_ended_by` plus 10 minutes. It
   cannot read, list or delete, nor reach another run's prefix. The host
   downloads only what the result lists, at the key of its name, and only
@@ -538,10 +538,9 @@ Kafka implies `Describe` by `Read`, `Write` and `Alter`, and
 so on the cluster and the topics `init` grants neither. On the pool groups
 `AlterConfigs` implies `DescribeConfigs` alone, and describing a share
 group's state needs `Describe`, so `init` grants it there. `operator check`
-reports any of these grants that is missing. On an install set up before
-host credential rotation, a re-run of `init` grants `Delete` on
-`wherry.requests` and creates the topic
-([Upgrade](upgrade.md#host-credential-rotation)). On an install set up before the
+reports any of these grants that is missing. An install set up before host
+credential rotation must be [reset](operations-operator.md#reset-a-deployment)
+before this release can read its records. On an install set up before the
 group `Describe` it reports `missing DESCRIBE ACL on p- for wherry.operator`;
 a re-run of `init` grants it, and creates the trace topics, as
 [Upgrade](upgrade.md#trace-topics-and-the-operator-s-group-grant) describes.
@@ -655,8 +654,8 @@ topic as holding passwords:
   the topic has `retention.ms=-1`, so nothing ages out on its own. Run a pass
   often enough that undecided requests do not pile up
   ([Approve a host's credential request](operations-operator.md#approve-a-host-s-credential-request)).
-- After the pass that decides a request, no client can fetch it: the pass
-  moves the topic's log start past it (`DeleteRecords`). That does not remove
+- A pass moves the topic's log start up to the oldest request still undecided
+  or under approval (`DeleteRecords`). That does not remove
   it. Its bytes stay on the brokers' disks until the first request produced
   more than a day after the segment began rolls the segment, and the next
   retention check deletes the segment. On a quiet topic nothing bounds that

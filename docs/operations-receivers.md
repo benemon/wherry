@@ -169,7 +169,7 @@ receiver after its held runs end, so its platform restarts it on the new record.
 `wherry_profile_ready` names each configured profile's signature topic and
 whether its latest local readiness evaluation included it in the ready
 offers; `show` maps a topic to its labels. It describes the desired
-subscription when claiming is permitted, not live Kafka membership. It
+subscription when claiming is permitted. It does not report live Kafka membership. It
 reflects the latest completed local offer evaluation: advertisements are
 scheduled every 30 seconds, but each profile's sweep and readiness check run
 in turn, each bounded by the advertise interval, so an evaluation can be
@@ -204,7 +204,7 @@ idle client when it observes the gate closed. An in-flight poll may still
 return a task, which goes through the admission checks.
 After an advertisement makes a profile ready, that profile's loops rejoin, unless its pool is suspended (`wherry_claim_gated{reason="suspended"}`) or it holds a [pending run](#a-receiver-with-a-pending-run) (`wherry_claim_gated{reason="pending_run"}`); closing waits for the in-flight fetch, and joining takes about one share group heartbeat (`group.share.heartbeat.interval.ms`, 5 seconds by default) before the new member can fetch.
 Its held runs keep running, renewing and reading cancels.
-`wherry_claim_gated{reason="no_ready_offer"}` is 1 while it has no ready offer; it reports a restriction on opening new polls, not observed polling.
+`wherry_claim_gated{reason="no_ready_offer"}` is 1 while it has no ready offer. It reports a restriction on opening new polls. It does not report observed polling.
 
 Each advertisement logs a line for every profile whose plugin reports it not ready:
 
@@ -240,7 +240,7 @@ A receiver that observes any held run pending stops claiming:
 - It claims again only when no held run is pending.
 - Its held runs keep running, renewing and reading cancels.
 
-`wherry_claim_gated{reason="pending_run"}` is 1 while it holds a pending run; it reports a restriction on opening new polls, not observed polling.
+`wherry_claim_gated{reason="pending_run"}` is 1 while it holds a pending run. It reports a restriction on opening new polls. It does not report observed polling.
 
 A receiver holds at most the sum of its profiles' effective replicas in records,
 with each profile's fresh tasks bounded by its replicas. Redelivery can adopt a

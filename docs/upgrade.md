@@ -4,10 +4,12 @@ Upgrade wherry and its plugins in place, and uninstall a receiver or a host.
 
 ## Before you start
 
-Read the [release notes](https://github.com/benemon/wherry/releases) for compatibility requirements.
-Check record formats, key file formats and the plugin protocol version.
+Read this page's migration notes for record and key-file format changes.
+Check the [plugin pairing](plugins.md#which-platform-do-you-use) and the
+plugin protocol version before upgrading.
 Keep each receiver's local configuration, bundle and state directory.
 Verify the new binary as described in [Install the wherry CLI](install-cli.md).
+Every pre-1.0 format change is a clean break ([ADR-0032](design.md)).
 
 ## Upgrade wherry
 
@@ -36,7 +38,7 @@ Follow [Stop a pool's key custodian](operations-receivers.md#stop-a-pool-s-key-c
 Every command is its role word then a verb, one level deep, and the
 operator's resources are flags: `wherry operator <verb>` with `--pool POOL`,
 `--receiver RECEIVER`, `--tenant TENANT` or `--host HOST --tenant TENANT`.
-The commands below are renamed in a clean break: the old forms fail with
+The commands below were renamed. The old forms fail with
 `unknown operator command`, and there are no aliases. Short flags are gone
 everywhere, and the option that lengthens a removal's wait is `--timeout`;
 the table gives each. Output
@@ -79,8 +81,7 @@ match on them.
 
 ## Host credential rotation
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains. This release reads only the `wherry.operator`
+This release reads only the `wherry.operator`
 records it writes, so an existing deployment is reset
 ([Reset a deployment](operations-operator.md#reset-a-deployment)) and its
 hosts enrolled again. `wherry operator revoke --tenant TENANT --host HOST`
@@ -88,11 +89,8 @@ replaces `add --host --force`, which is gone.
 
 ## Collected outputs and non-git continue
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains.
-
-- `result` records every verified output, not the `changes.bundle` alone, in
-  the run's local record, merged by name with the outputs an earlier `result`
+- `result` records every verified output in the run's local record. This
+  includes outputs beyond `changes.bundle`. They are merged by name with the outputs an earlier `result`
   recorded, and fails with `record outputs` when it cannot, after it has
   written and listed the outputs.
 - A run record an earlier release wrote with a collected bundle, one holding
@@ -117,9 +115,6 @@ compatibility path remains.
 
 ## Nested input names and plugin protocol 13
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains.
-
 - An input file's name may be a relative path of portable segments joined by
   `/`, as an output's name is, so inputs keep their directory structure. No
   input name is a directory of another, among input files, S3 inputs and
@@ -133,8 +128,7 @@ compatibility path remains.
 
 ## Broker trust
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains. wherry distributes no CA: bundles carry no `ca`,
+wherry distributes no CA: bundles carry no `ca`,
 and the `ca_file` of a host, receiver or operator configuration is now
 `ca_cert`, holding the CA's PEM text itself, beside the machine's
 trust store ([Broker and S3 trust](security.md#broker-and-s3-trust)). The new
@@ -361,9 +355,9 @@ older one while a cancelled run's record is kept.
 
 From v0.1.3 a run's A2A `contextId` need not be its own run ID.
 [`wherry host submit --continue`](commands.md#wherry-host-submit) gives a
-run the context of the run it continues, and every run that loses its pool
-key before it starts is resubmitted with its original's `contextId`, not the
-replacement's own ID. Receivers, custodians and hosts before v0.1.3 reject a
+run the context of the run it continues. Every run that loses its pool key
+before it starts is resubmitted with its original's `contextId`. The
+replacement's ID is not used. Receivers, custodians and hosts before v0.1.3 reject a
 record whose `contextId` is not its run ID:
 
 - A receiver or custodian before v0.1.3 rejects such a submission without a
@@ -387,8 +381,8 @@ Upgrade in this order:
    directory, and restart each `wherry host mcp` server.
 3. Then use `--continue`.
 
-A host upgraded before its receivers breaks the resubmission of every run
-that loses its pool key, not only of continued runs.
+A host upgraded before its receivers breaks the resubmission of continued
+runs and every other run that loses its pool key.
 
 ## Trace topics and the operator's group grant
 
@@ -466,17 +460,11 @@ Each receiver page gives its platform's upgrade and uninstall steps.
 2. After it succeeds, delete `~/.config/wherry/` on the laptop.
    It holds `config.yaml`, `bundle.yaml` and `host.key`.
 3. Delete `~/claude-oauth-token` on the laptop when Set up a host made it and nothing else uses it.
-4. On the operator machine, delete `bundles/hosts/<tenant>/<host>.bundle`.
-   Host removal does not delete it.
-
 Removing the host does not revoke the Claude token.
 
 Check that it worked: `wherry operator list tenants` no longer lists the host under its tenant.
 
 ## Outputs are required, `--git` returns a bundle, inputs go to S3 by size
-
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains.
 
 - Every declared output is required. `--output NAME:required` and the MCP
   output member `required` are refused with `outputs are always required;
