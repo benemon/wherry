@@ -8,7 +8,8 @@ For a deployment across machines, follow [Install](install.md).
 ## Before you start
 
 - Linux or macOS on `amd64` or `arm64`.
-- Docker or Podman. On macOS, Podman runs through `podman machine`.
+- Docker or Podman on `PATH` that answers `docker version` or
+  `podman version`. On macOS, Podman runs through `podman machine`.
 - An agent harness on `PATH`, `claude`, `codex` or `gemini`, logged in. You
   can use the built-in mock agent without one.
 - Ports 4646, 4647, 4648 and 9093 free on 127.0.0.1. Storage also needs port

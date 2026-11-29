@@ -48,24 +48,24 @@ clones itself.
    bucket by themselves. With `--git`, the agent's commits come back as
    `changes.bundle` unless `--git-changes` says `patch` or `none`. Keep working.
 3. `wherry result <run-id>` blocks until the run ends (until the run's end-by
-   time plus about ten minutes by default), then writes each returned output, S3 outputs included,
-   prints an `output=<name> path=<path>` line for each, and prints the
-   agent's reply last. Its exit status is 0 for
-   `TASK_STATE_COMPLETED`, 2 failed, 3 canceled, 4 rejected,
-   6 timed out and 1 when it could not wait or collect. Start it in the
-   background right after submitting, where your harness reports background command completion: its
+   time plus about ten minutes by default), then writes each returned output, S3
+   outputs included, prints an `output=<name> path=<path>` line for each, and
+   prints the agent's reply last. Its exit status is 0 for
+   `TASK_STATE_COMPLETED`, 2 failed, 3 canceled, 4 rejected, 6 timed out and 1
+   when it could not wait or collect. Start it in the background right after
+   submitting, where your harness reports background command completion: its
    completion is how you learn the run ended.
 4. `submit` refuses with the prefix `auth required: credential NAME` when the
-   host has no source for a credential the agent requires or the task names.
-   It says either that the credential is absent from the host configuration,
-   or that its catalog variable is unset and the configuration names no
-   source. It names the credential when its source fails. A run whose agent needs a credential it lacks ends
-   `TASK_STATE_FAILED`, and its message names the credential. The host
-   sends every credential it can resolve, so the run went without one the
-   host could not resolve when it submitted. When `wherry host receivers`
-   no longer shows `status=missing` for the credential, a source or variable arrived
-   since: submit again with `--credential <name>`, so the new submit fails
-   when the host cannot resolve it.
+   host has no source for a credential the agent requires or the task names. It
+   says either that the credential is absent from the host configuration, or
+   that its catalog variable is unset and the configuration names no source. It
+   names the credential when its source fails. A run whose agent needs a
+   credential it lacks ends `TASK_STATE_FAILED`, and its message names the
+   credential. The host sends every credential it can resolve, so the run went
+   without one the host could not resolve when it submitted. When
+   `wherry host receivers` no longer shows `status=missing` for the credential,
+   a source or variable arrived since: submit again with `--credential <name>`,
+   so the new submit fails when the host cannot resolve it.
    Otherwise tell the user which credential it names, and to run
    `wherry host init`, which asks for a source for it (a file, an environment
    variable or a command), or to add one under `credentials` in their wherry
@@ -97,14 +97,15 @@ clones itself.
    `wherry logs --follow <run-id>` prints them as the agent runs until the run ends.
 
 Where the `wherry` MCP server (`wherry host mcp`) is configured, its tools do the
-same: `receivers`, `submit`, `status`, `result`, `cancel`, `events`
-and `logs`. Its `submit` returns `command`,
-the `wherry result` command to start in the background. Its `result` tool
-waits up to 45 seconds; call it again while the reply carries `retry_after`. Its `logs`
-returns a page of lines; call it again with `next_offset` while it is set.
+same: `receivers`, `submit`, `status`, `result`, `cancel`, `events` and `logs`.
+Its `submit` returns `command`, the `wherry result` command to start in the
+background. Its `result` tool waits up to 45 seconds; call it again while the
+reply carries `retry_after`. Its `logs` returns a page of lines; call it again
+with `next_offset` while it is set.
 
 For a short run, use `wherry submit --wait` to submit and collect in one
-command, which exits with `wherry result`'s exit codes, with `--outputs-dir <dir>` when needed. In MCP, set submit's `wait` to
-`true` only when the run is expected to finish within 45 seconds. Read its
-nested `result`, or its sanitised `error` after publish; `command` collects
-later. For longer runs submit first and call `result` separately.
+command, which exits with `wherry result`'s exit codes, with
+`--outputs-dir <dir>` when needed. In MCP, set submit's `wait` to `true` only
+when the run is expected to finish within 45 seconds. Read its nested `result`,
+or its sanitised `error` after publish; `command` collects later. For longer
+runs submit first and call `result` separately.

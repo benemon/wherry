@@ -994,10 +994,9 @@ topics, captures each one's end offset, reads each as `wherry.operator`
 through that offset, and lists every retained task record whose submit
 wrap's `kid` is one of the suspect keys. The listing is an inventory of the
 topics that existed when the scan started. Other topics may be created after
-it. Without
-`--suspect-key` the suspect key is the key the current snapshot names when
-the command starts; the command refuses when the pool has no snapshot or its
-current snapshot does not verify. A task record is listed whether or not its
+it. Without `--suspect-key` the suspect key is the key the current snapshot
+names when the command starts; the command refuses when the pool has no
+snapshot or its current snapshot does not verify. A task record is listed whether or not its
 signature verifies. The output names runs, tenants and credentials, and
 holds no credential value:
 
@@ -1272,14 +1271,14 @@ plugin's raw standard error that go-plugin relays, and profile configure,
 sweep and readiness errors carry the
 [marker](security.md#credential-envelopes) of each credential value
 delivered to a run the receiver holds, and of each [platform
-credential](configuration-receiver.md#platform-credentials) value, in place of the
-value. On
-`SIGINT` or `SIGTERM` it stops claiming, closes its idle claims and lets
-each held run go on for up to the local configuration's
+credential](configuration-receiver.md#platform-credentials) value, in place of
+the value. On `SIGINT` or `SIGTERM` it stops claiming, closes its idle claims
+and lets each held run go on for up to the local configuration's
 [`drain_timeout`](configuration-receiver.md#drain-timeout-and-the-stop-window),
 default `20s` without a file and `0s` when a file leaves it out
-([Without a file](configuration-receiver.md#without-a-file)). It then commits the pending transcript of each run still
-held, releases their tasks and exits, leaving their jobs running. Those
+([Without a file](configuration-receiver.md#without-a-file)). It then commits
+the pending transcript of each run still held, releases their tasks and exits,
+leaving their jobs running. Those
 commits, releases and acknowledgements and the key custodian's drain all end
 within `drain_timeout` plus 5 seconds of the signal, so a stop takes at most
 that; a run whose commit does not complete by then is left unacknowledged

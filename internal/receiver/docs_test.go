@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/benemon/wherry/internal/wire"
 )
 
 func TestA2AErrorsNameEveryRejection(t *testing.T) {
@@ -26,22 +28,26 @@ func TestA2AErrorsNameEveryRejection(t *testing.T) {
 			continue
 		}
 		for _, match := range backticked.FindAllStringSubmatch(cells[3], -1) {
-			reason := match[1]
-			switch reason {
-			case "not started by task_started_by (<time>)":
-				reason = rejectionReasonStartBound
-			case "not ended by task_ended_by (<time>)":
-				reason = rejectionReasonEndBound
-			case "git remote host <host> is not in pool <pool>'s vcs hosts":
-				reason = rejectionReasonVCS
-			case "pool <pool> has no storage for S3 inputs":
-				reason = rejectionReasonStorage
-			}
-			documented = append(documented, reason)
+			documented = append(documented, match[1])
 		}
 	}
 	slices.Sort(documented)
-	want := slices.Sorted(slices.Values(rejectionLabels))
+	// The rejections whose status text is not their label, each text from the code that writes it.
+	statusTexts := map[string]string{
+		rejectionReasonRunID:      wire.CheckRunID(wire.SubmissionBinding{}).Error(),
+		rejectionReasonStartBound: strings.Replace(wire.NotStartedBy(0), wire.RFC3339(0), "<time>", 1),
+		rejectionReasonEndBound:   strings.Replace(wire.NotEndedBy(0), wire.RFC3339(0), "<time>", 1),
+		rejectionReasonVCS:        vcsHostRejection("<host>", "<pool>"),
+		rejectionReasonStorage:    storageRejection("<pool>"),
+	}
+	var want []string
+	for _, label := range rejectionLabels {
+		if text, ok := statusTexts[label]; ok {
+			label = text
+		}
+		want = append(want, label)
+	}
+	slices.Sort(want)
 	if !slices.Equal(documented, want) {
 		t.Fatalf("documented rejection texts %v; code %v", documented, want)
 	}
