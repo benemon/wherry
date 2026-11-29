@@ -44,6 +44,8 @@ profile is ready, so a task reaches only eligible loops.
 | `wherry.tenant.<tenant>.transcript` | receivers of the tenant's pools | the tenant's hosts | transcript chunks, output chunks |
 | `wherry.host.<tenant>.<host>` | that host | that host, receivers of the tenant's pools | its key |
 | `wherry.requests` | live hosts | the operator | hosts' credential requests |
+| `wherry.traces` | hosts, receivers and the operator | the operator | operator and receiver spans ([Tracing](tracing.md)) |
+| `wherry.traces.<tenant>` | that tenant's hosts, receivers of its pools and the operator | that tenant's hosts and the operator | the tenant's spans ([Tracing](tracing.md)) |
 
 `wherry.operator` can also read and write every one of these topics
 through its prefixed grant on `wherry.` topics ([ACLs](#acls)).
@@ -94,7 +96,7 @@ days and a pool's receivers topic for 7. The identity and configuration topics
 keep them forever and are kept after revocation, and a pool's snapshot topic
 keeps them forever.
 
-A deployment has 1 + 2R + 3P + S + 2T + H topics for R receivers, P pools,
+A deployment has 3 + 2R + 3P + S + 3T + H topics for R receivers, P pools,
 S signature task topics, T tenants and H hosts. S sums, over the pools, the
 distinct (agent, all labels) pairs ever recorded for each pool's profiles, plus
 the topics an apply created before it failed. No topic is deleted, so removing or
@@ -407,4 +409,8 @@ command has written a record, it makes these passes on every return, failed
 or not. [Concurrent operator commands](operations-operator.md#concurrent-operator-commands)
 states what this guarantees.
 
-A receiver’s own revocation withdraws every grant and its credential. Tenant and entitlement ends preserve receiver access to retained run resources: feed and transcript writes and public host key reads, derived from current pool membership. Tenant topics are created only by `add --tenant`.
+A receiver's own revocation withdraws every grant and its credential. Tenant
+and entitlement ends preserve receiver access to retained run resources:
+feed and transcript writes and public host key reads, derived from current
+pool membership. A tenant's feed and transcript topics are created only by
+`add --tenant`.

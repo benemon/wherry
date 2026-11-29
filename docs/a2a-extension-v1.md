@@ -126,6 +126,7 @@ algorithm `EdDSA` (Ed25519). The protected header holds:
 | open refusal | `application/vnd.wherry.open-refusal.v1+jws` | receiver, the custodian | `wherry.pool.<pool>.events` | run ID |
 | claim decision | `application/vnd.wherry.claim-decision.v1+jws` | receiver, the custodian | `wherry.pool.<pool>.events` | run ID |
 | custodian snapshot | `application/vnd.wherry.custodian.v1+jws` | receiver | `wherry.pool.<pool>.custodian` | `custodian` |
+| credential request | `wherry-credential-request` | host | `wherry.requests` | host principal |
 
 A reader accepts a signed record only when all of these hold:
 
@@ -478,12 +479,14 @@ base64 does. The fixed texts are:
   `task_ended_by is before task_started_by`,
   `not started by task_started_by (<RFC 3339 time>)`,
   `not ended by task_ended_by (<RFC 3339 time>)`,
+  `agent does not match the task topic`,
+  `selector does not match the task topic`,
   `task_ended_by is past task_started_by plus the 6h run cap`,
   `unsupported message part`, `run ID does not match its signer`,
   `the host does not supply a required credential of the agent`,
   `a task credential takes the target of one of the agent's credentials`,
   `git remote host <host> is not in pool <pool>'s vcs hosts`, and
-  `pool <pool> has no storage for S3 inputs and outputs`;
+  `pool <pool> has no storage for S3 inputs`;
 - failed: `not started by task_started_by (<RFC 3339 time>)`,
   `not ended by task_ended_by (<RFC 3339 time>)`, `log stream failed`, `agent exited <code>`,
   `agent ended by <signal>` (each followed by the platform's reason,
@@ -509,7 +512,7 @@ base64 does. The fixed texts are:
   names and no values;
 - canceled: `canceled by user`.
 
-A status of kind `working` carries the agent's own line, not a fixed text:
+A status of kind `working` carries the agent's own line. It carries no fixed text:
 the first line of its working file, trimmed, of at most 512 bytes. The whole
 file is redacted before and after CRLF becomes a line break, and again after
 each URL is replaced by `[redacted-url]`, invalid UTF-8 by U+FFFD, a carriage
@@ -534,7 +537,7 @@ Stop, Purge and Release), it requires a renewal answered without error
 within 2 seconds just before the call; that bound includes waiting for
 another renewal. Collect only
 reads and Sweep is the plugin's own cleanup. A call already sent cannot be
-recalled. Producer fencing protects Kafka writes, not plugin calls.
+recalled. Producer fencing protects Kafka writes. It does not protect plugin calls.
 
 A failed renewal, a missing answer or a check timeout ends the claim
 irreversibly. Background renewal flushes are bounded by the pool's
@@ -1417,6 +1420,12 @@ writes, each with `v`, `kind` and `at_ms` (Unix milliseconds).
 | `entitlement` | `tenant`, `pool` | entitles the tenant to the pool |
 | `end` | `receiver`; `tenant` and `host`; `tenant` and `pool`; or `tenant` alone | ends a principal, entitlement or tenant |
 | `revoking` | `receiver`, or `tenant` and `host` | records a revocation in progress: the principal is granted no ACL and stays a member until its `end` |
+| `resetting` | `tenant`, `host` | closes an approval and removes the host's current credential and enrolment |
+| `enrolled` | `tenant`, `host`, `enrolment` | records the host's enrolment credential |
+| `approving` | `tenant`, `host`, `id`, `replaces`, `digest` | opens approval of the request payload whose digest it names |
+| `credential` | `tenant`, `host`, `id`, `replaces` | records the approved request as the host's current credential |
+| `rejected` | `tenant`, `host`, `id`, `replaces` | records the request as rejected |
+| `expired` | `tenant`, `host`, `id`, `replaces` | records the request as expired |
 | `suspend` | `pool` | suspends the pool ([Suspension](concepts.md#suspension)) |
 | `resume` | `pool` | resumes a suspended pool |
 | `rotate-key` | `pool` | asks the pool's key custodian for a new key ([Custodian snapshot](#custodian-snapshot)) |
@@ -1432,8 +1441,10 @@ recorded order, the plugins in the order of their names. Each plugin profile is 
 naming its plugin, `agent`, optional `replicas` (omitted when 0), `labels` when
 set, and the merged `config`, which keeps a `credential` name and never a
 credential value. A value of 0 for `replicas` means one. An `end` names
-exactly one subject: `receiver`, `tenant` and `host`, `tenant` and `pool`, or `tenant` alone. Tenant and entitlement ends use keys `end.tenant.<T>` and `end.entitlement.<T>.<P>` and live outside principal revocation sets. A `revoking` names exactly one of `receiver`, or
-`tenant` and `host`, and no other member.
+exactly one subject: `receiver`, `tenant` and `host`, `tenant` and `pool`, or
+`tenant` alone. A `revoking` names exactly one of `receiver`, or `tenant` and
+`host`, and no other member. An entitlement may follow its own `end`; the new
+record grants it again.
 Readers fold the records in order. A reader loads no state when:
 
 - a `receiver` record moves a receiver to another pool or names an unknown
@@ -1455,6 +1466,15 @@ later release; when every undecodable record is such a
 record, the reader reports that a later wherry release wrote them and that
 this one needs an upgrade; otherwise it reports that this release cannot read
 `wherry.operator` and the deployment needs a reset.
+
+### Credential request records
+
+`wherry.requests` holds compact signed records from live hosts. Their `typ`
+is `wherry-credential-request`. The payload has `v` 1, `id`, `tenant`,
+`host`, `kind`, `replaces` and `scram`. `kind` is `scram-sha-512`.
+`scram` has `iterations`, `salt` and `salted_password`. The operator accepts
+4096 to 16384 iterations and salts of 16 to 64 bytes. It strictly decodes the
+payload and verifies that its host is the JWS owner.
 
 ## Admission
 
@@ -1858,8 +1878,12 @@ a receiver acts on the cancel keeps the state it ended in.
 
 ## Binding
 
-A2A section 12 allows a partial custom binding. wherry's binding URI, which an `AgentInterface`'s `protocolBinding` would
-name, is:
+wherry's binding is partial: it does not provide every core operation as
+[A2A section 12.1](https://a2a-protocol.org/v1.0.0/specification/#121-binding-requirements)
+requires, or a wire form for A2A errors as
+[section 12.4](https://a2a-protocol.org/v1.0.0/specification/#124-error-mapping)
+requires. The table lists what it provides. Its binding URI, which an
+`AgentInterface`'s `protocolBinding` would name, is:
 
 ```
 https://github.com/benemon/wherry/blob/main/docs/a2a-extension-v1.md#binding
@@ -1903,10 +1927,12 @@ attribute to a host and run with a `rejected` [status](#status) in
 | `task_started_by` is before the submission's append time | rejected | `task_started_by is before its append time` |
 | `task_ended_by` is before `task_started_by` | rejected | `task_ended_by is before task_started_by` |
 | `task_started_by` or `task_ended_by` has passed | rejected | `not started by task_started_by (<RFC 3339 time>)`, `not ended by task_ended_by (<RFC 3339 time>)` |
+| the task topic's agent does not match the placement or profile | rejected | `agent does not match the task topic` |
+| the placement selector does not match the profile labels | rejected | `selector does not match the task topic` |
 | a required credential of the agent is not in `supplied_credentials` | rejected | `the host does not supply a required credential of the agent` |
 | a task credential takes an agent credential's target | rejected | `a task credential takes the target of one of the agent's credentials` |
 | the git remote's host is not a VCS host of the pool | rejected | `git remote host <host> is not in pool <pool>'s vcs hosts` |
-| S3 inputs or outputs in a pool without storage | rejected | `pool <pool> has no storage for S3 inputs and outputs` |
+| S3 inputs in a pool without storage | rejected | `pool <pool> has no storage for S3 inputs` |
 | a `url` part in the message | rejected | `unsupported message part` |
 | the record fails a [signed-record check](#signed-records): its JWS, its signer, its payload, its version, its owner or its checks against `wherry.operator` | dropped | none |
 | the record's Kafka key is not its `run` | dropped | none |
@@ -1957,5 +1983,3 @@ a submission a receiver admits. `params` names the binding URI. Activation
 is implicit: every `Message` and `Artifact` wherry writes lists the
 extension URI in its `extensions`, and readers reject one that does not, so
 no request activates the extension and no response confirms it.
-
-An entitlement end deletes both the pool key and any empty outer tenant key. It joins the ended entitlement set; a later entitlement removes it from that set. Repeated entitlement lifecycles are permitted. Tenant ends are final.
