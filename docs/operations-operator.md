@@ -473,7 +473,7 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    `broker:` line would give the receiver a broker address other than
    `operator.yaml`'s. A single file at `receivers/nomad-1.yaml` in the
    working directory, as [Receiver on Nomad](install-receiver-nomad.md#run-the-receiver-in-nomad) writes,
-   needs no `-f`:
+   needs no `--file`:
 
    ```
    nomad-1/

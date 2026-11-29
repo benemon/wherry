@@ -80,7 +80,7 @@ The defaults are `10m` and `2h`.
   the host resolves is delivered at the target the pool's terms give it,
   required or optional, named or not; `receivers` lists each credential with
   its `description`, `optional`, `configured`, `source`, `variable` and
-  `status`, so read it to see what a run will get. `submit` returns
+  `status`, so read it to see what a run gets. `submit` returns
   `unsupplied`, the placed agent's optional credentials the host could not
   resolve; the run goes without them. A name that is not one of the placed
   agent's credentials, or one the host cannot resolve, fails with

@@ -124,7 +124,7 @@ returns once a run of the mock agent completes. Its steps:
    `wherry-admin` given as flags, never prompting, on `env/operator`, the
    instance's operator
    [working directory](configuration-operator.md#operator-working-directory):
-   `wherry operator --dir <instance>/env/operator check` runs against it.
+   `wherry operator check --dir <instance>/env/operator` runs against it.
 8. `bootstrap` makes the operator's calls through that directory: pool
    `dev`, tenant `dev`, host `dev` and receiver `dev-1` with a plugin
    profile per agent, their bundles under `env/operator/bundles/`. The

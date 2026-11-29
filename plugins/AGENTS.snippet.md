@@ -47,18 +47,19 @@ clones itself.
    output over the pool's output limit (5 GiB at most) go through the pool's
    bucket by themselves. With `--git`, the agent's commits come back as
    `changes.bundle` unless `--git-changes` says `patch` or `none`. Keep working.
-3. `wherry result RUN_ID` blocks until the run ends (2 hours 10 minutes at
-   most by default), then writes each returned output, S3 outputs included,
+3. `wherry result RUN_ID` blocks until the run ends (until the run's end-by
+   time plus about ten minutes by default), then writes each returned output, S3 outputs included,
    prints an `output=<name> path=<path>` line for each, and prints the
    agent's reply last. Its exit status is 0 for
    `TASK_STATE_COMPLETED`, 2 failed, 3 canceled, 4 rejected,
    6 timed out and 1 when it could not wait or collect. Start it in the
    background right after submitting, where your harness reports background command completion: its
    completion is how you learn the run ended.
-4. `submit` refuses with `auth required: credential NAME is not in this
-   host's configuration` when the host has no source for a credential the
-   agent requires or the task names, and names the credential when its
-   source fails. A run whose agent needs a credential it lacks ends
+4. `submit` refuses with the prefix `auth required: credential NAME` when the
+   host has no source for a credential the agent requires or the task names.
+   It says either that the credential is absent from the host configuration,
+   or that its catalog variable is unset and the configuration names no
+   source. It names the credential when its source fails. A run whose agent needs a credential it lacks ends
    `TASK_STATE_FAILED`, and its message names the credential. The host
    sends every credential it can resolve, so the run went without one the
    host could not resolve when it submitted. When `wherry host receivers`
