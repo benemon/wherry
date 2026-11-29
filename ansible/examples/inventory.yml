@@ -7,7 +7,7 @@ all:
   vars:
     ansible_connection: local
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
-    wherry_version: v0.1.8-rc.11
+    wherry_version: v0.1.8
     wherry_nomad_plugin_version: "0.3.1"
     wherry_kubernetes_plugin_version: "0.3.0"
     wherry_systemd_plugin_version: "0.4.0"
