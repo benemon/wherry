@@ -20,8 +20,7 @@ On the Nomad cluster:
 - An agent image your clients can pull, here `registry.example.com/claude-agent:1.0`, with Claude Code installed as
   `claude`. It must meet the [agent contract](configuration-receiver.md#agent-contract).
 
-Each [wherry release](https://github.com/benemon/wherry/releases)'s notes name the plugin releases that pair with it.
-Choose a Nomad plugin release that pairs with your wherry release.
+Use the Nomad release in the [plugin pairing](plugins.md#which-platform-do-you-use).
 
 ## Fit the steps to this guide
 
@@ -30,9 +29,6 @@ Choose a Nomad plugin release that pairs with your wherry release.
   `build` is that boundary here.
 - This guide's broker uses a private CA. Install it where the receiver runs, or put its PEM in the receiver's
   local configuration as `ca_cert`, as [Broker and S3 trust](security.md#broker-and-s3-trust) describes.
-- The last step runs `wherry host receivers` from a host.
-  You set up your laptop as a host on a later page.
-  Run the check at the end of this page from the operator machine instead.
 - The steps copy the example `config.yaml` to `receivers/nomad-1.config.yaml`.
   Without this file, `apply --receiver` asks only for a source for each platform credential the profiles name, and
   writes nothing when there is none.
@@ -40,25 +36,6 @@ Choose a Nomad plugin release that pairs with your wherry release.
   defaults a receiver without one takes.
 
 <!--@include: ./plugins/nomad/README.md#install-->
-
-## Check that it worked
-
-On the operator machine, in `wherry-prod/`:
-
-```sh
-wherry operator show --receiver nomad-1
-```
-
-The first line is `status: live` once the receiver's first advertisement is verified against its key topic:
-
-```yaml
-status: live
-last_advertised: 2026-11-20T09:41:07.312Z
-```
-
-A receiver that has not advertised shows `status: silent` and no `last_advertised` line.
-Read its logs as the steps above show.
-[`show`](commands.md#wherry-operator-show) describes each status.
 
 Next, [set up a host](install-host.md).
 Its last step, `wherry host receivers`, shows the receiver `live` from your laptop.

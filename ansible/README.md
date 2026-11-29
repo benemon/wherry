@@ -8,10 +8,11 @@ The receiver and systemd roles take a plugin version and fetch that plugin's fil
 
 - ansible-core 2.19 or later on the control node.
 - `benemon.nomad` 0.4.0 and its Python library, nomadpy 0.3.0 or later, for the Nomad roles.
-- `kubernetes.core` and the `kubernetes` Python library for the Kubernetes roles, and `kubectl` on the control node, which renders the receiver's Kustomize overlay.
+- `kubernetes.core` 6.2.0 or later and the `kubernetes` Python library for the Kubernetes roles, and `kubectl` on the control node, which renders the receiver's Kustomize overlay.
 - `cosign` on the control node for `systemd_receiver`, and a Linux amd64 or arm64 host with systemd for the systemd roles.
 - For `operator` with `wherry_operator_clear_kafka`: Kafka's administration scripts and Java 17 or later on the host the role runs on.
-- The `wherry` CLI on the operator's host, at the version the roles are pinned to.
+- The `wherry` CLI on the operator's host, at `wherry_version`.
+- A CA PEM in `wherry_operator_ca_cert` for the operator role.
 
 Kafka, its certificates, and the Nomad, Kubernetes or OpenShift credentials are prerequisites; the roles do not create them.
 

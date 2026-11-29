@@ -27,8 +27,6 @@ To follow the transcript while the run is going, use `wherry logs --follow "$run
 
 ## Check that it worked
 
-- `wherry host receivers` shows your receiver as `live`: `nomad-1`, `kubernetes-1` or `systemd-1`, as your receiver
-  page names it.
 - `wherry result` prints `wherry is working` and exits 0.
 
 If `submit` refuses with `auth required`, the shell that ran it has no `CLAUDE_CODE_OAUTH_TOKEN` and the configuration

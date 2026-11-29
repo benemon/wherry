@@ -12,10 +12,10 @@ Install wherry with [Homebrew](https://brew.sh/), on macOS or Linux:
 brew install benemon/tap/wherry
 ```
 
-Homebrew installs the archive for your operating system and architecture.
+Homebrew installs the latest stable release for your operating system and
+architecture. These pages describe wherry v0.1.8. Until v0.1.8 is stable,
+install its v0.1.8-rc.13 candidate from a release archive.
 It checks the archive against the formula's SHA-256.
-The formula follows prereleases until the first stable release tag exists.
-From then on, it follows stable releases only.
 
 ::: details Install from a release archive instead
 Each [release](https://github.com/benemon/wherry/releases) has an archive per OS and architecture, `checksums.txt`, and
@@ -23,7 +23,7 @@ a signature over the checksums. Verify the signature with
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), then the archive against the checksums:
 
 ```sh
-version=v0.1.0 os=linux arch=amd64
+version=v0.1.8-rc.13 os=linux arch=amd64
 base=https://github.com/benemon/wherry/releases/download/$version
 archive=wherry_${version}_${os}_${arch}.tar.gz
 curl -fsSL --remote-name-all "$base/$archive" "$base/checksums.txt" "$base/checksums.txt.sigstore.json"

@@ -18,6 +18,9 @@ Use each plugin's guide for settings and platform permissions.
 | Kubernetes and OpenShift | [Receiver on Kubernetes and OpenShift](install-receiver-kubernetes.md). | [Kubernetes plugin](https://github.com/benemon/wherry-plugins/tree/main/kubernetes). |
 | systemd | [Receiver on systemd](install-receiver-systemd.md). | [systemd plugin](https://github.com/benemon/wherry-plugins/tree/main/systemd). |
 
+wherry v0.1.8-rc.11 and later pair with nomad 0.3.1, kubernetes 0.3.0 and
+systemd 0.4.0.
+
 ## Why Nomad
 
 The Nomad plugin passes each profile's driver settings to Nomad.

@@ -10,7 +10,8 @@ On your laptop:
 
 - The `wherry` CLI, as [Install the wherry CLI](install-cli.md) shows.
 - The bundle from the hand-off on [Set up the operator](install-operator.md#_4-add-your-laptop).
-  It carries the broker's CA, so you need no CA file.
+- Your laptop trusts the broker's certificate through its trust store, or you
+  have its CA in `ca.pem` for step 2.
 - A Claude Code OAuth token, which `claude setup-token` prints.
 
 ## 1. Set the token where submits run
@@ -36,6 +37,8 @@ Forward the variable by name in the server's entry in the harness's MCP configur
 ```sh
 cd ~
 wherry host init laptop.bundle
+# With a private CA outside the trust store:
+# wherry host init --ca-cert @ca.pem laptop.bundle
 rm laptop.bundle
 ```
 
@@ -52,6 +55,7 @@ After Summary, it prints one ready line per agent of each pool your tenant is en
 ```
 Summary  1 of 1
 Host key <key ID> registered
+request <id> sent
 Wrote /home/me/.config/wherry/config.yaml
 pool build agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN
 ```
@@ -111,7 +115,17 @@ Run `wherry host init` again to see the ready line for the source: `from command
 never runs, or `from file` for a file.
 [Credential sources](security.md#credential-sources) sets out the rules for each kind of source.
 
-## 3. See the receiver
+## 3. Approve the host's credential
+
+On the operator machine, in `wherry-prod/`, find the request and approve its
+ID within 7 days:
+
+```sh
+wherry operator list requests
+wherry operator approve <id>
+```
+
+## 4. See the receiver
 
 ```sh
 wherry host receivers
