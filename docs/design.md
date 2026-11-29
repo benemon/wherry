@@ -477,7 +477,9 @@ The model applies these limits while folding records:
 Per-run limits drop the oldest item from the lowest attempt first. Aggregate
 limits drop the least recently active runs. The growing run is also dropped
 when it alone exceeds an aggregate cap. A run whose joined echo and result
-already exceed a per-run cap is dropped.
+already exceed a per-run cap is dropped. When the runs cap is full, a record
+that would make a run is dropped, and counted under `runs`, unless it is
+later than the last activity of every kept run.
 
 Trace drill-down reads at most 32 MiB, 20,000 records and 5,000 spans per
 refresh. It keeps 16 links per span and builds at most 5,000 forest nodes.
