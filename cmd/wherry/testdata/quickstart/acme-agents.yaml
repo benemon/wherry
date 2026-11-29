@@ -1,3 +1,4 @@
+name: acme-agents
 agents:
   - name: claude-code
 default_agent: claude-code

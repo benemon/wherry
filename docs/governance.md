@@ -49,8 +49,8 @@ Tenant feeds and transcript topics retain records for 30 days.
 Receiver progress records track committed transcript offsets.
 Terminal runs have their progress records tombstoned for compaction.
 
-Use `wherry host events RUN_ID` to read status history.
-Use `wherry host logs RUN_ID` to read the transcript.
+Use `wherry host events <run-id>` to read status history.
+Use `wherry host logs <run-id>` to read the transcript.
 Retention limits the available history.
 Activity inside the job that the transcript doesn't show is visible only if the platform records it.
 

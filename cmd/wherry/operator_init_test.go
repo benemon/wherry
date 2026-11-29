@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/benemon/wherry/internal/operator"
+	"github.com/charmbracelet/huh"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
@@ -194,8 +196,8 @@ func operatorCommands(t *testing.T, root *kgo.Client, dir, suffix string, check,
 	pool, tenant, host, receiver := "p"+suffix, "t"+suffix, "h"+suffix, "r"+suffix
 	localFixture(t, dir, receiver)
 	files := writeTree(t, map[string]string{
-		"pool.yaml":     "agents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n",
-		"receiver.yaml": "pool: " + pool + "\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      "),
+		"pool.yaml":     "name: " + pool + "\nagents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n",
+		"receiver.yaml": "name: " + receiver + "\npool: " + pool + "\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      "),
 	})
 	wherry := func(args ...string) error {
 		if err := runOperator(append(args, "--dir", dir), io.Discard, io.Discard); err != nil {
@@ -203,7 +205,7 @@ func operatorCommands(t *testing.T, root *kgo.Client, dir, suffix string, check,
 		}
 		return nil
 	}
-	if err := wherry("apply", "--pool", pool, "--file", filepath.Join(files, "pool.yaml")); err != nil {
+	if err := wherry("apply", "--pool", filepath.Join(files, "pool.yaml")); err != nil {
 		return err
 	}
 	if err := root.ProduceSync(context.Background(), &kgo.Record{Topic: operator.CustodianTopic(pool), Key: []byte("not-a-snapshot")}).FirstErr(); err != nil {
@@ -213,7 +215,7 @@ func operatorCommands(t *testing.T, root *kgo.Client, dir, suffix string, check,
 		{"add", "--tenant", tenant},
 		{"allow", "--tenant", tenant, "--pool", pool},
 		{"add", "--host", host, "--tenant", tenant},
-		{"apply", "--receiver", receiver, "--file", filepath.Join(files, "receiver.yaml")},
+		{"apply", "--receiver", filepath.Join(files, "receiver.yaml")},
 		{"show", "--receiver", receiver},
 		{"suspend", "--pool", pool},
 		{"approve", "--all"},
@@ -600,35 +602,114 @@ func TestPoolApplyGuidedPath(t *testing.T) {
 	if err := os.Mkdir("pools", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join("pools", "kept.yaml"), []byte("agents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join("pools", "kept.yaml"), []byte("name: kept\nagents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("kept", func(t *testing.T) {
 		scriptForms(t)
 		var prompts bytes.Buffer
-		if err := runOperator([]string{"apply", "--pool", "kept"}, io.Discard, &prompts); err != nil || prompts.Len() != 0 {
+		if err := runOperator([]string{"apply", "--pool", filepath.Join("pools", "kept.yaml")}, io.Discard, &prompts); err != nil || prompts.Len() != 0 {
 			t.Fatalf("pool apply with its kept file = %v, asking %q; want it applied without a prompt", err, prompts.String())
 		}
 	})
 	noTerminal(t)
-	if err := runOperator([]string{"apply", "--pool", "absent"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "no terminal") || !strings.Contains(err.Error(), poolFields) {
+	if err := runOperator([]string{"apply", "--pool", filepath.Join("pools", "absent.yaml")}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "no terminal") || !strings.Contains(err.Error(), poolFields) {
 		t.Fatalf("pool apply without a file or a terminal = %v; want it refused naming %s", err, poolFields)
 	}
 	// A start-by limit the tenant feeds' retention cannot hold is refused by apply, after the prompts.
-	scriptForms(t, keys("claude\r"), keys("haiku\r"), keys("sonnet\r"), keys("\r"), keys("\r"), keys("claude-token\r"), keys("\r"), keys("CLAUDE_CODE_OAUTH_TOKEN\r"), keys("\r"), keys("\r"), keys(down+"\r"), keys("\r"), keys("codex\r"), keys("\r"), keys("\r"), keys("openai\r"), keys("\r"), keys("OPENAI_API_KEY\r"), keys("\r"), keys("\r"), keys("\r"), keys("deploy\r"), keys(down+"\r"), keys("deploy-key\r"), keys("\r"), keys("\r"), keys(down+"\r"), keys(down+"\r"), keys("\r"), keys("\x152097152\r"), keys("\r"), keys("\x159999h\r"))
-	if err := runOperator([]string{"apply", "--pool", "guided"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "start_by_limit") {
+	scriptForms(t, keys("guided\r"), keys("claude\r"), keys("haiku\r"), keys("sonnet\r"), keys("\r"), keys("\r"), keys("claude-token\r"), keys("\r"), keys("CLAUDE_CODE_OAUTH_TOKEN\r"), keys("\r"), keys("\r"), keys(down+"\r"), keys("\r"), keys("codex\r"), keys("\r"), keys("\r"), keys("openai\r"), keys("\r"), keys("OPENAI_API_KEY\r"), keys("\r"), keys("\r"), keys("\r"), keys("deploy\r"), keys(down+"\r"), keys("deploy-key\r"), keys("\r"), keys("\r"), keys(down+"\r"), keys(down+"\r"), keys("\r"), keys("\x152097152\r"), keys("\r"), keys("\x159999h\r"))
+	if err := runOperator([]string{"apply", "--pool", filepath.Join("pools", "guided.yaml")}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "start_by_limit") {
 		t.Fatalf("guided pool apply = %v; want apply to refuse the start-by limit", err)
 	}
 	terms, err := readPoolConfig(filepath.Join("pools", "guided.yaml"), false)
 	if err != nil {
 		t.Fatalf("the guided path wrote no readable file before applying: %v", err)
 	}
-	if len(terms.Agents) != 2 || terms.DefaultAgent != "claude" || !slices.Equal(terms.Agents[0].Models, []string{"haiku", "sonnet"}) || terms.Agents[0].Credentials[0].Env != "CLAUDE_CODE_OAUTH_TOKEN" ||
+	if terms.Name != "guided" || len(terms.Agents) != 2 || terms.DefaultAgent != "claude" || !slices.Equal(terms.Agents[0].Models, []string{"haiku", "sonnet"}) || terms.Agents[0].Credentials[0].Env != "CLAUDE_CODE_OAUTH_TOKEN" ||
 		terms.Agents[1].Credentials[1].File != "deploy-key" || terms.ProducerByteRate != 2097152 || terms.RequestPercentage != 10 || terms.StartByLimit() != 9999*time.Hour {
 		t.Fatalf("the guided path wrote %+v", terms)
 	}
 	if state, err := service.LoadState(context.Background()); err != nil || len(state.Pools) != 1 {
 		t.Fatalf("pools %v, %v; want the kept pool alone", state.Pools, err)
+	}
+}
+
+func TestPoolApplyUsesTheFilesName(t *testing.T) {
+	service := operatorEnv(t)
+	shareCeilings(t, service.Operator)
+	path := filepath.Join(writeTree(t, map[string]string{
+		"path-name.yaml": "name: file-name\nagents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n",
+	}), "path-name.yaml")
+	if err := runOperator([]string{"apply", "--pool", path}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	state, err := service.LoadState(context.Background())
+	if err != nil || len(state.Pools) != 1 {
+		t.Fatalf("pools = %v, %v; want file-name alone", state.Pools, err)
+	}
+	if _, ok := state.Pools["file-name"]; !ok {
+		t.Fatalf("pools = %v; want the name from the file, not its path", state.Pools)
+	}
+}
+
+func TestPoolApplyWithoutANameIsRefused(t *testing.T) {
+	operatorEnv(t)
+	path := filepath.Join(writeTree(t, map[string]string{
+		"path-name.yaml": "agents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n",
+	}), "path-name.yaml")
+	if err := runOperator([]string{"apply", "--pool", path}, io.Discard, io.Discard); err == nil || err.Error() != path+": name is required" {
+		t.Fatalf("apply without name = %v; want it refused naming the field", err)
+	}
+}
+
+func TestPoolApplyOldNameFormIsRefusedWithoutPrompting(t *testing.T) {
+	operatorEnv(t)
+	oldEligible := promptsEligible
+	t.Cleanup(func() { promptsEligible = oldEligible })
+	promptsEligible = func(io.Writer) bool { return true }
+	prompted := false
+	oldQuestion := runQuestion
+	t.Cleanup(func() { runQuestion = oldQuestion })
+	runQuestion = func(*questions, huh.Field) error {
+		prompted = true
+		return errors.New("prompted")
+	}
+	if err := runOperator([]string{"apply", "--pool", "build"}, io.Discard, io.Discard); err == nil || err.Error() != "--pool takes a file path; build does not exist" {
+		t.Fatalf("old apply form = %v; want it refused as a missing path", err)
+	}
+	if prompted {
+		t.Fatal("old apply form prompted")
+	}
+	if _, err := os.Stat("build"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old apply form wrote build: %v", err)
+	}
+}
+
+// The old name form names the kept file of that name when there is one, and nothing else.
+func TestPoolApplyOldNameFormNamesTheKeptFile(t *testing.T) {
+	operatorEnv(t)
+	if err := os.Mkdir("pools", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	kept := "name: build\nagents:\n  - name: claude\n"
+	if err := os.WriteFile(filepath.Join("pools", "build.yaml"), []byte(kept), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runOperator([]string{"apply", "--pool", "build"}, io.Discard, io.Discard); err == nil || err.Error() != "--pool takes a file path; build does not exist; use pools/build.yaml" {
+		t.Fatalf("old apply form with a kept file = %v; want it refused naming pools/build.yaml", err)
+	}
+	if err := runOperator([]string{"apply", "--pool", "other"}, io.Discard, io.Discard); err == nil || err.Error() != "--pool takes a file path; other does not exist" {
+		t.Fatalf("old apply form without a kept file = %v; want it refused naming no file", err)
+	}
+	entries, err := os.ReadDir("pools")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("pools/ holds %v, %v; want the kept file alone", entries, err)
+	}
+	if got, err := os.ReadFile(filepath.Join("pools", "build.yaml")); err != nil || string(got) != kept {
+		t.Fatalf("pools/build.yaml = %q, %v; want it unchanged", got, err)
+	}
+	if _, err := os.Stat("build"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old apply form wrote build: %v", err)
 	}
 }
 
@@ -642,19 +723,20 @@ func TestReceiverApplyGuidedPath(t *testing.T) {
 	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), receiverFields) {
+	receiverPath := filepath.Join("receivers", "receiver-a.yaml")
+	if err := runOperator([]string{"apply", "--receiver", receiverPath}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), receiverFields) {
 		t.Fatalf("receiver apply without a file or a terminal = %v; want it refused naming %s", err, receiverFields)
 	}
-	scriptForms(t, keys("\r"), keys("\r"), keys(fakeSHA256+"\r"), keys("\x15{address: https://nomad.example:4646, credential: nomad-token}\r"), keys("\r"), keys("tier=batch\r"), keys("\r"), keys(down+"\r"), keys("\r"))
+	scriptForms(t, keys("receiver-a\r"), keys("\r"), keys("\r"), keys(fakeSHA256+"\r"), keys("\x15{address: https://nomad.example:4646, credential: nomad-token}\r"), keys("\r"), keys("tier=batch\r"), keys("\r"), keys(down+"\r"), keys("\r"))
 
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a"}, io.Discard, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", receiverPath}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	config, err := readReceiverConfig(filepath.Join("receivers", "receiver-a.yaml"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.Pool != "pool-a" || config.Broker != service.Broker || config.PluginSHA256["nomad"] != fakeSHA256 ||
+	if config.Receiver != "receiver-a" || config.Pool != "pool-a" || config.Broker != service.Broker || config.PluginSHA256["nomad"] != fakeSHA256 ||
 		len(config.Profiles) != 1 || config.Profiles[0].Labels["tier"] != "batch" || config.Profiles[0].Config["credential"] != "nomad-token" {
 		t.Fatalf("the guided path wrote %+v", config)
 	}
@@ -667,6 +749,85 @@ func TestReceiverApplyGuidedPath(t *testing.T) {
 	}
 	if _, err := operator.ReadBundle(filepath.Join("bundles", "receivers", "receiver-a.bundle")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReceiverApplyUsesTheFilesName(t *testing.T) {
+	for _, directory := range []bool{false, true} {
+		t.Run(map[bool]string{false: "file", true: "directory"}[directory], func(t *testing.T) {
+			service := operatorEnv(t)
+			localFixture(t, ".", "file-name")
+			terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
+			if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
+				t.Fatal(err)
+			}
+			head := "name: file-name\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n"
+			files := map[string]string{"path-name.yaml": head + basePlugin + item("name: claude\nagent: claude\n", "      ")}
+			path := filepath.Join(writeTree(t, files), "path-name.yaml")
+			if directory {
+				path = writeTree(t, map[string]string{
+					"receiver.yaml":                         head,
+					"plugins/nomad/plugin.yaml":             labPlugin,
+					"plugins/nomad/profiles/01-claude.yaml": "name: claude\nagent: claude\n",
+				})
+			}
+			if err := runOperator([]string{"apply", "--receiver", path}, io.Discard, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			state, err := service.LoadState(context.Background())
+			if err != nil || len(state.Receivers) != 1 {
+				t.Fatalf("receivers = %v, %v; want file-name alone", state.Receivers, err)
+			}
+			if _, ok := state.Receivers["file-name"]; !ok {
+				t.Fatalf("receivers = %v; want the name from the file, not its path", state.Receivers)
+			}
+		})
+	}
+}
+
+func TestReceiverApplyWithoutANameIsRefused(t *testing.T) {
+	for _, directory := range []bool{false, true} {
+		t.Run(map[bool]string{false: "file", true: "directory"}[directory], func(t *testing.T) {
+			operatorEnv(t)
+			path := filepath.Join(writeTree(t, map[string]string{"path-name.yaml": "pool: pool-a\nplugins: {}\n"}), "path-name.yaml")
+			if directory {
+				path = writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\n"})
+			}
+			wantPath := path
+			if directory {
+				wantPath = filepath.Join(path, "receiver.yaml")
+			}
+			if err := runOperator([]string{"apply", "--receiver", path}, io.Discard, io.Discard); err == nil || err.Error() != wantPath+": name is required" {
+				t.Fatalf("apply without name = %v; want it refused naming the field", err)
+			}
+		})
+	}
+}
+
+func TestReceiverApplyForceMissingPathIsRefusedWithoutPrompting(t *testing.T) {
+	operatorEnv(t)
+	oldEligible := promptsEligible
+	t.Cleanup(func() { promptsEligible = oldEligible })
+	promptsEligible = func(io.Writer) bool { return true }
+	oldQuestion := runQuestion
+	t.Cleanup(func() { runQuestion = oldQuestion })
+	prompted := false
+	runQuestion = func(*questions, huh.Field) error {
+		prompted = true
+		return errors.New("prompted")
+	}
+	path := "missing.yaml"
+	if err := runOperator([]string{"apply", "--receiver", path, "--force"}, io.Discard, io.Discard); err == nil || err.Error() != "missing.yaml does not exist; --force reads the receiver's existing file" {
+		t.Fatalf("force with a missing path = %v; want it refused naming the path", err)
+	}
+	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--force"}, io.Discard, io.Discard); err == nil || err.Error() != "--receiver takes a file path; receiver-a does not exist" {
+		t.Fatalf("force with the old name form = %v; want it refused as a missing path", err)
+	}
+	if prompted {
+		t.Fatal("force with a missing path prompted")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("force with a missing path wrote %s: %v", path, err)
 	}
 }
 
@@ -686,7 +847,7 @@ func TestReceiverApplyNewBrokerKeepsThePassword(t *testing.T) {
 	kept := filepath.Join("receivers", "receiver-a.yaml")
 	write := func(broker string) {
 		t.Helper()
-		head := "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n"
+		head := "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n"
 		if broker != "" {
 			head += "broker: " + broker + "\n"
 		}
@@ -695,7 +856,7 @@ func TestReceiverApplyNewBrokerKeepsThePassword(t *testing.T) {
 		}
 	}
 	write("")
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a"}, io.Discard, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", kept}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join("bundles", "receivers", "receiver-a.bundle")
@@ -704,7 +865,7 @@ func TestReceiverApplyNewBrokerKeepsThePassword(t *testing.T) {
 		t.Fatalf("bundle %+v, %v; want the operator's broker", before, err)
 	}
 	write("kafka.platform.internal:9093")
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a"}, io.Discard, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", kept}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	after, err := operator.ReadBundle(path)
@@ -727,9 +888,9 @@ func TestReceiverApplyWithoutItsBundleIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := func(broker string) string {
-		return filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nbroker: " + broker + "\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
+		return filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nbroker: " + broker + "\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
 	}
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", file(service.Broker)}, io.Discard, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", file(service.Broker)}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join("bundles", "receivers", "receiver-a.bundle")
@@ -747,7 +908,7 @@ func TestReceiverApplyWithoutItsBundleIsRefused(t *testing.T) {
 	}
 	before := end()
 	want := path + " does not exist, so a new broker could not reach the receiver; --force gives the receiver a new password and bundle"
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", file("kafka.platform.internal:9093")}, io.Discard, io.Discard); err == nil || err.Error() != want {
+	if err := runOperator([]string{"apply", "--receiver", file("kafka.platform.internal:9093")}, io.Discard, io.Discard); err == nil || err.Error() != want {
 		t.Fatalf("receiver apply without its bundle = %v; want %q", err, want)
 	}
 	if after := end(); after != before {
@@ -768,8 +929,8 @@ func TestReceiverApplyForceKeepsTheBundlesBroker(t *testing.T) {
 	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nbroker: kafka.platform.internal:9093\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", file}, io.Discard, io.Discard); err != nil {
+	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nbroker: kafka.platform.internal:9093\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
+	if err := runOperator([]string{"apply", "--receiver", file}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join("bundles", "receivers", "receiver-a.bundle")
@@ -777,7 +938,8 @@ func TestReceiverApplyForceKeepsTheBundlesBroker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--force"}, io.Discard, io.Discard); err != nil {
+	force := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nplugins: {}\n"}), "receiver.yaml")
+	if err := runOperator([]string{"apply", "--receiver", force, "--force"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := operator.ReadBundle(path); err != nil || after.Broker != "kafka.platform.internal:9093" || after.Password == before.Password {
@@ -819,8 +981,8 @@ func TestDryRunWritesNothingToTheWorkingDirectory(t *testing.T) {
 	if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", file, "--dry-run"}, io.Discard, io.Discard); err != nil {
+	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
+	if err := runOperator([]string{"apply", "--receiver", file, "--dry-run"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat("bundles"); !errors.Is(err, os.ErrNotExist) {
@@ -829,14 +991,14 @@ func TestDryRunWritesNothingToTheWorkingDirectory(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join("bundles", "receivers"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", file, "--dry-run"}, io.Discard, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", file, "--dry-run"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(filepath.Join("bundles", "receivers")); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("bundles/receivers after a dry run: %v, %v; want its mode left 0755", info, err)
 	}
 	scriptForms(t)
-	if err := runOperator([]string{"apply", "--pool", "prompted", "--dry-run"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "--dry-run writes nothing") {
+	if err := runOperator([]string{"apply", "--pool", filepath.Join("pools", "prompted.yaml"), "--dry-run"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "--dry-run writes nothing") {
 		t.Fatalf("pool apply --dry-run without a kept file = %v; want it refused", err)
 	}
 	if _, err := os.Stat(filepath.Join("pools", "prompted.yaml")); !errors.Is(err, os.ErrNotExist) {
@@ -844,17 +1006,18 @@ func TestDryRunWritesNothingToTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-// receiver apply --force takes the broker from the receiver's kept file over the one in its existing bundle.
-func TestReceiverApplyForceTakesTheKeptFilesBroker(t *testing.T) {
+// receiver apply --force takes the broker from the given file, ignores a different kept file, and leaves the receiver
+// record unchanged even when the given file's other fields differ.
+func TestReceiverApplyForceTakesOnlyTheGivenFilesNameAndBroker(t *testing.T) {
 	service := operatorEnv(t)
 	localFixture(t, ".", "receiver-a")
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
 	if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
-	body := "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")
+	body := "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")
 	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "broker: kafka.old.internal:9093\n" + body}), "receiver.yaml")
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", file}, io.Discard, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", file}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll("receivers", 0o755); err != nil {
@@ -863,11 +1026,20 @@ func TestReceiverApplyForceTakesTheKeptFilesBroker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join("receivers", "receiver-a.yaml"), []byte("broker: kafka.kept.internal:9093\n"+body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--force"}, io.Discard, io.Discard); err != nil {
+	force := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nbroker: kafka.given.internal:9093\npool: another-pool\nplugins: {}\n"}), "receiver.yaml")
+	before, err := service.LoadState(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if bundle, err := operator.ReadBundle(filepath.Join("bundles", "receivers", "receiver-a.bundle")); err != nil || bundle.Broker != "kafka.kept.internal:9093" {
-		t.Fatalf("bundle after --force names %q, %v; want the kept file's broker", bundle.Broker, err)
+	if err := runOperator([]string{"apply", "--receiver", force, "--force"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	after, err := service.LoadState(context.Background())
+	if err != nil || !reflect.DeepEqual(after.Receivers, before.Receivers) {
+		t.Fatalf("receivers after --force = %+v, %v; want unchanged %+v", after.Receivers, err, before.Receivers)
+	}
+	if bundle, err := operator.ReadBundle(filepath.Join("bundles", "receivers", "receiver-a.bundle")); err != nil || bundle.Broker != "kafka.given.internal:9093" {
+		t.Fatalf("bundle after --force names %q, %v; want the given file's broker", bundle.Broker, err)
 	}
 }
 

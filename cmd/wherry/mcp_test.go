@@ -1035,7 +1035,7 @@ func TestMCPPrompt(t *testing.T) {
 	}{
 		"the bundle":      {map[string]any{"prompt": "@bundle.yaml"}, "inputs must be readable regular files beneath one of the MCP server's input roots, outside the wherry configuration"},
 		"outside":         {map[string]any{"prompt": "@" + outside}, "inputs must be readable regular files beneath one of the MCP server's input roots, outside the wherry configuration"},
-		"standard input":  {map[string]any{"prompt": "@-"}, "prompt @- cannot read standard input here; give the text or @FILE"},
+		"standard input":  {map[string]any{"prompt": "@-"}, "prompt @- cannot read standard input here; give the text or @<file>"},
 		"an empty file":   {map[string]any{"prompt": "@empty.md"}, "prompt is empty"},
 		"an empty prompt": {map[string]any{"prompt": ""}, "prompt is required"},
 		"no prompt":       {map[string]any{}, "prompt is required"},

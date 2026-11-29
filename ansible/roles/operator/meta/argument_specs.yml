@@ -48,12 +48,8 @@ argument_specs:
         type: list
         elements: dict
         default: []
-        description: Pools and their terms files.
+        description: Pool terms files; each file's top-level name is the pool name.
         options:
-          name:
-            type: str
-            required: true
-            description: Pool name.
           file:
             type: path
             required: true

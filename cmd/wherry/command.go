@@ -104,11 +104,11 @@ func runHost(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, hostUsage)
 		return flag.ErrHelp
 	case "init":
-		const initUsage = "usage: wherry host init [BUNDLE] [--config-file FILE] [--ca-cert PEM|@FILE|@-]"
+		const initUsage = "usage: wherry host init [<bundle>] [--config-file <file>] [--ca-cert <pem>|@<file>|@-]"
 		flags := flag.NewFlagSet("host init", flag.ContinueOnError)
 		flags.SetOutput(stderr)
 		configFile := flags.String("config-file", "", "host configuration file")
-		caCert := flags.String("ca-cert", "", "PEM of a CA the host's Kafka and S3 connections trust beside the machine's trust store, written as ca_cert: the text, @FILE or @-")
+		caCert := flags.String("ca-cert", "", "PEM of a CA the host's Kafka and S3 connections trust beside the machine's trust store, written as ca_cert: the text, @<file> or @-")
 		positional, err := parseAnywhere(flags, args[1:])
 		if err != nil {
 			return err
@@ -130,7 +130,7 @@ func runHost(args []string, stdout, stderr io.Writer) error {
 		}
 		return hostInit(context.Background(), path, strings.Join(positional, ""), ca, stdout, stderr)
 	case "rotate":
-		const rotateUsage = "usage: wherry host rotate --key|--scram [--config-file FILE]"
+		const rotateUsage = "usage: wherry host rotate --key|--scram [--config-file <file>]"
 		flags := flag.NewFlagSet("host rotate", flag.ContinueOnError)
 		flags.SetOutput(stderr)
 		configFile := flags.String("config-file", "", "host configuration file")
@@ -226,7 +226,7 @@ func runReceivers(ctx context.Context, client *busclient.Host, args []string, st
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: wherry host receivers [--json] [--config-file FILE]")
+		return errors.New("usage: wherry host receivers [--json] [--config-file <file>]")
 	}
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
@@ -266,37 +266,20 @@ func runReceivers(ctx context.Context, client *busclient.Host, args []string, st
 				if len(profile.Models) > 0 {
 					fmt.Fprintf(stdout, " models=%s default_model=%s", strings.Join(profile.Models, ","), profile.DefaultModel)
 				}
-				if len(profile.Credentials) > 0 {
-					names := make([]string, 0, len(profile.Credentials))
-					for _, credential := range profile.Credentials {
-						name := credential.Name + ":env=" + credential.Env
-						if credential.File != "" {
-							name = credential.Name + ":file=" + credential.File
-						}
-						var notes []string
-						switch credential.Status {
-						case busclient.StatusMissing:
-							notes = append(notes, "missing")
-						case busclient.StatusUnset:
-							notes = append(notes, "unset")
-						case busclient.StatusUnchecked:
-							notes = append(notes, "unchecked")
-						}
-						if credential.Optional {
-							notes = append(notes, "optional")
-						}
-						if len(notes) > 0 {
-							name += "(" + strings.Join(notes, ",") + ")"
-						}
-						names = append(names, name)
-					}
-					fmt.Fprintf(stdout, " credentials=%s", strings.Join(names, ","))
-				}
 				fmt.Fprintln(stdout)
 				for _, credential := range profile.Credentials {
-					if credential.Description != "" {
-						fmt.Fprintf(stdout, "    credential=%s description=%q\n", credential.Name, credential.Description)
+					target := "env:" + credential.Env
+					if credential.File != "" {
+						target = "file:" + credential.File
 					}
+					fmt.Fprintf(stdout, "    credential=%s target=%s status=%s", credential.Name, target, credential.Status)
+					if credential.Optional {
+						fmt.Fprint(stdout, " optional=true")
+					}
+					if credential.Description != "" {
+						fmt.Fprintf(stdout, " description=%q", credential.Description)
+					}
+					fmt.Fprintln(stdout)
 				}
 			}
 		}
@@ -313,7 +296,7 @@ func runCancel(ctx context.Context, client *busclient.Host, args []string, stdou
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: wherry host cancel RUN_ID [--config-file FILE]")
+		return errors.New("usage: wherry host cancel <run-id> [--config-file <file>]")
 	}
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
@@ -338,13 +321,13 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 	agent := flags.String("agent", "", "agent to run (default: the pool's default agent)")
 	model := flags.String("model", "", "model the agent runs, one of its models as receivers lists them (default: the agent's default model)")
 	selectorText := flags.String("selector", "", "labels the profile must carry: key=v|v, key!=v|v, key, !key, comma-separated")
-	prompt := flags.String("prompt", "", "the prompt: its text, @FILE for a file's contents or @- for standard input")
-	gitRemote := flags.String("git", "", "REMOTE[@REF] or .: git repository the agent clones, an https or ssh URL or user@host:path, at a branch, tag or commit, or without @REF at its default branch's commit; . is this repository's origin at the current commit, which must be on it")
+	prompt := flags.String("prompt", "", "the prompt: its text, @<file> for a file's contents or @- for standard input")
+	gitRemote := flags.String("git", "", "<remote>[@<ref>] or .: git repository the agent clones, an https or ssh URL or user@host:path, at a branch, tag or commit, or without @<ref> at its default branch's commit; . is this repository's origin at the current commit, which must be on it")
 	gitPath := flags.String("git-path", "", "checkout directory, relative (default: the repository name)")
 	gitChanges := flags.String("git-changes", "", "bundle, patch or none: the agent's commits come back as changes.bundle (default), as changes.patch, or not at all")
-	continueRun := flags.String("continue", "", "RUN_ID: continue a run of this host with its context: from the changes.bundle result collected for a run with --git, in its repository, returning the next one through the pool's bucket, or with the outputs result collected for any other run as the inputs previous/<name>")
+	continueRun := flags.String("continue", "", "<run-id>: continue a run of this host with its context: from the changes.bundle result collected for a run with --git, in its repository, returning the next one through the pool's bucket, or with the outputs result collected for any other run as the inputs previous/<name>")
 	var inputs []string
-	flags.Func("input", "FILE|DIR: a file to deliver to the agent's input directory, or a directory whose files it gets under the directory's name, hidden entries skipped (repeatable)", func(value string) error {
+	flags.Func("input", "<file>|<dir>: a file to deliver to the agent's input directory, or a directory whose files it gets under the directory's name, hidden entries skipped (repeatable)", func(value string) error {
 		if strings.HasSuffix(value, ":s3") {
 			return errors.New("inputs move to S3 by size; drop :s3")
 		}
@@ -353,7 +336,7 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 	})
 	var credentials []wire.TaskCredential
 	var requested []string
-	flags.Func("credential", "NAME, NAME:file=FILE or NAME:env=VAR: require the agent's optional credential NAME, failing without a value for it, or deliver configured credential NAME as file FILE in the agent's credentials directory or in its environment variable VAR (repeatable)", func(value string) error {
+	flags.Func("credential", "<name>, <name>:file=<file> or <name>:env=<variable>: require the agent's optional credential <name>, failing without a value for it, or deliver configured credential <name> as file <file> in the agent's credentials directory or in its environment variable <variable> (repeatable)", func(value string) error {
 		name, target, targeted := strings.Cut(value, ":")
 		kind, at, _ := strings.Cut(target, "=")
 		switch {
@@ -364,19 +347,19 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 		case kind == "env" && at != "":
 			credentials = append(credentials, wire.TaskCredential{Name: name, Env: at})
 		default:
-			return errors.New("want NAME, NAME:file=FILE or NAME:env=VAR")
+			return errors.New("want <name>, <name>:file=<file> or <name>:env=<variable>")
 		}
 		return nil
 	})
 	var outputs []wire.ExpectedOutput
-	flags.Func("output", "NAME: a file the agent must leave in its output directory; one over the pool's output limit returns through the pool's bucket (repeatable)", outputFlag(&outputs))
+	flags.Func("output", "<name>: a file the agent must leave in its output directory; one over the pool's output limit returns through the pool's bucket (repeatable)", outputFlag(&outputs))
 	startBy := flags.String("start-by", busclient.DefaultStartBy.String(), "task_started_by: an RFC 3339 time or a Go duration from now by which the agent's job starts")
 	endBy := flags.String("end-by", busclient.DefaultEndBy.String(), "task_ended_by: an RFC 3339 time or a Go duration from now by which the task ends")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: wherry host submit [--agent NAME] [--model NAME] [--selector REQUIREMENTS] --prompt TEXT|@FILE|@- [--git REMOTE[@REF]|. [--git-path PATH] [--git-changes bundle|patch|none] | --continue RUN_ID] [--input FILE|DIR]... [--credential NAME|NAME:file=FILE|NAME:env=VAR]... [--output NAME]... [--start-by TIME|DURATION] [--end-by TIME|DURATION] [--wait [--outputs-dir DIR]] [--config-file FILE]")
+		return errors.New("usage: wherry host submit [--agent <name>] [--model <name>] [--selector <requirements>] --prompt <text>|@<file>|@- [--git <remote>[@<ref>]|. [--git-path <path>] [--git-changes bundle|patch|none] | --continue <run-id>] [--input <file>|<dir>]... [--credential <name>|<name>:file=<file>|<name>:env=<variable>]... [--output <name>]... [--start-by <time>|<duration>] [--end-by <time>|<duration>] [--wait [--outputs-dir <dir>]] [--config-file <file>]")
 	}
 	if wasSet(flags, "outputs-dir") && !*wait {
 		return errors.New("--outputs-dir requires --wait")
@@ -509,7 +492,7 @@ func outputFlag(outputs *[]wire.ExpectedOutput) func(string) error {
 		case slices.Contains(fields[1:], "s3"):
 			return errors.New("outputs move to S3 by size; drop :s3")
 		case len(fields) != 1:
-			return fmt.Errorf("want NAME, not %q", value)
+			return fmt.Errorf("want <name>, not %q", value)
 		}
 		*outputs = append(*outputs, wire.ExpectedOutput{Name: fields[0]})
 		return nil
@@ -587,7 +570,7 @@ var stateCodes = map[wire.TaskState]int{
 const timeoutCode = 6
 
 func runWait(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
-	const waitUsage = "usage: wherry host result RUN_ID [--timeout DURATION] [--outputs-dir DIR] [--config-file FILE]"
+	const waitUsage = "usage: wherry host result <run-id> [--timeout <duration>] [--outputs-dir <dir>] [--config-file <file>]"
 	flags := flag.NewFlagSet("result", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
@@ -596,7 +579,7 @@ func runWait(ctx context.Context, client *busclient.Host, args []string, stdout,
 	}
 	configFile := flags.String("config-file", "", "host configuration file")
 	timeout := flags.Duration("timeout", 0, "wait timeout (default: the run's task_ended_by plus 10m30s, at least 1m; 2h10m from its submission without a recorded task_ended_by, from now without a record of the run)")
-	outputsDir := flags.String("outputs-dir", "", "directory for the run's outputs (default: <state_dir>/runs/RUN_ID/outputs)")
+	outputsDir := flags.String("outputs-dir", "", "directory for the run's outputs (default: <state_dir>/runs/<run-id>/outputs)")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
@@ -714,7 +697,7 @@ func runStatus(ctx context.Context, client *busclient.Host, args []string, stdou
 		return err
 	}
 	if len(positional) > 1 {
-		return errors.New("usage: wherry host status [RUN_ID] [--config-file FILE]")
+		return errors.New("usage: wherry host status [<run-id>] [--config-file <file>]")
 	}
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
@@ -762,7 +745,7 @@ func runStatus(ctx context.Context, client *busclient.Host, args []string, stdou
 		warnSkipped(stderr, result.Skipped)
 		return nil
 	}
-	return errors.New("usage: wherry host status [RUN_ID] [--config-file FILE]")
+	return errors.New("usage: wherry host status [<run-id>] [--config-file <file>]")
 }
 
 // replyPreview reports whether part is the preview of result's verified reply, which prints whole in its place.
@@ -794,7 +777,7 @@ func runEvents(ctx context.Context, client *busclient.Host, args []string, stdou
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: wherry host events RUN_ID [--config-file FILE]")
+		return errors.New("usage: wherry host events <run-id> [--config-file <file>]")
 	}
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
@@ -829,7 +812,7 @@ func runEvents(ctx context.Context, client *busclient.Host, args []string, stdou
 }
 
 func runLogs(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
-	const logsUsage = "usage: wherry host logs RUN_ID [--follow] [--config-file FILE]"
+	const logsUsage = "usage: wherry host logs <run-id> [--follow] [--config-file <file>]"
 	flags := flag.NewFlagSet("logs", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")

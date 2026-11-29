@@ -896,7 +896,7 @@ func devDefaultAgent(defaultHarness string, copied map[string]credential.Source)
 	return defaultHarness
 }
 
-// devTerms are pool dev's terms, in which a catalog agent lists no credential, since apply --pool derives them, and mock's
+// devTerms are pool dev's terms, in which a catalog agent lists no credential, since apply --pool's expansion derives them, and mock's
 // explicit credential is required where up copied a source for it.
 func devTerms(agents []string, defaultHarness string, storage bool, copied map[string]credential.Source) operator.Terms {
 	optional := false
@@ -1352,7 +1352,7 @@ func printReady(stdout io.Writer, env devEnv, config string) {
 		variable += "--env WHERRY_CONFIG=" + shellQuote(config) + " "
 		fmt.Fprintf(stdout, "export WHERRY_CONFIG=%s\n", shellQuote(config))
 	}
-	fmt.Fprintln(stdout, `submit: wherry submit --prompt "..."`)
+	fmt.Fprintln(stdout, `submit: wherry host submit --prompt "..."`)
 	for _, harness := range m.Agents {
 		switch harness {
 		case "claude", "codex":

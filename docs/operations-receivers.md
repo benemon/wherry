@@ -17,11 +17,11 @@ For Nomad, follow the plugin's [receiver policy](https://github.com/benemon/wher
    Fix or remove revoked credentials to stop repeated failed starts.
 4. Set the supervisor's stop window above `drain_timeout` plus five seconds.
    Use `drain_timeout: 20s` with a 30-second stop window.
-5. Run `wherry receiver run` through the supervisor, with `--config-file FILE` when the receiver keeps a file.
+5. Run `wherry receiver run` through the supervisor, with `--config-file <file>` when the receiver keeps a file.
    Without the flag, it reads `/etc/wherry/config.yaml` when that exists, and runs without a file otherwise.
 6. Check the logs for `registered key: signing=<key id>` and `configured: pool=<pool> profiles=<n> replicas=<n>`.
    `waiting for configuration` means the configuration record is missing.
-7. Run `wherry operator show --receiver RECEIVER` and check `status: live`
+7. Run `wherry operator show --receiver <receiver>` and check `status: live`
    after the receiver's first advertisement. `wherry host receivers` from an
    entitled tenant's host shows the same status.
 
@@ -101,7 +101,7 @@ which holds one for each plugin type the configuration names, and apply it,
 here the configuration directory of [Add a receiver](operations-operator.md#add-a-receiver):
 
 ```sh
-wherry operator apply --receiver nomad-1 --file nomad-1
+wherry operator apply --receiver receivers/nomad-1
 ```
 
 The receiver drains and restarts as in
@@ -223,7 +223,7 @@ When every member of a pool has no ready offer, you see these consequences:
 
 A receiver with ready offers fetches only the tasks of their signatures.
 A task on a signature no live member serves waits on its topic and spends no delivery; its host reports it at `task_started_by` with `no receiver claimed the task`.
-Until then `wherry host status RUN_ID` says why it waits, from the receivers' advertisements: a full profile, a receiver that is not claiming and why, or no live profile on its signature.
+Until then `wherry host status <run-id>` says why it waits, from the receivers' advertisements: a full profile, a receiver that is not claiming and why, or no live profile on its signature.
 A receiver advertises each ready profile's `replicas` and `in_flight`, and `gated` while it claims nothing: `suspended`, `no_ready_offer`, `pending_run`, or `draining` while held runs finish after a configuration change or a stop.
 
 ### A receiver with a pending run
@@ -246,7 +246,7 @@ A receiver holds at most the sum of its profiles' effective replicas in records,
 with each profile's fresh tasks bounded by its replicas. Redelivery can adopt a
 job in another profile. A run waiting for placement gates every idle loop. Records
 already fetched remain admissible under the admission checks.
-A pending run past its `task_started_by` is stopped and fails with `not started by task_started_by (<RFC 3339 time>)`.
+A pending run past its `task_started_by` is stopped and fails with `not started by task_started_by (<time>)`, the time in RFC 3339.
 
 While a member holds a pending run, a redelivery, an `ending` cleanup or a queued cancel of another task waits for that member to claim again or for another member.
 None of these waits has a fixed bound.

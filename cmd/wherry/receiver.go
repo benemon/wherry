@@ -139,7 +139,7 @@ func loadReceiverLocalConfig(path string) (receiverLocalConfig, *x509.CertPool, 
 	return config, roots, nil
 }
 
-// readReceiverLocalConfig decodes and checks the receiver's local configuration at path, as apply --receiver does on the
+// readReceiverLocalConfig decodes and checks the receiver's local configuration at path, as apply --receiver's check does on the
 // operator's machine, and builds the pool its ca_cert gives, the machine's trust store plus the CA, refusing a ca_cert
 // from which Go appends no certificate; the pool is built here once and carried to the dial. The paths the file leaves
 // out stay empty.
@@ -184,8 +184,8 @@ func readReceiverLocalConfig(path string) (receiverLocalConfig, *x509.CertPool, 
 }
 
 func runReceiver(args []string, stdout, stderr io.Writer) error {
-	const usage = "usage: wherry receiver <run|rotate --key> [--config-file FILE]"
-	const rotateUsage = "usage: wherry receiver rotate --key [--config-file FILE]"
+	const usage = "usage: wherry receiver <run|rotate --key> [--config-file <file>]"
+	const rotateUsage = "usage: wherry receiver rotate --key [--config-file <file>]"
 	if len(args) == 1 && slices.Contains([]string{"-h", "-help", "--help"}, args[0]) {
 		fmt.Fprintln(stderr, usage)
 		return flag.ErrHelp

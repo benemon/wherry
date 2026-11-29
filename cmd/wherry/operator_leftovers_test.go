@@ -51,9 +51,9 @@ func TestCheckReportsLeftovers(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	pool := filepath.Join(writeTree(t, map[string]string{"pool.yaml": "agents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n"}), "pool.yaml")
+	pool := filepath.Join(writeTree(t, map[string]string{"pool.yaml": "name: pool-a\nagents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n"}), "pool.yaml")
 	for _, args := range [][]string{
-		{"apply", "--pool", "pool-a", "--file", pool},
+		{"apply", "--pool", pool},
 		{"add", "--tenant", "ta"}, {"allow", "--tenant", "ta", "--pool", "pool-a"}, {"add", "--host", "ha", "--tenant", "ta"},
 		{"add", "--tenant", "tb"}, {"allow", "--tenant", "tb", "--pool", "pool-a"}, {"add", "--host", "hb-live", "--tenant", "tb"},
 		{"add", "--host", "hb-ended", "--tenant", "tb"}, {"add", "--host", "hb-revoking", "--tenant", "tb"},
@@ -61,14 +61,14 @@ func TestCheckReportsLeftovers(t *testing.T) {
 		wherry(args...)
 	}
 	// ra's first profile is relabelled, which leaves its signature topic; rb shares ra's second signature.
-	profile := func(zone string) string {
-		return "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\nlabels: {zone: "+zone+"}\n", "      ")
+	profile := func(name, zone string) string {
+		return "name: " + name + "\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\nlabels: {zone: "+zone+"}\n", "      ")
 	}
 	for _, receiver := range []string{"ra", "rb"} {
 		localFixture(t, dir, receiver)
 	}
-	wherry("apply", "--receiver", "ra", "--file", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("a")}), "receiver.yaml"))
-	wherry("apply", "--receiver", "rb", "--file", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("b")}), "receiver.yaml"))
+	wherry("apply", "--receiver", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("ra", "a")}), "receiver.yaml"))
+	wherry("apply", "--receiver", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("rb", "b")}), "receiver.yaml"))
 	revoking, err := operator.EncodeRecord(operator.Record{Kind: "revoking", Tenant: "tb", Host: "hb-revoking"})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestCheckReportsLeftovers(t *testing.T) {
 	if out, err := check(); err != nil || out != "" {
 		t.Fatalf("check with every actor live or revoking printed %q, %v; want nothing", out, err)
 	}
-	wherry("apply", "--receiver", "ra", "--file", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("b")}), "receiver.yaml"))
+	wherry("apply", "--receiver", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("ra", "b")}), "receiver.yaml"))
 	stale := operator.SignatureTopic("pool-a", "claude", map[string]string{"platform": "nomad", "tier": "base", "zone": "a"})
 	revocationBounds(t, &operator.Service{Operator: b.root}, "1")
 	stubProbe(t, deniedProbe)

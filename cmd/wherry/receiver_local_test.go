@@ -288,7 +288,7 @@ func TestReceiverLocalCorrections(t *testing.T) {
 
 // The credentials are asked once each in sorted order, with a derived variable that cannot start with a digit.
 func TestReceiverLocalMergedCredentials(t *testing.T) {
-	path := writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    config: {credential: z-token}\n    profiles:\n      - {name: a, agent: claude}\n      - {name: b, agent: claude}\n      - {name: c, agent: claude, config: {credential: null}}\n      - {name: d, agent: claude, config: {credential: 9-token}}\n"})
+	path := writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    config: {credential: z-token}\n    profiles:\n      - {name: a, agent: claude}\n      - {name: b, agent: claude}\n      - {name: c, agent: claude, config: {credential: null}}\n      - {name: d, agent: claude, config: {credential: 9-token}}\n"})
 	config, err := readReceiverConfig(filepath.Join(path, "receiver.yaml"), false)
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +361,7 @@ func receiverApplyEnv(t *testing.T) (*operator.Service, string) {
 	if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n        config: {credential: nomad-token}\n"}), "receiver.yaml")
+	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n        config: {credential: nomad-token}\n"}), "receiver.yaml")
 	return service, file
 }
 
@@ -383,9 +383,9 @@ func receiverUnapplied(t *testing.T, service *operator.Service) {
 // ask on; one that names a credential asks for its source alone and writes the file.
 func TestReceiverApplyAsksForCredentialsAlone(t *testing.T) {
 	service, _ := receiverApplyEnv(t)
-	without := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n"}), "receiver.yaml")
+	without := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n"}), "receiver.yaml")
 	var out bytes.Buffer
-	if err := runOperator([]string{"apply", "--receiver", "r", "--file", without}, io.Discard, &out); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", without}, io.Discard, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), filepath.Join("receivers", "r.config.yaml")+" is absent and no profile names a platform credential; the receiver runs without a file\n") {
@@ -398,10 +398,10 @@ func TestReceiverApplyAsksForCredentialsAlone(t *testing.T) {
 	if err != nil || len(state.Receivers) != 1 {
 		t.Fatalf("receivers %v, %v; want r applied", state.Receivers, err)
 	}
-	named := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n        config: {credential: nomad-token}\n"}), "receiver.yaml")
+	named := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n        config: {credential: nomad-token}\n"}), "receiver.yaml")
 	out.Reset()
 	scriptReceiver(t, &out, localForms("NOMAD_TOKEN")...)
-	if err := runOperator([]string{"apply", "--receiver", "r", "--file", named}, io.Discard, &out); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", named}, io.Discard, &out); err != nil {
 		t.Fatal(err)
 	}
 	written, err := os.ReadFile(filepath.Join("receivers", "r.config.yaml"))
@@ -438,7 +438,7 @@ func TestReceiverLocalInterrupts(t *testing.T) {
 					return scripted(q, f)
 				}
 			}
-			err := runOperator([]string{"apply", "--receiver", "r", "--file", file}, io.Discard, &out)
+			err := runOperator([]string{"apply", "--receiver", file}, io.Discard, &out)
 			if !errors.Is(err, errInterrupted) {
 				t.Fatalf("interrupt: %v", err)
 			}
@@ -471,7 +471,7 @@ func TestReceiverLocalEligibility(t *testing.T) {
 			case "writer":
 				out = io.Discard
 			}
-			err := runOperator([]string{"apply", "--receiver", "r", "--file", file}, io.Discard, out)
+			err := runOperator([]string{"apply", "--receiver", file}, io.Discard, out)
 			want := filepath.Join("receivers", "r.config.yaml") + " does not exist and there is no terminal to prompt on; write it with a credentials source for nomad-token"
 			if err == nil || err.Error() != want {
 				t.Fatalf("eligibility error: %v", err)
@@ -486,7 +486,7 @@ func TestReceiverLocalFailedWriter(t *testing.T) {
 	old := promptsEligible
 	t.Cleanup(func() { promptsEligible = old })
 	promptsEligible = func(io.Writer) bool { return true }
-	if err := runOperator([]string{"apply", "--receiver", "r", "--file", file}, io.Discard, failingPrompt{}); !errors.Is(err, io.ErrClosedPipe) {
+	if err := runOperator([]string{"apply", "--receiver", file}, io.Discard, failingPrompt{}); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("writer error: %v", err)
 	}
 	receiverUnapplied(t, service)
@@ -513,7 +513,7 @@ func TestReceiverLocalApplyRefusals(t *testing.T) {
 			if test.name == "outside-terms" {
 				agent = "other"
 			}
-			file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: " + agent + "\n        config: {" + test.profile + "}\n"}), "receiver.yaml")
+			file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: " + agent + "\n        config: {" + test.profile + "}\n"}), "receiver.yaml")
 			if test.local != "" {
 				if err := os.Mkdir("receivers", 0o755); err != nil {
 					t.Fatal(err)
@@ -535,7 +535,7 @@ func TestReceiverLocalApplyRefusals(t *testing.T) {
 			}
 			before := end()
 			var out bytes.Buffer
-			err := runOperator([]string{"apply", "--receiver", "r", "--file", file}, io.Discard, &out)
+			err := runOperator([]string{"apply", "--receiver", file}, io.Discard, &out)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %s", err, test.want)
 			}
@@ -567,7 +567,7 @@ func TestReceiverLocalApplyDryRun(t *testing.T) {
 				if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
 					t.Fatal(err)
 				}
-				file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
+				file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
 				if present {
 					localFixture(t, ".", "r")
 				}
@@ -575,7 +575,7 @@ func TestReceiverLocalApplyDryRun(t *testing.T) {
 					scriptForms(t)
 				}
 				var stdout, stderr bytes.Buffer
-				if err := runOperator([]string{"apply", "--receiver", "r", "--file", file, "--dry-run"}, &stdout, &stderr); err != nil {
+				if err := runOperator([]string{"apply", "--receiver", file, "--dry-run"}, &stdout, &stderr); err != nil {
 					t.Fatal(err)
 				}
 				if !strings.Contains(stderr.String(), "receivers/r.config.yaml") {
@@ -594,7 +594,7 @@ func TestReceiverLocalApplyDryRun(t *testing.T) {
 					}
 					localFixture(t, ".", "r")
 				}
-				if err := runOperator([]string{"apply", "--receiver", "r", "--file", file}, io.Discard, io.Discard); err != nil {
+				if err := runOperator([]string{"apply", "--receiver", file}, io.Discard, io.Discard); err != nil {
 					t.Fatal(err)
 				}
 				var show bytes.Buffer

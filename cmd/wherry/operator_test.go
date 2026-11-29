@@ -77,7 +77,7 @@ func TestOperatorCommandUsage(t *testing.T) {
 		{[]string{"host", "remove", "host-a", "--tenant", "tenant-a"}, "unknown operator command"},
 		{[]string{"pool", "entitle", "p", "--tenant", "tenant-a"}, "unknown operator command"},
 		{[]string{"host", "add", "tenant-a", "host-a"}, "unknown operator command"},
-		{[]string{"init", "extra"}, "usage: wherry operator init [--dir DIR]"},
+		{[]string{"init", "extra"}, "usage: wherry operator init [--dir <dir>]"},
 		{[]string{"host", "remove", "host-a"}, "unknown operator command"},
 		{[]string{"remove"}, operatorUsage["remove"]},
 		{[]string{"remove", "--receiver", "receiver-a", "receiver-b"}, operatorUsage["remove"]},
@@ -372,20 +372,20 @@ profiles:
 		t.Fatalf("show printed\n%s\nwant\n%s", got, "status: silent\n"+shown)
 	}
 	profile := item("name: claude\nagent: claude\nlabels: {tier: batch}\nconfig: {runtime: {config: {image: claude:1}}}\n", "      ")
-	receiverFile := func(head string) string {
-		return filepath.Join(writeTree(t, map[string]string{"receiver.yaml": head + basePlugin + profile}), "receiver.yaml")
+	receiverFile := func(name, head string) string {
+		return filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: " + name + "\n" + head + basePlugin + profile}), "receiver.yaml")
 	}
-	file := receiverFile("plugin_sha256: {nomad: " + fakeSHA256 + "}\n")
+	file := receiverFile("receiver-a", "plugin_sha256: {nomad: "+fakeSHA256+"}\n")
 	before := records()
 	for _, bad := range []string{"{nomad: " + strings.ToUpper(fakeSHA256) + "}", "{nomad: " + fakeSHA256[1:] + "}", "{nomad: " + fakeSHA256 + "0}", "{nomad: " + strings.Repeat("g", 64) + "}", "{Nomad: " + fakeSHA256 + "}", "nomad"} {
-		if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", receiverFile("plugin_sha256: " + bad + "\n")}, io.Discard, io.Discard); err == nil || records() != before {
+		if err := runOperator([]string{"apply", "--receiver", receiverFile("receiver-a", "plugin_sha256: "+bad+"\n")}, io.Discard, io.Discard); err == nil || records() != before {
 			t.Fatalf("apply with plugin_sha256 %s: %v; want it refused before writing", bad, err)
 		}
 	}
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", receiverFile("")}, io.Discard, io.Discard); err == nil || err.Error() != "plugin type nomad has no pinned SHA-256; set plugin_sha256.nomad in the receiver's file and run apply --receiver" || records() != before {
+	if err := runOperator([]string{"apply", "--receiver", receiverFile("receiver-a", "")}, io.Discard, io.Discard); err == nil || err.Error() != "plugin type nomad has no pinned SHA-256; set plugin_sha256.nomad in the receiver's file and run apply --receiver" || records() != before {
 		t.Fatalf("apply without a pin: %v; want it refused before writing", err)
 	}
-	dryRun := wherry("apply", "--receiver", "receiver-a", "--file", file, "--dry-run")
+	dryRun := wherry("apply", "--receiver", file, "--dry-run")
 	if records() != before {
 		t.Fatal("apply --dry-run produced a record")
 	}
@@ -416,7 +416,7 @@ profiles:
 	if dryRun != resolved {
 		t.Fatalf("dry run printed\n%s\nwant\n%s", dryRun, resolved)
 	}
-	if got := wherry("apply", "--receiver", "receiver-b", "--file", receiverFile("pool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n"), "--dry-run"); got != resolved || records() != before {
+	if got := wherry("apply", "--receiver", receiverFile("receiver-b", "pool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n"), "--dry-run"); got != resolved || records() != before {
 		t.Fatalf("apply --dry-run of a new receiver printed\n%s\nand left %d records; want the resolution and %d records", got, records(), before)
 	}
 	if err := runOperator([]string{"show", "--receiver", "receiver-b"}, io.Discard, io.Discard); err == nil {
@@ -425,14 +425,14 @@ profiles:
 	if got := wherry("show", "--receiver", "receiver-a"); got != "status: silent\n"+shown {
 		t.Fatalf("after a dry run, show printed\n%s\nwant the recorded configuration", got)
 	}
-	outside := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "plugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: codex\nagent: codex\n", "      ")}), "receiver.yaml")
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", outside, "--dry-run"}, io.Discard, io.Discard); err == nil || err.Error() != "receiver agent is outside pool terms" {
+	outside := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: codex\nagent: codex\n", "      ")}), "receiver.yaml")
+	if err := runOperator([]string{"apply", "--receiver", outside, "--dry-run"}, io.Discard, io.Discard); err == nil || err.Error() != "receiver agent is outside pool terms" {
 		t.Fatalf("dry run of an agent outside the pool's terms: %v; want it refused", err)
 	}
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", receiverFile("pool: pool-b\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n")}, io.Discard, io.Discard); err == nil || err.Error() != "receiver cannot move pool" || records() != before {
+	if err := runOperator([]string{"apply", "--receiver", receiverFile("receiver-a", "pool: pool-b\nplugin_sha256: {nomad: "+fakeSHA256+"}\n")}, io.Discard, io.Discard); err == nil || err.Error() != "receiver cannot move pool" || records() != before {
 		t.Fatalf("apply naming another pool: %v; want it refused before writing", err)
 	}
-	if got := wherry("apply", "--receiver", "receiver-a", "--file", receiverFile("pool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n")); got != "" || records() != before+1 {
+	if got := wherry("apply", "--receiver", receiverFile("receiver-a", "pool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n")); got != "" || records() != before+1 {
 		t.Fatalf("apply printed %q and left %d records; want nothing printed and one record more than %d", got, records(), before)
 	}
 	if got := wherry("show", "--receiver", "receiver-a"); got != "status: silent\n"+dryRun {
@@ -674,7 +674,7 @@ func TestPoolApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := func(limit int, lock string) string {
-		return filepath.Join(writeTree(t, map[string]string{"pool.yaml": fmt.Sprintf("agents:\n  - name: claude\ndefault_agent: claude\ndelivery_limit: %d\nlock_duration: %s\nproducer_byte_rate: 1048576\nrequest_percentage: 50\n", limit, lock)}), "pool.yaml")
+		return filepath.Join(writeTree(t, map[string]string{"pool.yaml": fmt.Sprintf("name: pool-a\nagents:\n  - name: claude\ndefault_agent: claude\ndelivery_limit: %d\nlock_duration: %s\nproducer_byte_rate: 1048576\nrequest_percentage: 50\n", limit, lock)}), "pool.yaml")
 	}
 	records := func() int64 {
 		t.Helper()
@@ -708,7 +708,7 @@ func TestPoolApply(t *testing.T) {
 		return group["share.delivery.count.limit"], group["share.record.lock.duration.ms"], state.Pools["pool-a"]
 	}
 	apply := func(path string, options ...string) error {
-		return runOperator(append([]string{"apply", "--pool", "pool-a", "--file", path}, options...), io.Discard, io.Discard)
+		return runOperator(append([]string{"apply", "--pool", path}, options...), io.Discard, io.Discard)
 	}
 	// A dry run and a refused apply on a fresh cluster record nothing and create no wherry.operator. The metadata request
 	// goes through its own client, whose cache of the absent topic the later listings must not read.
@@ -752,7 +752,7 @@ func TestPoolApply(t *testing.T) {
 		t.Fatalf("apply of the same terms = %v with %d records; want %d", err, records(), before)
 	}
 	var stdout bytes.Buffer
-	if err := runOperator([]string{"apply", "--pool", "pool-a", "--file", pool(3, "30s"), "--dry-run"}, &stdout, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--pool", pool(3, "30s"), "--dry-run"}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if limit, lock, recorded := terms(); records() != before || stdout.Len() != 0 || limit != "5" || lock != "15000" || recorded.DeliveryLimit != 5 || recorded.LockDurationMS != 15000 {
@@ -792,12 +792,12 @@ func TestReceiverApplyForceReissuesTheIdentity(t *testing.T) {
 	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
+	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
 	bundle := filepath.Join("bundles", "receivers", "receiver-a.bundle")
 	apply := func(options ...string) error {
-		return runOperator(append([]string{"apply", "--receiver", "receiver-a"}, options...), io.Discard, io.Discard)
+		return runOperator(append([]string{"apply", "--receiver", file}, options...), io.Discard, io.Discard)
 	}
-	if err := apply("--file", file); err != nil {
+	if err := apply(); err != nil {
 		t.Fatal(err)
 	}
 	for path, mode := range map[string]os.FileMode{"bundles": 0o700, filepath.Join("bundles", "receivers"): 0o700, bundle: 0o600} {
@@ -826,14 +826,11 @@ func TestReceiverApplyForceReissuesTheIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := apply("--file", file); err != nil {
+	if err := apply(); err != nil {
 		t.Fatal(err)
 	}
 	if again, err := os.ReadFile(bundle); err != nil || !bytes.Equal(again, old) || records() != before+1 || !bundleWorks(t, service, bundle) {
 		t.Fatalf("apply of an existing receiver left %d records and changed its bundle (%v) or password; want an update record alone", records(), err)
-	}
-	if err := apply("--force", "--file", file); err == nil || !strings.HasPrefix(err.Error(), "usage: wherry operator apply --receiver RECEIVER --force") {
-		t.Fatalf("apply --force with a config = %v; want it refused", err)
 	}
 	if err := apply("--force"); err != nil {
 		t.Fatal(err)

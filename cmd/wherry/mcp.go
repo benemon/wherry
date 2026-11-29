@@ -50,7 +50,7 @@ func runMCP(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: wherry host mcp [--config-file FILE]")
+		return errors.New("usage: wherry host mcp [--config-file <file>]")
 	}
 	config, err := loadConfig(*configFile)
 	if err != nil {
@@ -208,7 +208,7 @@ type outputInput struct {
 
 type submitInput struct {
 	Wait        bool               `json:"wait,omitempty" jsonschema:"collect the result within one result call's wait; only worth setting for runs expected to finish within it, otherwise call result"`
-	Prompt      string             `json:"prompt,omitempty" jsonschema:"the task for the remote agent: its text, or @FILE for the contents of a local file read as an input is; required"`
+	Prompt      string             `json:"prompt,omitempty" jsonschema:"the task for the remote agent: its text, or @<file> for the contents of a local file read as an input is; required"`
 	Agent       string             `json:"agent,omitempty" jsonschema:"agent to run, as the pool's terms name it; default: the pool's default agent"`
 	Model       string             `json:"model,omitempty" jsonschema:"model the agent runs, one of its models as receivers lists them; default: the agent's default model"`
 	Selector    []wire.Requirement `json:"selector,omitempty" jsonschema:"labels the profile must carry, each {key, operator, values}; operator is In or NotIn (with values), Exists or DoesNotExist (without); keys are arbitrary operator labels such as gpu or example.com/segment"`

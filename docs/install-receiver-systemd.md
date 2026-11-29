@@ -14,9 +14,9 @@ Use the systemd release in the [plugin pairing](plugins.md#which-platform-do-you
 
 ## Fit the steps to this guide
 
-- The record uses pool `build` from Set up the operator.
+- The record uses pool `acme-agents` from Set up the operator.
   A pool is one trust and tenancy boundary; the platform is a label.
-  `build` is that boundary here.
+  `acme-agents` is that boundary here.
 - This guide's broker uses a private CA. Install it where the receiver runs, or put its PEM in the receiver's
   local configuration as `ca_cert`, as [Broker and S3 trust](security.md#broker-and-s3-trust) describes.
 - The steps install files from the operator machine on the receiver host: the receiver's bundle and its local
@@ -32,4 +32,4 @@ Use the systemd release in the [plugin pairing](plugins.md#which-platform-do-you
 <!--@include: ./plugins/systemd/README.md#install-->
 
 Next, [set up a host](install-host.md).
-Its last step, `wherry host receivers`, shows the receiver `live` from your laptop.
+Its last step, `wherry host receivers`, shows the receiver as `live` from your laptop.

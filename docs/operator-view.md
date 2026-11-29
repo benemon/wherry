@@ -9,7 +9,7 @@ the records. It serves JSON, a Server-Sent Events stream and a page on
 loopback. It never produces to Kafka.
 
 ```sh
-wherry operator view [--dir DIR] [--window 24h] [--port N] [--external-url URL]
+wherry operator view [--dir <dir>] [--window 24h] [--port <n>] [--external-url <url>]
 ```
 
 The view connects as `wherry.operator` through the working directory's `operator.yaml`

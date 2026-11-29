@@ -3,10 +3,10 @@
 ## Enrol a host
 
 1. Ask your operator to create your tenant and entitle it to a pool.
-2. Ask for a host bundle from `wherry operator add --host HOST --tenant TENANT`.
+2. Ask for a host bundle from `wherry operator add --tenant <tenant> --host <host>`.
    Your machine trusts the broker's certificate through its trust store, or through `ca_cert`, which
    `host init --ca-cert` writes ([Broker and S3 trust](security.md#broker-and-s3-trust)).
-3. Run `wherry host init HOST.bundle`. It files a request for a Kafka
+3. Run `wherry host init <host>.bundle`. It files a request for a Kafka
    password of the host's own and prints `request <id> sent`.
 4. Ask your operator to approve the request. Until then the host logs in with
    the bundle's password; the first command after the approval prints
@@ -195,7 +195,7 @@ addressing serves, such as Ceph RGW, NooBaa or MinIO.
    host's user installs the bundle with `wherry host init`, which asks
    nothing about storage, and the host uses the pair for every entitled
    pool with storage. Hosts added before the pair was recorded get it from
-   `wherry operator rotate --tenant alice --host HOST --storage` and the redistributed
+   `wherry operator rotate --tenant alice --host <host> --storage` and the redistributed
    bundle. To change the pair, follow
    [Rotate a tenant's storage keys](runbooks.md#rotate-a-tenant-s-storage-keys).
 
@@ -215,7 +215,7 @@ addressing serves, such as Ceph RGW, NooBaa or MinIO.
      s3-secret-key:
        command: [op, read, "op://wherry/s3/secret-key"]
    storage:
-     build:
+     acme-agents:
        access_key: s3-access-key
        secret_key: s3-secret-key
    ```
@@ -260,7 +260,7 @@ wherry submit --prompt "Fix the failing test" \
   --git https://github.com/acme/app.git@main --git-changes patch
 ```
 
-Without `@REF`, the task carries the commit the remote's default branch
+Without `@<ref>`, the task carries the commit the remote's default branch
 holds when `submit` runs. `--git .` sends the repository you are working in:
 its `origin` at the commit checked out, which must be on the remote, pushed
 or already there, or `submit` refuses it naming the branch to push. Both
@@ -295,7 +295,7 @@ credential of the entry's credential name is refused.
 
 The agent runs `git` itself, from its image or host, with the commands the
 prompt gives it; the receiver and the plugin run no git, and the host runs
-it only for `--git .` and a remote without `@REF`. The
+it only for `--git .` and a remote without `@<ref>`. The
 [extension](a2a-extension-v1.md#git-input) defines the remote, ref and path
 rules and the commands. For the agent to follow them:
 
@@ -426,14 +426,14 @@ unreferenced objects in `.git/objects`, which `git gc` removes. The MCP
 `result` tool and `submit` with `wait` report the same in `fetched_ref` and
 `not_fetched`.
 To
-build on a run's commits in a new run, `wherry host submit --continue RUN_ID`
+build on a run's commits in a new run, `wherry host submit --continue <run-id>`
 reuses its repository and continues from the `changes.bundle` that `result`
 collected; each round carries the base bundle through the pool's bucket, so
 the pool needs storage and the host a storage credential for it
 ([`submit`](commands.md#wherry-host-submit)). A continuation of a `--git .`
 run is fetched into its own `wherry/<run>` in the same repository.
 
-A run without a git input continues too: `--continue RUN_ID` delivers the
+A run without a git input continues too: `--continue <run-id>` delivers the
 outputs `result` collected for it as the inputs `previous/<name>`, read from
 where `result` wrote them and checked against the size and SHA-256 it
 recorded, with the run's context. Run `result` first, keep its outputs
@@ -535,12 +535,12 @@ The packaged `plugins/wherry/mcp.json` starts `wherry host mcp` with the default
 configuration path, or the path `WHERRY_CONFIG` names in the harness's
 environment. For a configuration elsewhere, set `WHERRY_CONFIG` there, keep
 it at the default path or link the default path to it, or register a server of your own that runs
-`wherry host mcp --config-file PATH` and disable the packaged one, for example with
-[`claude mcp add wherry -- wherry host mcp --config-file PATH`](https://docs.anthropic.com/en/docs/claude-code/mcp)
+`wherry host mcp --config-file <file>` and disable the packaged one, for example with
+[`claude mcp add wherry -- wherry host mcp --config-file <file>`](https://docs.anthropic.com/en/docs/claude-code/mcp)
 in Claude Code. A plugin update replaces the packaged `mcp.json`, so edits to it
 do not last.
 
-The server sends an input, or reads a `prompt` given as `@FILE`, only from beneath its input
+The server sends an input, or reads a `prompt` given as `@<file>`, only from beneath its input
 roots: the client configuration's `input_roots`, or its working directory
 when that is unset. Every input root is a directory whose files the harness
 can send to remote agents; list only directories meant for that.

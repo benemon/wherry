@@ -64,7 +64,7 @@ type Terms struct {
 	VCS []string `json:"vcs,omitzero" yaml:"vcs"`
 	// Storage is the pool's S3 lane; nil allows no S3 input or output.
 	Storage *Storage `json:"storage,omitzero" yaml:"storage"`
-	// RecordLimit is the tasks topic's record limit as apply --pool reads it from the broker; no pool file sets it.
+	// RecordLimit is the tasks topic's record limit, read from the broker by apply --pool; no pool file sets it.
 	RecordLimit int64 `json:"record_limit,omitzero" yaml:"-"`
 }
 

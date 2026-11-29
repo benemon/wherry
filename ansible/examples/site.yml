@@ -12,11 +12,10 @@
         wherry_operator_super_user: wherry-admin
         wherry_operator_super_user_password: "{{ lookup('ansible.builtin.env', 'WHERRY_KAFKA_ADMIN_PASSWORD') }}"
         wherry_operator_pools:
-          - name: build
-            file: "{{ playbook_dir }}/pools/build.yaml"
+          - file: "{{ playbook_dir }}/pools/acme-agents.yaml"
         wherry_operator_receivers:
           - name: nomad-1
-            pool: build
+            pool: acme-agents
             broker: "{{ wherry_broker }}"
             plugin_sha256: {nomad: "{{ example_plugin_sha256.nomad }}"}
             config:
@@ -43,7 +42,7 @@
                           entrypoint: [/bin/sh, -c]
                           args: ['cd "$NOMAD_TASK_DIR" && exec /usr/local/bin/wherry dev mock']
           - name: kubernetes-1
-            pool: build
+            pool: acme-agents
             broker: "{{ wherry_broker }}"
             plugin_sha256: {kubernetes: "{{ example_plugin_sha256.kubernetes }}"}
             config:
@@ -70,7 +69,7 @@
                         command: [/bin/sh, -c]
                         args: [cd /wherry && exec /usr/local/bin/wherry dev mock]
           - name: systemd-1
-            pool: build
+            pool: acme-agents
             broker: "{{ wherry_broker }}"
             plugin_sha256: {systemd: "{{ example_plugin_sha256.systemd }}"}
             config:

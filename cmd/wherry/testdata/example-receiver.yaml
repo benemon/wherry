@@ -1,4 +1,5 @@
-pool: build
+name: nomad-1
+pool: acme-agents
 plugin_sha256:
   nomad: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 plugins:

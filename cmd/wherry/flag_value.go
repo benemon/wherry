@@ -26,10 +26,10 @@ func flagValue(flag, value string, open func(string) (*os.File, error), stdin io
 		return "", fmt.Errorf("%s @ names no file; a value starting with @ names a file, and @- standard input", flag)
 	case "-":
 		if stdin == nil {
-			return "", fmt.Errorf("%s @- cannot read standard input here; give the text or @FILE", flag)
+			return "", fmt.Errorf("%s @- cannot read standard input here; give the text or @<file>", flag)
 		}
 		if file, ok := stdin.(*os.File); ok && isTerminal(file) {
-			return "", fmt.Errorf("%s @-: standard input is a terminal; pipe the value in, or give the text or @FILE", flag)
+			return "", fmt.Errorf("%s @-: standard input is a terminal; pipe the value in, or give the text or @<file>", flag)
 		}
 		contents, err := io.ReadAll(stdin)
 		if err != nil {
@@ -70,14 +70,14 @@ func caCertFlag(value string) (string, *x509.CertPool, error) {
 	}
 	text = strings.ReplaceAll(text, "\r", "")
 	if strings.TrimSpace(text) == "" {
-		return "", nil, errors.New("--ca-cert is empty; give the PEM text, @FILE or @-")
+		return "", nil, errors.New("--ca-cert is empty; give the PEM text, @<file> or @-")
 	}
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
 	roots, err := operator.RootPool(text)
 	if errors.Is(err, operator.ErrNoCertificate) {
-		return "", nil, fmt.Errorf("--ca-cert %w; give the PEM text, @FILE or @-", err)
+		return "", nil, fmt.Errorf("--ca-cert %w; give the PEM text, @<file> or @-", err)
 	}
 	if err != nil {
 		return "", nil, err

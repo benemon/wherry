@@ -28,9 +28,9 @@ func TestA2AErrorsNameEveryRejection(t *testing.T) {
 		for _, match := range backticked.FindAllStringSubmatch(cells[3], -1) {
 			reason := match[1]
 			switch reason {
-			case "not started by task_started_by (<RFC 3339 time>)":
+			case "not started by task_started_by (<time>)":
 				reason = rejectionReasonStartBound
-			case "not ended by task_ended_by (<RFC 3339 time>)":
+			case "not ended by task_ended_by (<time>)":
 				reason = rejectionReasonEndBound
 			case "git remote host <host> is not in pool <pool>'s vcs hosts":
 				reason = rejectionReasonVCS

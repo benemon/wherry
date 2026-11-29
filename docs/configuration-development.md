@@ -2,10 +2,10 @@
 
 ## Where your instance lives
 
-Pass `--instance NAME` to select an instance.
+Pass `--instance <name>` to select an instance.
 The default name is `default`.
-An instance lives in `$XDG_DATA_HOME/wherry/dev/NAME`.
-Without `XDG_DATA_HOME`, use `~/.local/share/wherry/dev/NAME`.
+An instance lives in `$XDG_DATA_HOME/wherry/dev/<name>`.
+Without `XDG_DATA_HOME`, use `~/.local/share/wherry/dev/<name>`.
 The instance directory has mode 0700.
 
 | Path | Purpose | Lifecycle |
@@ -50,7 +50,7 @@ Changed or replaced files remain.
 
 | Variable | Type | Default | Description |
 | --- | --- | --- | --- |
-| `XDG_DATA_HOME` | path | `~/.local/share` | Parent of `wherry/dev/NAME`. |
+| `XDG_DATA_HOME` | path | `~/.local/share` | Parent of `wherry/dev/<name>`. |
 | `XDG_CONFIG_HOME` | path | `~/.config` | Parent of the default host configuration directory. |
 | `XDG_STATE_HOME` | path | `~/.local/state` | Parent of the default host state directory. |
 | `WHERRY_CONFIG` | path | unset | Makes `up` place host files inside the instance and print the path to use. |

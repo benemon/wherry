@@ -207,7 +207,7 @@ kafka_admin() {
 }
 
 # seed_foreign adds objects a clear must keep: topic other.topic, its consumer group alice-group with an offset, user
-# alice with ACLs on wherry topic $2 and pool group p-build, and grants to wherry principal $1 on alice-group and on the
+# alice with ACLs on wherry topic $2 and pool group p-acme-agents, and grants to wherry principal $1 on alice-group and on the
 # cluster, which a clear removes as that principal's ACLs while keeping alice-group.
 seed_foreign() {
 	kafka_admin kafka-topics.sh --create --topic other.topic --partitions 1 --replication-factor 1
@@ -215,7 +215,7 @@ seed_foreign() {
 		--topic other.topic
 	kafka_admin kafka-console-consumer.sh --topic other.topic --group alice-group --from-beginning --max-messages 1 >/dev/null
 	kafka_admin kafka-configs.sh --alter --entity-type users --entity-name alice --add-config 'SCRAM-SHA-512=[password=alice-seed]'
-	kafka_admin kafka-acls.sh --add --allow-principal User:alice --operation Read --topic "$2" --group p-build
+	kafka_admin kafka-acls.sh --add --allow-principal User:alice --operation Read --topic "$2" --group p-acme-agents
 	kafka_admin kafka-acls.sh --add --allow-principal "User:$1" --operation Read --group alice-group
 	kafka_admin kafka-acls.sh --add --allow-principal "User:$1" --operation IdempotentWrite --cluster
 }

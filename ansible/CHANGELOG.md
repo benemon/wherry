@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The `operator` role reads each pool's name from its terms file, so `wherry_operator_pools` items take `file` without `name`; rendered receiver records now include their structured item's `name`.
+
 ## 0.1.0
 
 - Roles `operator`, `host`, `nomad`, `nomad_receiver`, `kubernetes`, `kubernetes_receiver`, `systemd` and `systemd_receiver`, each with `wherry_<role>_state: present` or `absent`; `absent` needs the role's own `wherry_<role>_confirm_absent: true`.

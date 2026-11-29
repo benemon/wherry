@@ -138,7 +138,7 @@ restarted by its supervisor.
 
 A recorded profile's signature topic exists before its record. A topic
 missing afterwards was deleted outside wherry: `operator check` names it, and
-`apply --pool` of the pool with the same terms recreates it before its
+applying the pool's file with the same terms recreates it before its
 no-update path. A receiver never creates a topic: its poll of a missing one logs an error
 and retries every 2 seconds.
 
@@ -148,17 +148,17 @@ Prerequisites: the working directory
 ([Set up `wherry operator`](#set-up-wherry-operator)).
 
 A pool's terms apply to every receiver in it. Write them as a
-[terms file](configuration-operator.md#pool-terms) at `pools/build.yaml` in the
+[terms file](configuration-operator.md#pool-terms) at `pools/acme-agents.yaml` in the
 working directory and create the pool:
 
 ```sh
-wherry operator apply --pool build
+wherry operator apply --pool pools/acme-agents.yaml
 ```
 
-Without the file, on a terminal, `apply --pool` asks for the agents, their
-models and credentials, the default agent, the quotas and the start-by
-limit, writes `pools/build.yaml`, then applies it. `--file PATH` applies a file
-or directory elsewhere.
+For a missing `.yaml` path on a terminal, `apply --pool` asks first for the
+name, then for the agents, their models and credentials, the default agent,
+the quotas and the start-by limit, writes that path, then applies it. Any
+other missing path is refused.
 
 The [pool terms example](configuration-operator.md#pool-terms-example) sets every field except a credential's `file`,
 as one file and as a directory. Each profile signature, an agent and all its
@@ -237,7 +237,7 @@ Prerequisites: the working directory and the pool's new terms in
 1. Find the receivers the new terms would strand: a receiver in the pool
    whose membership has not ended, live or not, with a plugin profile whose
    agent the new terms drop.
-   `wherry operator show --receiver RECEIVER` prints each profile's `agent`.
+   `wherry operator show --receiver <receiver>` prints each profile's `agent`.
 
 2. Reconfigure each of those receivers without the profile, as in
    [Change a receiver's configuration](#change-a-receiver-s-configuration),
@@ -257,7 +257,7 @@ Prerequisites: the working directory and the pool's new terms in
 5. When the change alters an agent's `credentials`, suspend the pool:
 
    ```sh
-   wherry operator suspend --pool build
+   wherry operator suspend --pool acme-agents
    ```
 
    The command waits only for the key custodian. For
@@ -274,7 +274,7 @@ Prerequisites: the working directory and the pool's new terms in
 6. Record the terms:
 
    ```sh
-   wherry operator apply --pool build
+   wherry operator apply --pool pools/acme-agents.yaml
    ```
 
    `apply --pool` checks every receiver in the pool whose membership has not
@@ -293,7 +293,7 @@ Prerequisites: the working directory and the pool's new terms in
 7. If you suspended the pool in step 5, resume it:
 
    ```sh
-   wherry operator resume --pool build
+   wherry operator resume --pool acme-agents
    ```
 
    Then start submitting the agent's work again.
@@ -396,7 +396,7 @@ Prerequisites: the working directory
 
    ```sh
    wherry operator add --tenant acme
-   wherry operator allow --tenant acme --pool build
+   wherry operator allow --tenant acme --pool acme-agents
    ```
 
 2. When a pool has [S3 storage](operations-hosts.md#s3-storage), record the
@@ -421,7 +421,7 @@ Prerequisites: the working directory
 3. Add each host the tenant submits from:
 
    ```sh
-   wherry operator add --host laptop --tenant acme
+   wherry operator add --tenant acme --host laptop
    ```
 
    It prints the bundle's path and the command that installs it.
@@ -448,7 +448,7 @@ To rotate a host's Kafka password, approve a request the host files
 To replace a lost bundle, change the broker address a host uses, or end a
 password that may be known, revoke the host's password
 ([Revoke a host's password](#revoke-a-host-s-password)).
-`apply --receiver RECEIVER --force` gives a receiver a new password and bundle.
+`apply --receiver <file> --force` gives the receiver named in `<file>` a new password and bundle.
 
 ## Add a receiver
 
@@ -471,12 +471,11 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    pins the Nomad plugin binary's SHA-256, its line in the release's
    verified `checksums.txt` ([Install plugins](operations-receivers.md#install-plugins)); a
    `broker:` line would give the receiver a broker address other than
-   `operator.yaml`'s. A single file at `receivers/nomad-1.yaml` in the
-   working directory, as [Receiver on Nomad](install-receiver-nomad.md#run-the-receiver-in-nomad) writes,
-   needs no `--file`:
+   `operator.yaml`'s. Write it as `receivers/nomad-1/` in the working
+   directory:
 
    ```
-   nomad-1/
+   receivers/nomad-1/
      receiver.yaml
      plugins/
        nomad/
@@ -489,7 +488,8 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    `receiver.yaml`:
 
    ```yaml
-   pool: build
+   name: nomad-1
+   pool: acme-agents
    plugin_sha256:
      nomad: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
    ```
@@ -559,13 +559,13 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    the record would hold them, writing nothing:
 
    ```sh
-   wherry operator apply --receiver nomad-1 --file nomad-1 --dry-run
+   wherry operator apply --receiver receivers/nomad-1 --dry-run
    ```
 
 3. Add the receiver:
 
    ```sh
-   wherry operator apply --receiver nomad-1 --file nomad-1
+   wherry operator apply --receiver receivers/nomad-1
    ```
 
 4. Deliver the bundle, `bundles/receivers/nomad-1.bundle`, to the receiver
@@ -636,7 +636,7 @@ configuration, with a `plugin_sha256` pin for each plugin type, as
    plugin profile as the record would hold them, writing nothing:
 
    ```sh
-   wherry operator apply --receiver nomad-1 --file nomad-1 --dry-run
+   wherry operator apply --receiver receivers/nomad-1 --dry-run
    ```
 
 2. Compare the output with what the receiver runs now, which
@@ -645,7 +645,7 @@ configuration, with a `plugin_sha256` pin for each plugin type, as
 3. Record the configuration:
 
    ```sh
-   wherry operator apply --receiver nomad-1 --file nomad-1
+   wherry operator apply --receiver receivers/nomad-1
    ```
 
 4. At its next configuration check, within 15 seconds, the receiver stops
@@ -659,7 +659,7 @@ the address in `bundles/receivers/nomad-1.bundle`, `apply --receiver` rewrites
 the bundle with the new address and the same password; deliver it to the
 receiver host before the old address stops working. Without the bundle in
 `bundles/receivers/`, `apply --receiver` records nothing and fails;
-`apply --receiver nomad-1 --force` writes a new bundle with a new password. Planned changes go
+`apply --receiver receivers/nomad-1 --force` writes a new bundle with a new password. Planned changes go
 through `apply --receiver`, which drains with no window.
 
 To apply a change at once, restart the receiver through its platform, as
@@ -802,7 +802,7 @@ approval an `approve` left unfinished, and does not wait for one.
 1. Run the revocation:
 
    ```sh
-   wherry operator remove --host laptop --tenant alice
+   wherry operator remove --tenant alice --host laptop
    wherry operator remove --receiver nomad-1
    ```
 
@@ -811,7 +811,7 @@ approval an `approve` left unfinished, and does not wait for one.
    `step=<n> complete=<bool> name=<name>`. The wait in step 5 is usually the
    longest, so before it the command prints
    `step=5 started name=wait until=<time>`, the UTC time the wait ends;
-   `--timeout DURATION` lengthens it, must be positive, and is
+   `--timeout <duration>` lengthens it, must be positive, and is
    refused below the broker-derived minimum. Once the six steps are
    complete, the command deletes the principal's bundle from `bundles/`:
    its password can never log in again.
@@ -868,7 +868,7 @@ deletes them again.
    has acknowledged the suspension; after that no new start opens:
 
    ```sh
-   wherry operator suspend --pool build
+   wherry operator suspend --pool acme-agents
    ```
 
 2. Revoke the suspect receiver, as in
@@ -890,7 +890,7 @@ deletes them again.
    `custodian: published pool <pool> key <id> (<reason>)` log lines:
 
    ```sh
-   wherry operator rotate --pool build --suspect-key <kid> --suspect-key <kid>
+   wherry operator rotate --pool acme-agents --suspect-key <kid> --suspect-key <kid>
    ```
 
    The command refuses a pool that is not suspended. It waits up to 5
@@ -909,7 +909,7 @@ deletes them again.
 5. Rotate each listed credential at its issuer, as in
    [Rotate a pool's credential](security.md#rotate-a-pool-s-credential).
 
-6. Tenants cancel the listed runs with `wherry cancel RUN_ID`. A run
+6. Tenants cancel the listed runs with `wherry cancel <run-id>`. A run
    cancelled while the pool is suspended ends `TASK_STATE_CANCELED` when a
    receiver claims it after the resume, without opening its envelope. A run
    to run again is resubmitted with `wherry submit` once the pool resumes,
@@ -918,7 +918,7 @@ deletes them again.
 7. Resume the pool, last:
 
    ```sh
-   wherry operator resume --pool build
+   wherry operator resume --pool acme-agents
    ```
 
 A drain of the key custodian while the pool is suspended keeps its keys to
@@ -1023,16 +1023,16 @@ Run one operator command at a time.
 To onboard a tenant:
 
 1. Run `wherry operator add --tenant acme`.
-2. Run `wherry operator allow --tenant acme --pool build`.
+2. Run `wherry operator allow --tenant acme --pool acme-agents`.
 3. Run `wherry operator storage --tenant acme` when a pool has storage.
-4. Run `wherry operator add --host laptop --tenant acme`.
+4. Run `wherry operator add --tenant acme --host laptop`.
 5. Deliver the bundle over a channel you trust.
 6. Run `wherry host init laptop.bundle` on the host.
 7. Approve the request `host init` filed: find its ID with
    `wherry operator list requests`, then run `wherry operator approve <id>`.
 
 Collect results before removing an entitlement.
-`wherry operator deny --tenant acme --pool build` withdraws the hosts' pool access.
+`wherry operator deny --tenant acme --pool acme-agents` withdraws the hosts' pool access.
 Hosts lose access to those runs through `status`, `result` and `logs`.
 They also lose the ability to cancel them.
 A command whose state load overlaps removal can fail while reading receiver keys.
@@ -1040,7 +1040,7 @@ Run the next command with fresh state.
 
 To offboard:
 
-1. Remove one host with `wherry operator remove --host laptop --tenant acme`.
+1. Remove one host with `wherry operator remove --tenant acme --host laptop`.
    This waits for the broker-derived revocation minimum.
 2. To remove the whole tenant, run `wherry operator remove --tenant acme`.
    This ends all entitlements before revoking the hosts.
