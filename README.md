@@ -21,6 +21,7 @@ The [development quickstart](https://benemon.github.io/wherry/quickstart-develop
 runs a whole deployment on one machine with `wherry dev`.
 [Install](https://benemon.github.io/wherry/install)
 provisions a pool, tenant and receiver on Nomad, Kubernetes or systemd and runs a first task.
+The [`benemon.wherry` Ansible collection](ansible/README.md) automates the deployment.
 
 ## Configuration
 

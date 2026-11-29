@@ -214,9 +214,9 @@ admission: a malformed first task can win its run and then fail at open with
   `start_by_limit` plus six hours and ten minutes must not exceed 7 days.
   The host signs with its static storage credential, so the 7-day ceiling
   and those deadlines are the only bounds on a link or a policy.
-- **Accepted residual: the policy.** The policy is scoped to the run's output
-  prefix, not to named objects, so a receiver that holds it, compromised or
-  not, can create any number of objects of up to 5 GiB under that prefix, or
+- **Accepted residual: the policy.** The policy covers the run's whole output
+  prefix. A receiver that holds it, including a compromised receiver, can
+  create any number of objects of up to 5 GiB under that prefix, or
   overwrite the run's own outputs, until `task_ended_by` plus 10 minutes. It
   cannot read, list or delete, nor reach another run's prefix. The host
   downloads only what the result lists, at the key of its name, and only
@@ -538,10 +538,9 @@ Kafka implies `Describe` by `Read`, `Write` and `Alter`, and
 so on the cluster and the topics `init` grants neither. On the pool groups
 `AlterConfigs` implies `DescribeConfigs` alone, and describing a share
 group's state needs `Describe`, so `init` grants it there. `operator check`
-reports any of these grants that is missing. On an install set up before
-host credential rotation, a re-run of `init` grants `Delete` on
-`wherry.requests` and creates the topic
-([Upgrade](upgrade.md#host-credential-rotation)). On an install set up before the
+reports any of these grants that is missing. An install set up before host
+credential rotation must be [reset](operations-operator.md#reset-a-deployment)
+before this release can read its records. On an install set up before the
 group `Describe` it reports `missing DESCRIBE ACL on p- for wherry.operator`;
 a re-run of `init` grants it, and creates the trace topics, as
 [Upgrade](upgrade.md#trace-topics-and-the-operator-s-group-grant) describes.
@@ -603,11 +602,9 @@ file. With one set, it says the certificate is signed neither by the
 machine's trust store nor by the CA in `ca_cert` in that file, and asks for
 no key already set. Go's x509 error ends the message.
 
-Go's own `SSL_CERT_FILE` and `SSL_CERT_DIR`, no wherry setting, reach every
-Go program the shell that sets them starts: with either set, Go on macOS and
-Windows skips the platform verifier and trusts the named files alone, and on
-Linux the file stands in for the default bundle files while the default
-directories are still read unless `SSL_CERT_DIR` is set.
+`SSL_CERT_FILE` and `SSL_CERT_DIR` are Go's own variables; wherry has no
+equivalent setting. [`x509.SystemCertPool`](https://pkg.go.dev/crypto/x509#SystemCertPool)
+documents their platform behavior, including Linux's bundle files.
 
 ### Install a private CA
 
@@ -617,11 +614,9 @@ wherry alone as `ca_cert`. A renewal means the new certificate the same way
 while the brokers still present a chain the old one signs; no bundle and no
 password changes.
 
-- The machine's trust store, for every program on it. macOS: add it to the
-  System keychain and trust it for SSL, through Keychain Access or with
-  `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain broker-ca.pem`.
-  RHEL and its derivatives: copy it to `/etc/pki/ca-trust/source/anchors/`
-  and run `sudo update-ca-trust`.
+- The machine's trust store, for every program on it. Follow the platform's
+  instructions for [macOS](https://support.apple.com/guide/keychain-access/change-trust-settings-kyca11871/mac)
+  or [RHEL](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/securing_networks/using-shared-system-certificates_securing-networks).
 - `ca_cert`, for wherry's Kafka and S3 connections alone: `wherry host init
   BUNDLE --ca-cert @broker-ca.pem` on a host and `wherry operator init
   --ca-cert @broker-ca.pem` on the operator's machine write it; a receiver's
@@ -655,12 +650,12 @@ topic as holding passwords:
   the topic has `retention.ms=-1`, so nothing ages out on its own. Run a pass
   often enough that undecided requests do not pile up
   ([Approve a host's credential request](operations-operator.md#approve-a-host-s-credential-request)).
-- After the pass that decides a request, no client can fetch it: the pass
-  moves the topic's log start past it (`DeleteRecords`). That does not remove
-  it. Its bytes stay on the brokers' disks until the first request produced
-  more than a day after the segment began rolls the segment, and the next
-  retention check deletes the segment. On a quiet topic nothing bounds that
-  time. Whoever reads a broker's disk reads them.
+- A pass moves the topic's log start up to the oldest request still undecided
+  or under approval (`DeleteRecords`). Records below the new log start can no
+  longer be fetched. Their bytes stay on the brokers' disks until the first
+  request produced more than a day after the segment began rolls the segment,
+  and the next retention check deletes the segment. On a quiet topic nothing
+  bounds that time. Whoever reads a broker's disk reads them.
 - A live host can write any record there, with any ID and any Kafka key, as
   often as its quota allows. A pass approves only a request signed with the
   current key of the host it names, and drops every other record, so a copy
@@ -680,15 +675,15 @@ and `revoke` does not change the host key:
 
 ### The operator lock
 
-`approve`, `reject`, `revoke`, `remove --host` and `remove --tenant` take an
-exclusive lock on `operator.lock` in the operator directory, held until they
-exit ([Concurrent operator commands](operations-operator.md#concurrent-operator-commands)).
-It is the only thing that keeps an approval apart from a `revoke` or removal
-of the same host: Kafka has no conditional update of a SCRAM credential. The
+The lock on `operator.lock`
+([Concurrent operator commands](operations-operator.md#concurrent-operator-commands))
+is the only thing that keeps an approval apart from a `revoke` or removal of
+the same host: Kafka has no conditional update of a SCRAM credential. The
 lock reaches the processes of one machine that open the same directory. It
 does not reach a clone of the operator directory, a synced copy of it, or
 another machine, and on a network mount only where the file system carries
-`flock` between clients, as Linux NFS does. Run these commands from one
+[`flock`](https://man7.org/linux/man-pages/man2/flock.2.html) between clients,
+as Linux NFS does. Run these commands from one
 directory on one machine.
 
 ### An upsert the broker makes later
@@ -722,17 +717,15 @@ is no sign that none is left. These are accepted limits:
   login succeeds, it has no ACLs, and the next operator command that converges
   deletes the credential.
 
-A host command logs in on its bundle's broker alone. Brokers apply an approved
-password in turn, so right after an approval another broker can refuse the
-password the host now uses until it has applied it. The client does not retry
-that refusal: the command fails naming the broker, and running it again
-succeeds. A running `wherry host mcp` keeps the password it started with and is
-restarted after an approval.
+A host command logs in on its bundle's broker alone and does not retry
+another broker's refusal of a password it has not applied yet
+([Rotate the Kafka password](operations-hosts.md#rotate-the-kafka-password)).
 
 "Every broker" in `revoke`'s and removal's login checks is every broker the
-cluster metadata lists. A fenced broker is not listed, so it is not asked, and
-keeps the credentials it had: a password it still accepts works there after
-`revoke`, as after a removal.
+cluster metadata lists. A fenced broker is not listed, as
+[KIP-631](https://cwiki.apache.org/confluence/display/KAFKA/KIP-631%3A+The+Quorum-based+Kafka+Controller)
+describes, so it is not asked, and keeps the credentials it had: a password
+it still accepts works there after `revoke`, as after a removal.
 
 ## Trace topics
 

@@ -18,8 +18,8 @@ delivery budget, has `profile="none"` in `wherry_runs_total` and
 `wherry_delivery_budget_exhausted_total`.
 `topic` is the configured profile's signature task topic: its pool and agent in
 clear, followed by the SHA-256 of the canonical agent-and-label signature
-encoding. It carries configuration, not placement values; the deterministic
-hash is not secret protection.
+encoding. It carries configuration values. The deterministic hash protects
+nothing.
 
 ## Families
 

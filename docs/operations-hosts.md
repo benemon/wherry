@@ -100,8 +100,9 @@ and not sent is sent by the next `wherry host rotate --scram`.
 A command logs in on the bundle's broker alone. Brokers apply an approved
 password in turn, so right after an approval another broker can still refuse
 the password the host now uses, and the command fails on that broker: the
-client does not retry it. Run the command again once that broker has applied
-the password.
+client does not retry it
+([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)).
+Run the command again once that broker has applied the password.
 
 | Message | Meaning | Next step |
 | --- | --- | --- |
@@ -150,7 +151,7 @@ addressing serves, such as Ceph RGW, NooBaa or MinIO.
    encryption, store-managed or KMS. Every run's objects live under
    `wherry/<tenant>/<run>/` in it. Set a quota and a lifecycle rule on it
    ([Tenants](operations-operator.md#add-tenants-and-hosts)): a receiver's upload policy
-   is scoped to a run's output prefix, not to named objects.
+   covers the run's whole output prefix. It is not limited to named objects.
 
 2. Name it in the pool's [terms](configuration-operator.md#pool-terms). The endpoint is
    `https://` and the host, with `:port` when it is not 443, and no path.

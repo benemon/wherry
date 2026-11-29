@@ -11,6 +11,7 @@ operator command takes `--dir DIR`, the current directory by default.
 <dir>/
   operator.yaml              written by operator init: how commands connect as wherry.operator
   operator.password          written by operator init, mode 0600
+  operator.lock              held by approve, reject, revoke and remove --host/--tenant
   pools/<pool>.yaml          pool terms, kept; apply --pool reads them
   receivers/<receiver>.yaml  receiver configurations, kept; apply --receiver reads them
   bundles/                   mode 0700
@@ -18,7 +19,7 @@ operator command takes `--dir DIR`, the current directory by default.
       <host>.bundle          mode 0600
     receivers/<receiver>.bundle  mode 0600
   storage/<tenant>.yaml      the tenant's S3 key pair, written by storage, mode 0600 in a directory mode 0700
-  .gitignore                 operator init appends operator.password, bundles/ and storage/
+  .gitignore                 operator init appends operator.password, operator.lock, bundles/ and storage/
 ```
 
 In `operator.yaml`, unknown and duplicate fields are errors, a decode error
@@ -26,7 +27,7 @@ names only its line numbers, and no `~` is expanded:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `broker` | string | required | Kafka bootstrap address, `host:port`; host bundles name it, and receiver bundles unless the receiver's file names another. On a cluster of several brokers, use a DNS name that resolves to every broker: a host connects through this one address, and the connection tries each resolved address in turn when one is unreachable |
+| `broker` | string | required | Kafka bootstrap address, `host:port`; host bundles name it, and receiver bundles unless the receiver's file names another. On a cluster of several brokers, use a DNS name that resolves to every broker: a host connects through this one address, and [Go's network dialer](https://pkg.go.dev/net#Dial) tries each resolved address in turn when one is unreachable |
 | `password_file` | string | required | `wherry.operator`'s password file, `operator.password`; a relative path is in the working directory |
 | `ca_cert` | string | none | PEM of a CA, or several concatenated, the operator's Kafka connection trusts beside the machine's trust store; `operator init --ca-cert` writes it ([Broker and S3 trust](security.md#broker-and-s3-trust)) |
 | `tracing` | bool | `false` | write a span per operator command to the trace topics through the operator's Kafka connection ([Tracing](tracing.md)) |
@@ -47,7 +48,7 @@ every tenant's S3 key pair, in `storage/` and each host bundle
 The YAML file `apply --pool` reads: `--file PATH`, or `pools/<pool>.yaml` in the
 operator's [working directory](#operator-working-directory). Unknown fields
 are errors.
-When `-f` names a directory, `pool.yaml` holds every field except `agents`, and
+When `--file` names a directory, `pool.yaml` holds every field except `agents`, and
 `agents/*.yaml` each hold one agent in file-name order. Hidden entries are
 ignored. Any other entry and a directory with no agent files are errors.
 
@@ -143,9 +144,9 @@ broker bounds it between
 `group.share.max.record.lock.duration.ms`. Every delivery counts against
 `delivery_limit`, including a release after a start failure's
 [in-place retries](a2a-extension-v1.md#in-place-retries). A task reaches
-only members with a ready profile of its signature, so `delivery_limit` counts
-attempts, not hops between members, and is sized by the attempts one task may
-burn, never by the number of members. A member that failed to start a task
+only members with a ready profile of its signature. `delivery_limit` counts
+attempts and is sized by the attempts one task may burn. The number of members
+does not set it. A member that failed to start a task
 may be handed it again, even when a peer with the same signature could have
 started it. A profile that goes unready between a claim's subscription and
 its fetch has its task released. Only one replica per profile polls at a time,
@@ -165,8 +166,8 @@ which `apply --receiver` creates before the record that names it; `apply --pool`
 recreates a recorded profile's topic that was deleted. No terms change creates
 or changes a signature.
 
-**Changing a profile's labels or agent** moves its signature: `receiver
-apply` creates the new topic before the record, and the receiver restarts on
+**Changing a profile's labels or agent** moves its signature: `apply
+--receiver` creates the new topic before the record, and the receiver restarts on
 the new record and subscribes to it. Tasks queued on the old topic wait there
 unless another member shares the old signature, and their hosts report them
 unclaimed at `task_started_by`; the receiver ends its held runs before it

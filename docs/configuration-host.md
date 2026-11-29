@@ -220,8 +220,8 @@ every run of that agent, with no request. Only the
 [catalog's variables](credential-variables.md) are read this way: the model
 providers' keys, the cloud credentials models.dev lists, such as
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AZURE_API_KEY` and
-`GOOGLE_APPLICATION_CREDENTIALS`, and `GITHUB_TOKEN`. Note `GITHUB_TOKEN`.
-It is a catalog variable through models.dev's
+`GOOGLE_APPLICATION_CREDENTIALS`, and `GITHUB_TOKEN`. `GITHUB_TOKEN` is a
+catalog variable through models.dev's
 `github-copilot`, so a pool whose terms give an agent's credential that
 target, as the [example](#client-configuration-example)'s `github-token`
 has, gets the token from every submitting process that has it set; the
@@ -286,6 +286,7 @@ of nothing else is refused. A `storage` block holds both keys or is refused.
 | `broker` | string | required | Kafka bootstrap address, `host:port` |
 | `principal` | string | required | SCRAM-SHA-512 user name |
 | `password` | string | required | SCRAM password |
+| `enrolment` | string | none | the host's enrolment ID, new at each `add --host` and `revoke`; host bundles only |
 | `storage` | mapping | none | the tenant's S3 `access_key` and `secret_key`, plain strings, written when [`storage`](commands.md#wherry-operator-storage) recorded them; used for every pool with storage that `storage` in the configuration does not map |
 
 The Kafka platform owns and renews its CA. The host trusts it through the
@@ -301,7 +302,7 @@ key ([Upgrade](upgrade.md#broker-trust)).
 | `WHERRY_CONFIG` | host commands | the [client configuration](#client-configuration) path in place of `config.yaml` in the configuration directory; `--config-file` takes precedence |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | host commands | when set, the parents of the host's `wherry/` configuration and state directories in place of `~/.config` and `~/.local/state` |
 
- `wherry operator`'s connection is
+`wherry operator`'s connection is
 [`operator.yaml`](configuration-operator.md#operator-working-directory).
 
 Go's TLS stack reads its own `SSL_CERT_FILE` and `SSL_CERT_DIR`, no wherry

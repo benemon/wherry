@@ -9,42 +9,42 @@ A receiver that needs a platform credential source, a `ca_cert`, tracing, anothe
 ### Generate or provide the local configuration
 
 1. Run `wherry operator apply --receiver RECEIVER` in your operator working directory.
-   Wherry checks the receiver configuration against the pool's terms first.
+   wherry checks the receiver configuration against the pool's terms first.
 2. Provide `DIR/config.yaml` when you use `--file DIR`, or keep
    `receivers/NAME.config.yaml` in your working directory.
    The directory's file takes precedence.
    With `--file FILE`, the local configuration still lives under `receivers/`.
-   Wherry validates a provided file and preserves its bytes, permissions and modification time.
+   wherry validates a provided file and preserves its bytes, permissions and modification time.
    A provided file must give every platform credential the merged profiles name a source.
-3. If neither file exists and the merged profiles name no platform credential, Wherry writes nothing and says the receiver runs without a file.
+3. If neither file exists and the merged profiles name no platform credential, wherry writes nothing and says the receiver runs without a file.
 4. If neither file exists and a profile names a platform credential, answer the questions below in a terminal.
-   Wherry asks when standard input and standard error are terminals and `TERM` is not `dumb`.
-   Wherry writes `receivers/NAME.config.yaml` with mode `0600`.
+   wherry asks when standard input and standard error are terminals and `TERM` is not `dumb`.
+   wherry writes `receivers/NAME.config.yaml` with mode `0600`.
    Without a terminal, you must provide the file yourself.
 5. Supply the receiver with its bundle, and its local configuration when it has one, at the paths your platform uses.
    The local configuration stays in your working directory.
    It is not recorded on `wherry.operator`.
    A provisioning failure keeps the generated file for your next apply.
 
-Wherry asks only for the credential sources.
-The values you enter are on the receiver's host, so Wherry does not complete or check them.
+wherry asks only for the credential sources.
+The values you enter are on the receiver's host, so wherry does not complete or check them.
 
 | Question | Choices or default | Field |
 | --- | --- | --- |
 | Credential NAME | **Environment variable**, then **Variable**, or **File**, then **File path** | `credentials` |
 
-Wherry asks once per credential named by the merged profiles, in sorted order.
+wherry asks once per credential named by the merged profiles, in sorted order.
 A profile can remove an inherited credential with `credential: null`.
 The Variable default is the credential name in upper case, with characters outside `[A-Z0-9_]` replaced by `_`, prefixed with `_` if it starts with a digit.
 File path has no default.
-Wherry shows why it refuses an answer on the same page, and you correct it and continue.
+wherry shows why it refuses an answer on the same page, and you correct it and continue.
 Ctrl-C or end of input writes no local configuration and records no receiver; a receiver file generated before these questions remains.
 The written file holds the sources, with `plugin_dir: /usr/local/libexec/wherry/plugins`, `metrics_addr: ":9464"` and `drain_timeout: 20s`, the values a receiver without a file takes, so it changes nothing else; its bundle and state directory are the [defaults](#without-a-file).
 A systemd or Nomad exec receiver changes `plugin_dir` to `/usr/local/libexec/wherry/current/plugins`, as the examples have it.
-Wherry asks nothing about the broker's CA and writes no CA setting: the receiver's machine trusts the broker through its trust store.
+wherry asks nothing about the broker's CA and writes no CA setting: the receiver's machine trusts the broker through its trust store.
 Only the file can set `drain_timeout: 0s`, an empty `metrics_addr` or a `command` credential source.
 Every credential named by a profile must have a source.
-With `--dry-run`, standard error names the provided file, says apply will ask for the sources, or says the receiver runs without a file.
+With `--dry-run`, standard error names the provided file, says apply asks for the sources, or says the receiver runs without a file.
 Standard output keeps the receiver record format.
 
 ### The plugin examples
@@ -52,7 +52,7 @@ Standard output keeps the receiver record format.
 Of the examples on
 [wherry-plugins main](https://github.com/benemon/wherry-plugins/tree/main/examples),
 the Kubernetes and Nomad docker configurations can run without a file: their bundle and state paths are the defaults, and their receivers name no platform credential.
-Today every example ships a `config.yaml` and passes `--config-file`; a follow-up to wherry-plugins drops the file from those two.
+The examples ship a `config.yaml` and pass `--config-file`.
 The systemd example and Nomad exec's `examples/nomad/config-host.yaml` keep a file for their `plugin_dir`, `/usr/local/libexec/wherry/current/plugins`, which stays right across an upgrade.
 A receiver verifies the broker and its pool's bucket against its machine's trust store plus the `ca_cert` of its file
 ([Broker and S3 trust](security.md#broker-and-s3-trust)); on OpenShift the CA goes in a file as `ca_cert`, with the fields [a new file must also set](#without-a-file).
@@ -186,7 +186,7 @@ tracing: true
 What `apply --receiver` reads, recorded on
 `wherry.operator` but for `broker`: a
 [directory](#receiver-configuration-directory) or a single YAML file with the
-same entries in maps and lists, named by `-f`, or the single file
+same entries in maps and lists, named by `--file`, or the single file
 `receivers/<receiver>.yaml` in the operator's
 [working directory](configuration-operator.md#operator-working-directory). The receiver's name comes
 from the command. Unknown fields are errors.

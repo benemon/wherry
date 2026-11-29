@@ -88,7 +88,7 @@ prefix, such as `example.com/gpu`; the prefix `wherry.io/` is reserved.
 Two profiles can launch the same agent with different labels, such as one
 in containers and one on the host.
 The runtime, node pool and datacenter a profile uses are part of its
-configuration, not labels; the platform is a label the operator declares.
+configuration. The operator declares the platform as a label.
 
 **Every label is routing information.** A profile's **signature** is its
 agent plus all its labels: the ones declared for it and merged into the

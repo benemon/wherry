@@ -2,7 +2,8 @@
 # The collection's role run, for the ./cmd/wherry/ entry of ci.yml's broker job: install, prepare, probe and run, in
 # that order, after the job's checkouts of wherry-plugins at WHERRY_PLUGIN_VERSION into wherry-plugins/ and of this
 # revision into wherry-plugins/wherry-src/. examples/site.yml and examples/retire.yml run with examples/inventory.yml,
-# which names the wherry release and plugin versions, and an inventory of this run's addresses, images and pins.
+# which names the plugin versions, and an inventory of this run's addresses, images and pins, whose wherry release is
+# the newest published one gh release list names.
 # Needs sudo, systemd, docker, Go and jq.
 set -euo pipefail
 src=$(cd "$(dirname "$0")/../.." && pwd)
@@ -59,7 +60,8 @@ prepare() {
 	local address token version wherry_version
 	go build -trimpath -o "$work/bin/wherry" ./cmd/wherry
 	version=$(wherry version | sed -n 's/^version=//p')
-	wherry_version=$(inventory_var wherry_version)
+	wherry_version=$(gh release list --repo benemon/wherry --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+	[[ -n $wherry_version ]] || fail "no published wherry release found"
 	[[ $WHERRY_PLUGIN_VERSION == "nomad/v$(inventory_var wherry_nomad_plugin_version)" ]] ||
 		fail "WHERRY_PLUGIN_VERSION $WHERRY_PLUGIN_VERSION is not the inventory's Nomad plugin version"
 	address=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
@@ -114,6 +116,7 @@ prepare() {
 		all:
 		  vars:
 		    wherry_broker: $address:9093
+		    wherry_version: "$wherry_version"
 		    wherry_operator_version: "$version"
 		    example_receiver_images:
 		      nomad: wherry-receiver-nomad:ci

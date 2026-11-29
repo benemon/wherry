@@ -22,7 +22,7 @@ env:
   # The wherry-plugins commit whose examples the Plugins page embeds and whose README install regions the Install pages
   # include; a plugin release moves it to the commit it was cut from, and a plugin docs change the Install pages need
   # moves it to that change's commit.
-  WHERRY_PLUGINS_REF: 2ce0814ed52212418c132bdeacabe808a6aa1f3c
+  WHERRY_PLUGINS_REF: e4becb17c6b9de7d69d4c3ecfd3a294f42b6cf45
 
 concurrency:
   group: pages-${{ github.event_name }}-${{ github.ref }}

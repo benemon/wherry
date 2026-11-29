@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	busclient "github.com/benemon/wherry/internal/client"
+	"github.com/benemon/wherry/internal/operator"
 )
 
 func docRead(t *testing.T, path string) string {
@@ -50,6 +51,20 @@ func docTable(section string) [][]string {
 	for _, line := range strings.Split(section, "\n") {
 		if strings.HasPrefix(line, "| `") {
 			rows = append(rows, strings.Split(line, "|"))
+		}
+	}
+	return rows
+}
+
+func docFirstTable(section string) [][]string {
+	var rows [][]string
+	started := false
+	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "| `") {
+			started = true
+			rows = append(rows, strings.Split(line, "|"))
+		} else if started && !strings.HasPrefix(line, "|") {
+			break
 		}
 	}
 	return rows
@@ -171,13 +186,39 @@ func TestConfigurationDocumentedFields(t *testing.T) {
 		value         any
 	}{
 		{"configuration-host.md", "## Client configuration", busclient.Config{}},
+		{"configuration-host.md", "## Bundle", operator.Bundle{}},
+		{"configuration-operator.md", "## Operator working directory", operatorConfig{}},
+		{"configuration-operator.md", "## Pool terms", operator.Terms{}},
 		{"configuration-receiver.md", "## Receiver local configuration", receiverLocalConfig{}},
 	} {
 		var fields []string
-		for _, row := range docTable(docSection(t, docRead(t, "../../docs/"+tc.page), tc.heading)) {
+		for _, row := range docFirstTable(docSection(t, docRead(t, "../../docs/"+tc.page), tc.heading)) {
 			fields = append(fields, docNames(row[1])...)
 		}
 		docEqual(t, tc.heading, fields, docTags(reflect.TypeOf(tc.value)))
+	}
+	receiver := docSection(t, docRead(t, "../../docs/configuration-receiver.md"), "## Receiver configuration")
+	for _, tc := range []struct {
+		marker string
+		value  any
+	}{
+		{"", receiverFile{}},
+		{"Each plugin\nentry:", receiverPlugin{}},
+		{"Each profile entry:", receiverProfile{}},
+	} {
+		section := receiver
+		if tc.marker != "" {
+			var ok bool
+			_, section, ok = strings.Cut(section, tc.marker)
+			if !ok {
+				t.Fatalf("missing receiver configuration table after %q", tc.marker)
+			}
+		}
+		var fields []string
+		for _, row := range docFirstTable(section) {
+			fields = append(fields, docNames(row[1])...)
+		}
+		docEqual(t, "receiver configuration after "+tc.marker, fields, docTags(reflect.TypeOf(tc.value)))
 	}
 	var variables []string
 	for _, table := range []struct{ page, heading string }{

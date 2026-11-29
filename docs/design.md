@@ -44,6 +44,8 @@ profile is ready, so a task reaches only eligible loops.
 | `wherry.tenant.<tenant>.transcript` | receivers of the tenant's pools | the tenant's hosts | transcript chunks, output chunks |
 | `wherry.host.<tenant>.<host>` | that host | that host, receivers of the tenant's pools | its key |
 | `wherry.requests` | live hosts | the operator | hosts' credential requests |
+| `wherry.traces` | receivers and the operator | the operator | operator and receiver spans ([Tracing](tracing.md)) |
+| `wherry.traces.<tenant>` | that tenant's hosts, receivers of its pools and the operator | that tenant's hosts and the operator | the tenant's spans ([Tracing](tracing.md)) |
 
 `wherry.operator` can also read and write every one of these topics
 through its prefixed grant on `wherry.` topics ([ACLs](#acls)).
@@ -94,7 +96,7 @@ days and a pool's receivers topic for 7. The identity and configuration topics
 keep them forever and are kept after revocation, and a pool's snapshot topic
 keeps them forever.
 
-A deployment has 1 + 2R + 3P + S + 2T + H topics for R receivers, P pools,
+A deployment has 3 + 2R + 3P + S + 3T + H topics for R receivers, P pools,
 S signature task topics, T tenants and H hosts. S sums, over the pools, the
 distinct (agent, all labels) pairs ever recorded for each pool's profiles, plus
 the topics an apply created before it failed. No topic is deleted, so removing or
@@ -407,4 +409,77 @@ command has written a record, it makes these passes on every return, failed
 or not. [Concurrent operator commands](operations-operator.md#concurrent-operator-commands)
 states what this guarantees.
 
-A receiver’s own revocation withdraws every grant and its credential. Tenant and entitlement ends preserve receiver access to retained run resources: feed and transcript writes and public host key reads, derived from current pool membership. Tenant topics are created only by `add --tenant`.
+A receiver's own revocation withdraws every grant and its credential. Tenant
+and entitlement ends preserve receiver access to retained run resources:
+feed and transcript writes and public host key reads, derived from current
+pool membership. A tenant's feed and transcript topics are created only by
+`add --tenant`.
+
+## Operator view indexes and bounds
+
+The transcript index follows the attempt rule used by `wherry host logs`.
+It keeps the highest attempt's line for a repeated sequence. Below that
+attempt's first sequence, it keeps earlier attempts' lines. The empty final
+chunk is not a line. Each finished attempt's `transcript_chunks` in the run
+detail is the count its terminal status carries. It counts the empty final
+chunk, so the page treats it as an estimate.
+
+An output chunk on the transcript topic is dropped by its JWS type before it
+is verified. Each indexed chunk must verify under the receiver's key history.
+It must name the run's tenant, pool and task hash. Its signer must be a
+receiver in the run's pool. The index is bound to the model's pool and task
+hash. A change to either drops it. A later key retirement drops indexes that
+contain the owner's chunks and increments `transcript_retracted`. A rotation
+read while a request was indexing is told from the request's key snapshot, and
+the index is dropped at the request's end.
+
+A run's chunks and its terminal status commit in one transaction but are read
+from two topics, so a terminal on the feed can show before its attempt's last
+chunks are stable on the transcript topic. `complete` waits for them. An open
+transaction pins the last stable offset of the tenant's whole transcript topic
+for up to the broker's transaction timeout.
+
+No tick tails transcript topics. The first request starts one minute before
+the earlier of the run's first record and admission. It records each
+sequence's offset. Later requests resume the scan and seek the selected
+lines. A seek reads the topic span between the selected offsets, including
+other runs' interleaved records. The index has one lock per run. Concurrent
+requests for that run take turns before they take one of the two scan slots.
+
+A transcript request may read 32 MiB, 20,000 records and 15 seconds across
+its scan and seek. One quarter of each allowance is reserved for the seek.
+The index holds 500,000 lines per run, 2,000,000 lines in total and 32 runs.
+Least-recently-used indexes are evicted to meet the total and run limits.
+Evictions increment `transcript_evicted`. A per-run line limit ends that
+index's scan. Other request limits let a later request resume it.
+
+The model applies these limits while folding records:
+
+| Bound | Limit |
+| --- | --- |
+| `record_bytes` | 2 MiB per record |
+| `runs` | 50,000 |
+| `digests` | 400,000 |
+| `pending`, `cursors` | 10,000 each |
+| `run_events` | 1,000 per run |
+| `run_attempts` | 64 per run |
+| `run_echoes`, `run_cancels` | 16 each per run |
+| `run_opens` | 64 per run |
+| `run_bytes` | 512 KiB per run |
+| `events` | 2,000,000 |
+| `attempts` | 1,000,000 |
+| `echoes`, `cancels`, `opens`, `progress` | 200,000 each |
+| `bytes` | 512 MiB |
+| `response_bytes` | less than 8 MiB; a JSON response's runs list is cut by halves to fit |
+| `event_bytes` | 64 KiB |
+| `sessions` | 1,024 |
+
+Per-run limits drop the oldest item from the lowest attempt first. Aggregate
+limits drop the least recently active runs. The growing run is also dropped
+when it alone exceeds an aggregate cap. A run whose joined echo and result
+already exceed a per-run cap is dropped.
+
+Trace drill-down reads at most 32 MiB, 20,000 records and 5,000 spans per
+refresh. It keeps 16 links per span and builds at most 5,000 forest nodes.
+A scan runs for at most five seconds. Two scans run at once, and scan state
+is kept for 32 runs.

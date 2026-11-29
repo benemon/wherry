@@ -167,7 +167,7 @@ as [Signatures](configuration-operator.md#pool-terms) describes.
 
 - `delivery_limit` bounds how often the broker delivers one task. A task
   reaches only members with a ready profile of its signature, so the limit
-  counts attempts, not hops. A member that fails to start a task retries it in
+  counts attempts. Hops between members do not set the limit. A member that fails to start a task retries it in
   place for 5 minutes, as [In-place retries](a2a-extension-v1.md#in-place-retries)
   describes, then returns it to the pool, which uses a delivery. The member
   that failed may be handed the task again even when a peer with the same
@@ -473,7 +473,7 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    `broker:` line would give the receiver a broker address other than
    `operator.yaml`'s. A single file at `receivers/nomad-1.yaml` in the
    working directory, as [Receiver on Nomad](install-receiver-nomad.md#run-the-receiver-in-nomad) writes,
-   needs no `-f`:
+   needs no `--file`:
 
    ```
    nomad-1/
@@ -708,7 +708,8 @@ Prerequisites: the operator's working directory.
 
 Run `approve` or `reject` often enough that undecided requests do not pile
 up: a request stays in `wherry.requests` until a pass decides it, and a
-request no pass decided within 7 days is recorded `expired` by the next one.
+request no pass decided within 7 days is recorded `expired` by the next
+`approve`.
 After `wherry host rotate --key` the host's pending request is not pending
 until the host's user sends it again under the new key with
 `wherry host rotate --scram`.
@@ -719,7 +720,7 @@ requests. What to do depends on what it printed:
 | Output | Meaning | Next step |
 | --- | --- | --- |
 | an error, then `approval of <id> is still open; the upsert may still be applied, at any time and over a later approve or revoke of this host; run approve again, or, if the host is in doubt, revoke it` | The credential update timed out, lost its connection or was interrupted. The broker may still apply it, at any time ([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)). | Run `approve` again before anything else for that host: the next pass sets the same password and records the decision. If the host is in doubt, revoke its password. |
-| an error alone | The broker refused the update for the host, and nothing changed. The approval stays open. | Fix the cause and run `approve` again. An approval no pass can finish is closed by [`revoke`](#revoke-a-host-s-password). |
+| an error alone | The update was refused, or applied without its decision being recorded. The approval stays open. | Fix the cause and run `approve` again. An approval no pass can finish is closed by [`revoke`](#revoke-a-host-s-password). |
 | an error, then `run revoke for this host again` | The decision record was refused: a `revoke` or `remove --host` of the host ran from another copy of the operator directory meanwhile ([The operator lock](security.md#the-operator-lock)). | Run `revoke` for the host again, or `remove --host` again for a host being removed. |
 
 `reject` of a request whose approval has begun fails with `approval of <id>
@@ -1004,11 +1005,11 @@ platform and on Kafka directly.
    their deadlines.
 3. As the super user, delete what `wherry operator` created: every topic whose
    name starts with `wherry.`, including `wherry.operator`, as
-   [Kafka resources](design.md#kafka-resources) lists them; the share groups
-   and consumer groups on those topics; every ACL and SCRAM credential of a
+   [Kafka resources](design.md#kafka-resources) lists them; the groups whose
+   names start with `p-`; every ACL and SCRAM credential of a
    principal named `wherry.rcv.<receiver>` or `wherry.tnt.<tenant>.<host>`;
    and the client quotas set on the `wherry.tnt.` principals. Keep the super
-   user, `wherry.operator` and its ACLs.
+   user, the `wherry.operator` principal and its ACLs.
 4. Run [`wherry operator init`](#set-up-wherry-operator) again, which
    creates `wherry.operator`, then set the deployment
    up again from [Create a pool](#create-a-pool), applying the kept files in

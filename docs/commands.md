@@ -404,9 +404,9 @@ The topics are, in this order: an ended tenant's `wherry.tenant.<tenant>`,
 `wherry.host.<tenant>.<host>`; an ended receiver's
 `wherry.receiver.<receiver>` and `wherry.receiver.<receiver>.progress`; then
 each pool's signature task topics that no profile of a receiver whose
-membership has not ended records, which a relabelled or removed profile, an
-ended receiver or a failed apply leaves and which belong to the pool, not to
-one actor. `offsets` is the end offset less the start offset summed over the
+membership has not ended records. A relabelled or removed profile, an ended
+receiver or a failed apply can leave one of these pool topics without a
+current receiver. `offsets` is the end offset less the start offset summed over the
 topic's partitions, an upper bound on the records retained: transaction
 markers and compacted records take offsets too. `kept: holds keys` marks an
 ended receiver's key topic, which readers of its pool's records still verify
@@ -463,7 +463,8 @@ starts: revoking and ended ones are omitted from every form, as are ended
 tenants.
 
 `list requests` reads `wherry.requests` as well, and prints one line per
-[credential request](#wherry-operator-approve) it holds, by ID:
+[credential request](#wherry-operator-approve) it holds, sorted by tenant,
+host and ID:
 
 ```
 request=<id> tenant=<tenant> host=<host> kind=<kind> state=<state>
@@ -684,13 +685,13 @@ writes the file; you correct the value and continue. Apply still checks the
 written file, and a refused apply leaves it to correct.
 
 Before recording, you provide the receiver's [local configuration](configuration-receiver.md#generate-or-provide-the-local-configuration).
-Wherry uses `PATH/config.yaml` with `--file DIR` when present.
+wherry uses `PATH/config.yaml` with `--file DIR` when present.
 Otherwise it uses `receivers/<receiver>.config.yaml` in your working directory.
 If absent, it asks in a terminal and writes that file with mode `0600`.
 Without a terminal, it fails naming the file and its fields.
 It checks each merged profile's credential source before provisioning.
 A provided local configuration is never rewritten.
-With `--dry-run`, standard error names the local file or says apply will ask.
+With `--dry-run`, standard error names the local file or says apply asks.
 An absent local file does not prevent a dry run.
 With `--force`, it reissues the identity without reading local configuration.
 The local configuration questions come after the receiver's file is written.
@@ -752,7 +753,7 @@ With `--force`, it [reissues](#operator-commands) an existing receiver's
 identity and writes its new bundle, naming the broker of
 `receivers/<receiver>.yaml` when that file names one, else that of the
 receiver's existing bundle, else that of `operator.yaml`. It does not change the
-receiver's configuration record, and takes no `-f` or `--dry-run`.
+receiver's configuration record, and takes no `--file` or `--dry-run`.
 
 ### `wherry operator add`
 
@@ -987,8 +988,8 @@ It then lists the pool's task topics once, freezing that set as the report's
 topics, captures each one's end offset, reads each as `wherry.operator`
 through that offset, and lists every retained task record whose submit
 wrap's `kid` is one of the suspect keys. The listing is an inventory of the
-topics that existed when the scan started, not a proof that no other was
-created after it. Without
+topics that existed when the scan started. Other topics may be created after
+it. Without
 `--suspect-key` the suspect key is the key the current snapshot names when
 the command starts; the command refuses when the pool has no snapshot or its
 current snapshot does not verify. A task record is listed whether or not its
@@ -1271,7 +1272,8 @@ value. On
 `SIGINT` or `SIGTERM` it stops claiming, closes its idle claims and lets
 each held run go on for up to the local configuration's
 [`drain_timeout`](configuration-receiver.md#drain-timeout-and-the-stop-window),
-default `0s`. It then commits the pending transcript of each run still
+default `20s` without a file and `0s` when a file leaves it out
+([Without a file](configuration-receiver.md#without-a-file)). It then commits the pending transcript of each run still
 held, releases their tasks and exits, leaving their jobs running. Those
 commits, releases and acknowledgements and the key custodian's drain all end
 within `drain_timeout` plus 5 seconds of the signal, so a stop takes at most
@@ -1375,7 +1377,7 @@ credential.
 [Plugin protocol](plugin-protocol.md) specifies what a plugin implements and
 how it talks to the receiver. The receiver refuses a plugin of another
 plugin protocol version at its start, as for a version 9 plugin,
-`incompatible API version with plugin. Plugin version: 9, Client versions: [10]`,
+`incompatible API version with plugin. Plugin version: 9, Client versions: [13]`,
 so the receiver and its plugins upgrade together. It refuses a plugin that
 offers no TLS certificate, and logs a Dispatch over 64 MiB as
 `dispatch rejected: message too large`. A plugin that cannot deliver an
@@ -1965,8 +1967,8 @@ that run's `changes.bundle`, which [`result`](#wherry-host-result-run-id)
 records when it collects it. The new run:
 
 - gets the bundle as the input `base.bundle`, uploaded through the pool's
-  bucket, and the commands that check out the bundle's base commit, not the
-  ref, fetch the bundle and check out its head;
+  bucket, and the commands that check out the bundle's base commit. They do
+  not check out the ref. They fetch the bundle and check out its head;
 - returns its own commits since the base as `changes.bundle` through the
   pool's bucket, so each round needs only the latest bundle. As for any git
   input, the run completes without it: an agent that stops before its fetch
@@ -2173,9 +2175,9 @@ finish and submit a follow-up that passes its outputs with `--input`.
 Waits for a run to finish and collects it. Without `--timeout`, `result`
 waits until the run's recorded `task_ended_by` plus the ten-minute upload
 grace and 30 seconds, and at least one minute from now, so a finished run's
-result stays readable however late `result` runs. The grace covers one
-5 GiB output at the slowest upload rate measured, 13 MB/s, which takes
-about 6.6 minutes; ten minutes is about 1.5 times that. Several large S3
+result stays readable however late `result` runs. The
+[ten-minute upload grace](security.md#envelope-bounds) covers one 5 GiB output.
+Several large S3
 outputs left by one run stopped at `task_ended_by` are not covered. A run
 recorded before `task_ended_by` was takes `2h10m` from its submission, the
 default `--start-by` and `--end-by` together, and one this host has no
@@ -2406,7 +2408,8 @@ to place it), or `draining` (it stopped claiming, after a configuration
 change or a stop, while its held runs finish). Past `task_started_by` the
 reason follows `now:` without `queued: `, as in
 `not started by task_started_by (2026-11-12T10:00:00Z): no receiver claimed the task; now: claude on nomad-1 1/1 in use`.
-It describes the advertisements at the call, not those when the bound passed.
+It describes the advertisements at the time of the call. They may differ from
+those when the bound passed.
 
 ### `wherry host events RUN_ID`
 

@@ -1,13 +1,23 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestSkillNamesDefaultResultWait(t *testing.T) {
+	want := fmt.Sprintf("blocks until the run ends, or until its `task_ended_by` plus %d minutes %d seconds (`--timeout` changes that);", resultGrace/time.Minute, resultGrace%time.Minute/time.Second)
+	got := strings.Join(strings.Fields(docRead(t, "../../plugins/wherry/skills/wherry/SKILL.md")), " ")
+	if !strings.Contains(got, want) {
+		t.Fatalf("SKILL.md does not name the default result wait %q", want)
+	}
+}
 
 // askFirstLanguage is the wording of v0.1.2's rule that an optional credential reached a run only when the task
 // requested it. The host now sends every optional credential it resolves, named or not, so none of it may remain in a

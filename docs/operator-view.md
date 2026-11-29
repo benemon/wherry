@@ -1,11 +1,12 @@
 # Operator view
 
-`wherry operator view` is a read-only map of one cluster for its operator: every broker, pool, receiver, custodian,
-host, tenant and S3 destination the records name, the runs of a window with their path, state, status messages,
-failure class and reason, what each receiver holds, each pool's share-group lag, and for a selected run the spans its
-tenant's trace topic holds and the live transcript its tenant's transcript topic holds. It rebuilds the window from
-the records Kafka keeps, then tails them, and serves JSON, a Server-Sent Events stream and the page, a map of the
-cluster with a drawer for each node and run, on loopback. It never produces to Kafka.
+`wherry operator view` is a read-only map of one cluster. It shows the
+brokers, pools, receivers, custodians, hosts, tenants and S3 destinations.
+It shows each run's path, state, messages and failure reason in a time window.
+It also shows receiver work and share-group lag. A selected run can show its
+spans and live transcript. The view rebuilds this model from Kafka, then tails
+the records. It serves JSON, a Server-Sent Events stream and a page on
+loopback. It never produces to Kafka.
 
 ```sh
 wherry operator view [--dir DIR] [--window 24h] [--port N] [--external-url URL]
@@ -22,86 +23,99 @@ the pool groups for the share-group state, which `init` grants
 wherry operator view --dir /srv/wherry/operator
 ```
 
-The command reads `wherry.operator`, every key topic, the advertisements, custodian snapshots and progress topics,
-then every pool's events and every tenant's feed from `--window` ago, 24 hours by default, in bounded batches until
-each reaches the end it listed. It prints how many runs it rebuilt and how long that took on standard error, then
-one line on standard output:
+The command reads `wherry.operator`, every key topic, advertisements,
+custodian snapshots and progress topics. It then reads every pool's events
+and every tenant's feed from `--window` ago. The default window is 24 hours.
+It reads bounded batches until each topic reaches the listed end. Standard
+error reports the rebuilt run count and duration. Standard output prints one
+line:
 
 ```
 http://127.0.0.1:41873/#t=0b6d...e1
 ```
 
-Open that address in a browser on the same machine. The token after `#t=` is in the fragment, which browsers never
-send to a server, so it reaches no access log; the page posts it once to `/session`, gets a cookie with a session ID
-the server issued, and clears the fragment from the address bar. Every API and stream request then carries the
-cookie. Ctrl-C stops the view.
+Open that address in a browser on the same machine. The token after `#t=` is
+in the fragment. Browsers do not send fragments to a server, so the token
+reaches no access log. The page posts it once to `/session`. The server returns
+a session cookie, and the page clears the fragment. Every API and stream
+request then carries the cookie. Ctrl-C stops the view.
 
 The view binds `127.0.0.1` only, on `--port` or a free port. No flag names another address.
 
 ## What the model holds
 
-Every signed record is verified against its writer's key as the signed records are everywhere in wherry, with the
-key history: a key verifies the records appended before its retirement, so a record signed before a rotation is
-present and one signed with the retired key after it is not. A host cannot sign a status, nor a receiver a cancel: a
-record whose text names another principal than the one whose key verified it is refused. A record is also checked
-against the topic it was read from: a status, start failure or result names the pool whose events, or the tenant
-whose feed, it was read from, an echo names the tenant whose feed holds it, a cancel the pool and tenant of its run.
-A tenant's feed is open to every receiver entitled to the tenant, so an echo, status or result on it must also name
-the pool its receiver is recorded in.
-Each record is verified once; the copy of a status on the tenant feed is the copy on the pool's events, found by
-digest.
+Every signed record is verified against its writer's key history. A retired
+key verifies records appended before its retirement. It does not verify a
+record appended later. The named principal must match the key owner. The
+record must also match its topic.
 
-Membership and entitlement over time are not re-derived: who may write a topic, and when, is decided by the Kafka
-ACLs at write time, and by the hosts and receivers that act on the records. A run completed by a receiver since
-removed is present, and so is a status a still-credentialed receiver wrote during a closed membership or entitlement
-interval; that is the accepted residual, and each such fact is shown with its signer. Every fact from a signed record
-carries `signer`, the principal of the key that verified it, `wherry.rcv.<receiver>` or `wherry.tnt.<tenant>.<host>`,
-built from the configuration, never from the record's text: a wrap the custodian signed naming another receiver is
-labelled with the custodian. Operator, progress and trace records are unsigned; they are authenticated by their topic,
-written under `wherry.operator`'s or the receiver's ACL, so a run a receiver holds carries `source`, the progress
-topic it was read from, not a signer.
+| Record | Topic check |
+| --- | --- |
+| status, start failure, result | names the pool of its events topic or the tenant of its feed |
+| echo | names the tenant of its feed |
+| cancel | names the run's pool and tenant |
 
-The key topics of every receiver and host, ended or not, are tailed before each batch of records is folded, so a
-rotation is seen within a tick. A rotation retires a key from its append time; a record signed with it and appended
-after that no longer verifies, and when the rotation is read after such records were folded, the facts taken from
-them are retracted and counted as `retracted`. Facts under other keys stand, an echo's dependents included.
+A tenant feed is open to every receiver entitled to that tenant. An echo,
+status or result must therefore name its receiver's recorded pool. Each
+record is verified once. A digest joins the status copy on the tenant feed to
+the copy on pool events.
 
-The model keeps named fields and, of what an agent wrote, the text that says what is going on and why a run ended as
-it did: from a status its kind, state, event ID, attempt, receiver, append time, log offset, event, a failure class
-and its message; from a result the output names, sizes and hashes, the reply's size and where it ran. The message kept
-is the status's text as the receiver redacted it: a working status's line, at most 512 bytes, and a failed, canceled
-or rejected terminal's reason, cut at 1 KiB and marked `truncated`; a start failure carries a class and no text, so it
-has no message. A completed terminal's text is the agent's reply and is not kept, nor is a reply, an artifact or a task's text, nor a result's labels or its job name. Message bytes
-count in the run's retained size, so the `run_bytes` cap bounds them as it does every other fact, the oldest events
-dropped first. The run's detail carries each message on its event and the failure reason, the highest attempt's
-terminal message, as `reason`. The transcript's lines are not held in the model; they are read from the tenant's
-transcript topic on request, as [The transcript](#the-transcript) describes. No other string a record or span carries
-reaches a response, the stream or the log unless it is rebuilt from the operator's configuration or a fixed set: a
-tenant, pool, receiver, host, agent, model, profile or topic is shown when the configuration, the pool's terms over
-the window or the topic names wherry derives from them name it, and as `unknown` otherwise; a status kind, task state,
-start failure class, claim or refusal reason, advertisement gate, share-group state and HTTP method come from their
-fixed sets, anything else showing as `other`; a run ID, event ID, task hash, key ID or SHA-256 is shown when it follows
-the grammar wherry issues, an event ID outside it being replaced by one derived from the record's digest and a record
-keyed by anything but a run ID refused. Output names are the tenant's own: a result shows each name when it is
-slash-separated segments of letters, digits, `.`, `_` and `-`, the grammar receivers and hosts enforce, and
-`(invalid name)` otherwise; that alphabet needs no escaping on any surface. Messages, lines and output names are JSON
-strings, and the page renders them with `textContent` like everything else, under a Content-Security-Policy that
-allows no inline script. The failure class comes from a fixed table, since the records carry no class but a start
-failure's: `start-failure:dispatch`, `start-failure:platform` and `start-failure:input-too-large` from a start
-failure; `key-lost`, `failed` and `canceled` from a failed or canceled terminal status; `rejected` from a rejection;
-`unclassified` for a terminal status in another state.
+The model does not re-derive past membership or entitlement. Kafka ACLs and
+the acting hosts and receivers decide who may write at that time. A removed
+receiver's completed run remains. A still-credentialed receiver's status from
+a closed interval also remains. The view shows each such signed fact with its
+`signer`. The signer comes from the verified key owner in the configuration.
+It never comes from record text, so a wrap the custodian signed naming another
+receiver is labelled with the custodian. Operator, progress and trace records
+are unsigned and authenticated by their topic. A held run therefore carries
+the progress topic as `source` and carries no signer.
 
-What the messages and lines can hold is what the receiver let through: it redacts each credential of 8 bytes or more
-that it delivered to the agent, every key, presigned URL and signature it holds, from everything it publishes for the
-attempt except output files ([Credential envelopes](security.md#credential-envelopes)). A value shorter than 8 bytes is not
-redacted, nor is a value the agent transformed before writing it, so the view shows what the tenant's own hosts and
-calling agents read on the same topics, nothing the operator could not read with `wherry.operator`'s grant.
+The view tails every host and receiver key topic before it folds each record
+batch. A key rotation is therefore seen within a tick. A retired key stops
+verifying later records. Facts already folded from such records are retracted
+and counted as `retracted`.
+
+The model keeps these run fields:
+
+| Source | Fields kept |
+| --- | --- |
+| status | kind, state, event ID, attempt, receiver, append time, log offset, event, failure class and message |
+| result | output names, sizes and hashes, reply size and where the run ran |
+
+A working message is kept up to 512 bytes. A failed, canceled or rejected
+reason is kept up to 1 KiB and marked `truncated` when cut. Start failures
+carry a class and no message. Completed replies, artifacts, task text, result
+labels and job names are not kept. The `run_bytes` cap includes message bytes.
+The run detail uses the highest attempt's terminal message as `reason`.
+Transcript lines are read on request from the tenant transcript topic.
+
+No other string a record or span carries reaches a response, the stream or the
+log unless it is rebuilt from the operator's configuration or a fixed set. A
+tenant, pool, receiver, host, agent, model, profile or topic shows when the
+configuration, the pool's terms over the window or the topic names wherry
+derives from them name it, and as `unknown` otherwise. Values from fixed sets
+show as `other` when outside the set. IDs and hashes must follow wherry's
+grammar. An invalid event ID is derived from the record digest. A record whose
+key is not a run ID is refused. An invalid output name shows as
+`(invalid name)`. The page renders all text with `textContent` under its
+Content-Security-Policy.
+
+Failure classes are fixed. Start failures use `start-failure:dispatch`,
+`start-failure:platform` or `start-failure:input-too-large`. Failed and
+canceled terminal statuses use `key-lost`, `failed` or `canceled`. A rejection
+uses `rejected`. Another terminal state uses `unclassified`.
+
+The receiver redacts credentials of 8 bytes or more, keys, presigned URLs and
+signatures from published messages and lines. Output files are excluded from
+this redaction ([Credential envelopes](security.md#credential-envelopes)). A
+shorter or transformed value may remain. The view shows the same topic data
+available to the tenant's hosts and the operator principal.
 
 A receiver's runs in flight come from its progress records and its advertised count: a record of a run whose terminal
 the model holds at the same or a higher attempt, or naming another tenant or task than the run's echo, is discarded;
 a live receiver's advertised count is its number in flight, the progress records supply identities up to that count,
 newest first, and the rest show as stale; where the count exceeds the identities the remainder shows as `in flight,
-not identified`. A stale or silent receiver's runs show as `unknown`, not ended. A released run that exhausted its
+not identified`. A stale or silent receiver's runs show as `unknown`. They are not shown as ended. A released run that exhausted its
 pool's delivery limit without a terminal shows as `no terminal recorded`.
 
 A run's S3 destination is the pool's `storage` in the terms in force when the run was admitted, from the terms
@@ -117,91 +131,77 @@ window short.
 
 ## The transcript
 
-`GET /api/runs/{id}/transcript` serves a page of a run's transcript, the lines the agent wrote to standard output as
-its receiver published them, one chunk each on `wherry.tenant.<T>.transcript`
-([Chunk](a2a-extension-v1.md#chunk)). The query names exactly one of `tail=N`, the last N lines; `before=<seq>&limit=N`,
-the N lines below a seq; and `from=<seq>&limit=N`, the N lines at or above one; N is 1 to 1,000. A request with
-`before` or `from` also carries the cursor's `attempt` and, when the last response had one, its `first`. The response
-holds `lines`, each with `at`, the record's append time, `attempt`, `receiver`, the signer's principal, `seq`, the
-line's byte offset in the agent's output, and `text`; a line that is not valid UTF-8 has `raw: true` and its `size`
-instead, and one the receiver did not store, over 512 KiB, `oversize: true` with its `size`; a raw part that is valid
-UTF-8, an empty line included, is `text`; a line over 16 KiB is cut with `truncated: true` and its `size`. `prev` is
-the seq to ask `before` for older lines and `next` the seq to ask `from` for later ones, present while the run may have
-more or the page was cut; `attempt` and `first` are the attempt shown and the lowest seq of its lines, and `reset:
-true` says either differs from the cursor's: an adopted run's new attempt hides the earlier attempt's lines at or above
-its first seq, so the page reloads from the tail. `complete` is set once the attempt's last chunk was read, or the run
-is terminal and the scan reached the end listed after its terminal; `predates_log` when retention removed the span's
-start; `missing` when the tenant has no transcript topic. `retry: true` says a request budget cut a `tail` request's
-scan before the run's span was indexed: the response has no lines, since the lines indexed so far are not the tail,
-and the page asks `tail` again until the scan ends. `read` and `seek` report the records and bytes the request's scan
-and seek read, `truncated` names each cap that cut it, and `evicted` counts the other runs' indexes dropped to make
-room for this run's lines. A whole older page's `next` is the seq asked `before`, so the page tells a cut older page,
-whose `next` is lower, from a whole one.
+`GET /api/runs/{id}/transcript` serves the lines the agent wrote to standard
+output. Each line comes from a [chunk](a2a-extension-v1.md#chunk) on
+`wherry.tenant.<T>.transcript`.
 
-Which lines a run shows is the attempt rule every reader follows, the host's `wherry host logs` included: the highest
-attempt's lines, and below that attempt's first seq the lines of earlier attempts, since an adopter resumes the job's
-output past the run's latest committed offset and a seq can repeat across attempts; of chunks sharing a seq the
-highest attempt's is the line, and the empty final chunk is no line. A chunk counts when it is a chunk by its JWS
-type, an output chunk on the same topic being dropped before it is verified; verifies under the key history, as every
-signed record does, which binds the receiver it names to its signer; names the run's tenant, its recorded pool and
-task hash; and is signed by a receiver recorded in the run's pool. The last rule is the model's own for the feed: the
-tenant's topics are open to every receiver entitled to the tenant, so the ACL does not bind the pool, and a receiver of
-another pool could otherwise claim the run's pool in a chunk of its own. A removed receiver's chunks stay, shown with
-their signer, as the view's other facts do: that is the same residual as elsewhere in the model. The index is bound
-to the pool and task hash the model records for the run and is rebuilt when either changes. When a rotation read later retires a key, the indexes of the runs holding that
-owner's chunks are dropped and rebuilt on the next request, so a chunk signed with the retired key after its retirement
-is gone with them; `transcript_retracted` counts the indexes dropped. A rotation read while a request was indexing is
-told from the request's key snapshot, and the index is dropped at the request's end; a line whose record no longer
-verifies when a page seeks it leaves the index and the page passes it.
+Name exactly one query:
 
-No tick tails the transcript topics. The first request for a run scans its span of the tenant's topic, from one minute
-before the earlier of its first record and its admission, as the trace drill-down does, and keeps seq to offset for
-each of the run's chunks; a later request resumes the scan where the last stopped, then seeks the lines selected, so a
-request for lines already indexed reads nothing for its scan. The seek reads the topic's span between the lowest and
-the highest offset of the lines selected, other runs' records interleaved with them included, so its cost follows the
-tenant's traffic over the page's span rather than the page's line count; on a busy tenant a page can come in parts,
-each with `next` at the cut. A working run's page asks `from=<next>`
-on each `model` event and at most every 2 seconds; there is no new stream event type. The chunks and the terminal
-status commit in one transaction but are read from two topics, so a terminal on the feed can show before its attempt's
-last chunks are stable on the transcript topic; `complete` waits for them, and an open transaction pins the last
-stable offset as [Freshness](#freshness) describes, for the whole tenant's transcript topic, for up to the broker's
-transaction timeout. Each finished attempt's `transcript_chunks` in the run detail is the count its terminal status
-carries; it counts the empty final chunk, so the page treats it as an estimate.
+| Query | Page |
+| --- | --- |
+| `tail=N` | the last N lines |
+| `before=<seq>&limit=N` | N lines below the sequence |
+| `from=<seq>&limit=N` | N lines at or above the sequence |
 
-Scans and seeks run under caps, each reported by name in the response's `truncated` and the model's `bounds` when
-hit: 32 MiB and 20,000 records per request over its scan and seek together, `transcript_bytes` and
-`transcript_records`; 15 seconds per request, `transcript_scan`; two requests at once, `transcript_scans`, a third
-answered 503; 500,000 lines indexed per run and 2,000,000 over every run, `transcript_lines`; the indexes of 32 runs
-kept, the least recently used dropped beyond them, `transcript_runs`. A quarter of the bytes, records and time is the
-seek's share, kept from the scan, so a scan that spends the rest never starves the page's seek. A scan cut by its
-request's bytes, records or time resumes on the next request, and a `tail` so cut is answered with `retry`; a scan
-stopped by the lines cap per run is final. When the total over every run is reached, the least recently used indexes
-other than the one being built are evicted to make room, counted as `transcript_evicted` and reported in the
-response's `evicted`, before the scan is stopped. A response stops at a byte budget under the 8 MiB response bound,
-returning fewer lines with `next` at the cut and `response_bytes` named. Index state is guarded by a lock per run,
-taken before a scan slot, so concurrent requests for one run take turns and a request waiting its turn holds no slot.
+N is 1 to 1,000. A `before` or `from` cursor also carries `attempt`. It
+carries `first` when the preceding response supplied it.
+
+| Response field | Meaning |
+| --- | --- |
+| `lines` | entries with `at`, the record's append time; `attempt`; `receiver`, the signer's principal; `seq`, the line's byte offset in the agent's output; and `text` |
+| `raw`, `size` | the line is not valid UTF-8 |
+| `oversize`, `size` | the receiver omitted a line over 512 KiB |
+| `truncated`, `size` on a line | a line over 16 KiB was cut |
+| `prev`, `next` | sequences for the preceding and following pages |
+| `attempt`, `first`, `reset` | the shown attempt, its lowest sequence and whether the cursor differs |
+| `complete` | the last chunk was read, or a terminal run's post-terminal end was reached |
+| `predates_log` | retention removed the start of the run's span |
+| `missing` | the tenant has no transcript topic |
+| `retry` | a `tail` scan was cut before reaching the tail; `lines` is empty |
+| `read`, `seek` | records and bytes read by each phase |
+| `truncated` | response bounds that were hit |
+| `evicted` | other run indexes dropped to make room |
+
+A valid UTF-8 raw part, including an empty line, uses `text`. An adopted
+attempt can hide earlier lines at and above its first sequence. In that case
+`reset` tells the page to reload from the tail. A complete older page returns
+the requested `before` sequence as `next`. A cut page returns a lower one.
+
+The page follows the same attempt rule as `wherry host logs`. A request scans
+the transcript topic on demand and resumes a partial scan on the next request.
+On a busy tenant, a page can arrive in parts with `next` at the cut. A working
+run asks for later lines on model changes and at most every two seconds.
+
+| Transcript bound | Limit |
+| --- | --- |
+| `transcript_bytes` | 32 MiB per request across the scan and seek |
+| `transcript_records` | 20,000 records per request |
+| `transcript_scan` | 15 seconds per request |
+| `transcript_scans` | two concurrent requests; a third gets 503 |
+| `transcript_lines` | 500,000 indexed lines per run and 2,000,000 in total |
+| `transcript_runs` | indexes for 32 runs |
+| `response_bytes` | less than 8 MiB per response |
+
+The response names a bound in `truncated` when it cuts the page. A cut scan
+can continue with the next request. A `tail` request returns `retry` until its
+scan reaches the tail. [Operator view indexes and bounds](design.md#operator-view-indexes-and-bounds)
+describes the index and eviction rules.
 
 ## Bounds
 
-The caps apply while reading, not after, and each reports in the model's `bounds` list when hit: a record count and
-byte budget per read, a record over 2 MiB skipped before decoding, 50,000 runs kept with the oldest by last activity
-dropped, 400,000 digests, 10,000 records pending a key or an echo, 10,000 topics, 8 MiB per JSON response with the
-runs list cut by halves to fit, 64 KiB per stream event, 1,024 sessions with the oldest dropped. The retained state is
-bounded as each record is folded, every collection per run and over every run: one run keeps at most 1,000 events
-and 512 KiB, its message bytes counted, its oldest events dropped first from its lowest attempt so its state stands, 64 attempts with the lowest
-dropped, a newly arriving lower one included, 16 echoes with the oldest other than the joined one dropped, 16
-cancels and 64 open requests with the oldest dropped; a run so cut lists the caps in its `truncated` field, and one
-whose joined echo and result alone are over a bound is dropped. The model keeps at most 2,000,000 events, 1,000,000
-attempts, 200,000 echoes, 200,000 cancels, 200,000 open requests and 512 MiB over every run, the oldest runs dropped
-beyond them as under the runs cap and the growing run too when it alone exceeds a cap, and 200,000 progress records
-over every receiver. Each cap reports under its name: `record_bytes`, `runs`, `digests`, `pending`, `cursors`,
-`run_events`, `run_attempts`, `run_echoes`, `run_cancels`, `run_opens`, `run_bytes`, `events`, `attempts`,
-`echoes`, `cancels`, `opens`, `bytes`, `progress`, `response_bytes`, `event_bytes`, `sessions`. A
-JSON response is encoded into a buffer that stops at the response bound, so no larger encoding is built, and a run
-detail whose element counts alone put it over the bound is refused before encoding. The drill-down scans at most
-32 MiB, 20,000 records and 5,000 spans per refresh, keeps 16 links per span, builds a forest of at most 5,000 nodes,
-runs at most 5 seconds and two scans at once, and keeps the scan state of 32 runs. The transcript's caps are listed
-under [The transcript](#the-transcript).
+The model reports every cap it hits in `bounds`.
+
+| Area | Bound names |
+| --- | --- |
+| source records and topics | `record_bytes`, `digests`, `pending`, `cursors` |
+| retained runs | `runs`, `run_events`, `run_attempts`, `run_echoes`, `run_cancels`, `run_opens`, `run_bytes` |
+| totals | `events`, `attempts`, `echoes`, `cancels`, `opens`, `bytes`, `progress` |
+| responses and sessions | `response_bytes`, `event_bytes`, `sessions` |
+| transcript | the names in [The transcript](#the-transcript) |
+
+A run lists its own cuts in `truncated`. A response stops before its byte
+bound. [Operator view indexes and bounds](design.md#operator-view-indexes-and-bounds)
+records the numeric limits and eviction order.
 
 ## Freshness
 
@@ -236,12 +236,12 @@ fixed set; a destination or group attribute passes the same test, an output attr
 exception is a result's alone, and a span's attribute is not a result's; anything else shows as `[other]` or is
 dropped and marked. A span whose IDs are not their fixed length is skipped as malformed.
 
-Every request passes one guard before the router sees it, in this order: the `Host`, the `Origin` when present, the
-path, then the session cookie on the routes that need one. A path with an empty segment (`//`), a `.` or `..`
-segment, or an encoded dot or slash (`%2e`, `%2f`) gets a fixed 404 rather than the router's redirect to a cleaned
-path, which would reflect the request; `CONNECT` gets 405 and `OPTIONS *` 400. Every response the guard or a handler
-writes carries the fixed headers. A request Go's server cannot read, a malformed line, a header over the bound or
-one too slow to arrive, is answered 400, 431 or 408 by the server itself and passes through no handler.
+Every request passes one guard before routing. The guard checks `Host`, then
+`Origin` when present, then the path, then the session cookie on the routes
+that need one. An empty, dot or encoded dot or slash segment gets a fixed 404.
+`CONNECT` gets 405 and `OPTIONS *` gets 400. Guard and handler responses carry
+the fixed headers. Go's server answers an unreadable request, malformed line,
+oversized header or slow header itself with 400, 431 or 408.
 
 Errors carry a fixed text. Request bodies, the token, the cookie and the request path are never logged; the log
 holds one line per request, the method as one of the fixed set (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`,
@@ -252,19 +252,22 @@ failed tick logs its error class alone, a Kafka error's name, `timeout`, `cancel
 ## Behind a reverse proxy
 
 To use the view from another machine, run it on the operator's host behind a reverse proxy that terminates TLS,
-such as HAProxy, nginx, Caddy or an OpenShift Route, and tell it the origin the proxy serves:
+such as HAProxy, nginx or Caddy, and tell it the origin the proxy serves:
 
 ```sh
 wherry operator view --dir /srv/wherry/operator --port 8440 --external-url https://wherry-view.example.com
 ```
 
-The command prints `https://wherry-view.example.com/#t=...`. The view then accepts `wherry-view.example.com` as the
-request's `Host` and `https://wherry-view.example.com` as its `Origin`, next to `127.0.0.1:8440` and
-`localhost:8440`; any other `Host`, any other `Origin` when one is present, and a request with no or a wrong cookie
-get 403. The proxy must pass the client's `Host` through, as HAProxy does by default, and send it exactly as the
-authority of `--external-url`: the comparison is of the header as sent, so `wherry-view.example.com:443` is another
-host and gets 403 when the flag named the bare name. Forwarded headers such as `X-Forwarded-Host` are ignored. An
-`--external-url` with a path, query or fragment is refused: the view serves at the origin's root.
+The command prints `https://wherry-view.example.com/#t=...`. The view accepts
+`wherry-view.example.com` as `Host` and the external URL as `Origin`. It also
+accepts `127.0.0.1:8440` and `localhost:8440`. Another host, origin or an
+invalid cookie gets 403.
+
+Pass the client's `Host` through exactly as the authority of
+`--external-url`. The comparison uses the header as sent. A `:443` suffix is
+therefore different from the bare name. Forwarded headers such as
+`X-Forwarded-Host` are ignored. The external URL must be an origin with no
+path, query or fragment.
 
 The stream is a long request, so raise the proxy's tunnel and server timeouts above the view's 15-second keep-alive,
 for example in HAProxy:
@@ -280,10 +283,10 @@ backend view
     server local 127.0.0.1:8440
 ```
 
-The token is one shared secret for everyone who opens the printed address, and it now guards every tenant's agent
-output: the status messages and transcript lines of every run in the window. When more than one person uses the
-view, authenticate at the proxy, with its own user accounts or single sign-on, and hand the printed address only to
-them; the cookie the view issues says a browser has presented the token, nothing more.
+The token is one shared secret. It guards every tenant's status messages and
+transcript lines in the window. For several users, authenticate at the proxy
+with accounts or single sign-on. Give the printed address only to those
+users. The view's cookie proves only that the browser presented the token.
 
 ## The cookie
 
