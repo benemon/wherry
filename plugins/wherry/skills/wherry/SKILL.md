@@ -143,16 +143,15 @@ beneath one of the wherry MCP server's input roots (the directory it runs in,
 unless the user's wherry configuration lists `input_roots`). The agent finds
 a file under its base name. A directory's files arrive as
 `<directory>/<relative path>`. Entries whose name starts with `.` are skipped
-and counted in `skipped_hidden`. No input may be under `previous/`. Inputs
-travel inside the task's broker record up
-to the broker's record limit and the smallest matching plugin profile's limit. When
-they would exceed either and the chosen pool has storage and the host a
-storage credential for that pool, wherry automatically carries them through S3; otherwise
-submit refuses before publishing and names the limit.
+and counted in `skipped_hidden`. Inputs travel inside the task's broker record
+up to the broker's record limit and the smallest matching plugin profile's
+limit. When they would exceed either and the chosen pool has storage and the
+host a storage credential for that pool, wherry automatically carries them
+through S3; otherwise submit refuses before publishing and names the limit.
 The server refuses any other path, and the host's state directory, host key,
-bundle and every file a credential source names, including the storage keys' files. To give the agent a credential,
-add `credentials`: `{name, file}` or `{name, env}` with `name` a credential in
-the user's wherry configuration and `file` the name it gets in
+bundle and every file a credential source names, including the storage keys'
+files. To give the agent a credential, add `credentials`: `{name, file}` or
+`{name, env}` with `name` a credential in the user's wherry configuration and `file` the name it gets in
 `WHERRY_CREDENTIALS_DIR`, or `env` the environment variable it gets; you never
 see the value. Two credentials cannot share a target, nor can one take the
 target of an agent's own credential. Every credential of the agent this host

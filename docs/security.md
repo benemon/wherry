@@ -717,7 +717,7 @@ is no sign that none is left. These are accepted limits:
   deletes the credential.
 
 A host command logs in on its bundle's broker alone and does not retry
-another broker's refusal of a password it has not applied yet
+another broker's refusal of a password that broker has not applied yet
 ([Rotate the Kafka password](operations-hosts.md#rotate-the-kafka-password)).
 
 "Every broker" in `revoke`'s and removal's login checks is every broker the

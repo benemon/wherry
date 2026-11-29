@@ -443,8 +443,10 @@ No tick tails transcript topics. The first request starts one minute before
 the earlier of the run's first record and admission. It records each
 sequence's offset. Later requests resume the scan and seek the selected
 lines. A seek reads the topic span between the selected offsets, including
-other runs' interleaved records. The index has one lock per run. Concurrent
-requests for that run take turns before they take one of the two scan slots.
+other runs' interleaved records. A seek that is not cut drops from the index
+each line whose record is gone or no longer verifies. Paging passes that line.
+The index has one lock per run. Concurrent requests for that run take turns
+before they take one of the two scan slots.
 
 A transcript request may read 32 MiB, 20,000 records and 15 seconds across
 its scan and seek. One quarter of each allowance is reserved for the seek.
