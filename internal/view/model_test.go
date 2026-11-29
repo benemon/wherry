@@ -598,6 +598,11 @@ func TestRunsCapKeepsNewestRuns(t *testing.T) {
 	if s := v.Snapshot(0); s.RunsTotal != 2 || !hasRun(s, oldest) || !hasRun(s, newer) || hasRun(s, tie) {
 		t.Errorf("runs kept after a tie: %d %v; want the two kept", s.RunsTotal, s.Runs)
 	}
+	between := f.echo(t0.Add(30*time.Second), receiverA, tenantA, hostA, poolA, "between")
+	f.tick(v)
+	if s := v.Snapshot(0); s.RunsTotal != 2 || !hasRun(s, newer) || !hasRun(s, between) || hasRun(s, oldest) {
+		t.Errorf("runs kept after a run between the kept two: %d %v; want it made and the oldest gone", s.RunsTotal, s.Runs)
+	}
 	newest := f.echo(t0.Add(2*time.Minute), receiverA, tenantA, hostA, poolA, "newest")
 	f.tick(v)
 	if s := v.Snapshot(0); s.RunsTotal != 2 || !hasRun(s, newer) || !hasRun(s, newest) {
