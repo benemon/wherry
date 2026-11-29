@@ -29,7 +29,7 @@
 - name: Write the record of {{ __wherry_operator_receiver_name }}
   ansible.builtin.copy:
     content: >-
-      {{ {'pool': __wherry_operator_receiver.pool, 'broker': __wherry_operator_receiver.broker,
+      {{ {'name': __wherry_operator_receiver_name, 'pool': __wherry_operator_receiver.pool, 'broker': __wherry_operator_receiver.broker,
           'plugin_sha256': __wherry_operator_receiver.plugin_sha256} | to_nice_yaml(indent=2, sort_keys=false) }}
     dest: "{{ __wherry_operator_record_dir }}/receiver.yaml"
     mode: "0600"

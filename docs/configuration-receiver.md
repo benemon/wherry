@@ -8,18 +8,18 @@ A receiver that needs a platform credential source, a `ca_cert`, tracing, anothe
 
 ### Generate or provide the local configuration
 
-1. Run `wherry operator apply --receiver RECEIVER` in your operator working directory.
+1. Run `wherry operator apply --receiver <file>` in your operator working directory.
    wherry checks the receiver configuration against the pool's terms first.
-2. Provide `DIR/config.yaml` when you use `--file DIR`, or keep
-   `receivers/NAME.config.yaml` in your working directory.
+2. Provide `<file>/config.yaml` when `<file>` is a directory, or keep
+   `receivers/<name>.config.yaml` in your working directory.
    The directory's file takes precedence.
-   With `--file FILE`, the local configuration still lives under `receivers/`.
+   With a single-file `<file>`, the local configuration still lives under `receivers/`.
    wherry validates a provided file and preserves its bytes, permissions and modification time.
    A provided file must give every platform credential the merged profiles name a source.
 3. If neither file exists and the merged profiles name no platform credential, wherry writes nothing and says the receiver runs without a file.
 4. If neither file exists and a profile names a platform credential, answer the questions below in a terminal.
    wherry asks when standard input and standard error are terminals and `TERM` is not `dumb`.
-   wherry writes `receivers/NAME.config.yaml` with mode `0600`.
+   wherry writes `receivers/<name>.config.yaml` with mode `0600`.
    Without a terminal, you must provide the file yourself.
 5. Supply the receiver with its bundle, and its local configuration when it has one, at the paths your platform uses.
    The local configuration stays in your working directory.
@@ -31,7 +31,7 @@ The values you enter are on the receiver's host, so wherry does not complete or 
 
 | Question | Choices or default | Field |
 | --- | --- | --- |
-| Credential NAME | **Environment variable**, then **Variable**, or **File**, then **File path** | `credentials` |
+| Credential `<name>` | **Environment variable**, then **Variable**, or **File**, then **File path** | `credentials` |
 
 wherry asks once per credential named by the merged profiles, in sorted order.
 A profile can remove an inherited credential with `credential: null`.
@@ -59,7 +59,7 @@ A receiver verifies the broker and its pool's bucket against its machine's trust
 
 ### Where wherry looks for the file
 
-1. Use the path passed with `wherry receiver run --config-file FILE`, which must exist.
+1. Use the path passed with `wherry receiver run --config-file <file>`, which must exist.
 2. Otherwise, use `/etc/wherry/config.yaml` when it exists.
 3. Otherwise, run without a file.
 
@@ -92,7 +92,7 @@ The receiver's hint on an unknown authority says the same.
 | `state_dir` | path | `state` beside a named `bundle`; without one, where the platform puts it, [above](#without-a-file) | Store the signing key and retained pool keys here. |
 | `plugin_dir` | path | `/usr/local/libexec/wherry/plugins` | Find the `wherry-plugin-<type>` binaries here. |
 | `ca_cert` | string | none | Trust this CA's PEM, or several concatenated, beside the machine's trust store for the receiver's Kafka and S3 connections ([Broker and S3 trust](security.md#broker-and-s3-trust)). |
-| `metrics_addr` | string | none | Serve `/metrics` at this `HOST:PORT`. |
+| `metrics_addr` | string | none | Serve `/metrics` at this `<host>:<port>`. |
 | `drain_timeout` | duration | `0s` | Let held runs continue for this long after a stop signal. |
 | `credentials` | mapping | none | Map platform credential names to [sources](security.md#credential-sources). |
 | `tracing` | bool | `false` | Write the receiver's and its custodian's spans to the trace topics through the receiver's Kafka connection ([Tracing](tracing.md)). |
@@ -186,13 +186,15 @@ tracing: true
 What `apply --receiver` reads, recorded on
 `wherry.operator` but for `broker`: a
 [directory](#receiver-configuration-directory) or a single YAML file with the
-same entries in maps and lists, named by `--file`, or the single file
-`receivers/<receiver>.yaml` in the operator's
-[working directory](configuration-operator.md#operator-working-directory). The receiver's name comes
-from the command. Unknown fields are errors.
+same entries in maps and lists. `wherry operator apply --receiver <file>` resolves
+`<file>` relative to the current directory, whatever `--dir` gives. These pages
+keep each receiver's single file as `receivers/<name>.yaml` in the operator's
+[working directory](configuration-operator.md#operator-working-directory).
+The receiver's name comes from the file. Unknown fields are errors.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `name` | string | required | Name the receiver. The file's path plays no part in the name. |
 | `pool` | string | required for a new receiver | Name the pool whose terms this receiver serves. |
 | `plugin_sha256` | mapping | required | Pin each plugin binary by its 64 lowercase hex SHA-256 digits. |
 | `broker` | string | broker in `operator.yaml` | Set the address written in this receiver's bundle. |
@@ -295,8 +297,8 @@ driver, the resources and the label `platform: nomad`, and the image
 same address, credential and resources, the `exec` driver with `command`
 alone in its driver configuration, and the labels `platform: nomad` and
 `isolation: host`.
-`wherry operator apply --receiver RECEIVER --dry-run` prints what a file resolves
-to, with the pins, and `wherry operator show --receiver RECEIVER` prints what a receiver's record
+`wherry operator apply --receiver <file> --dry-run` prints what a file resolves
+to, with the pins, and `wherry operator show --receiver <receiver>` prints what a receiver's record
 holds ([commands](commands.md#wherry-operator-show)).
 
 ### Receiver configuration directory
@@ -327,7 +329,7 @@ has an error.
 
 ### Receiver configuration example
 
-Receiver `nomad-1` in pool `build`, against the
+Receiver `nomad-1` in pool `acme-agents`, against the
 [pool terms example](configuration-operator.md#pool-terms-example): one Nomad plugin and two
 plugin profiles in recorded order, `container` running its agent in a container and
 `host` running its agent as an isolated process on the host. The plugin's
@@ -336,11 +338,11 @@ plugin profile's `config` holds only what the example needs; the
 [Nomad plugin](https://github.com/benemon/wherry-plugins/tree/main/nomad#settings)
 lists every setting. Neither profile names an agent credential: each
 delivers its agent's credentials at the targets the pool's terms give them.
-As one file for
-`apply --receiver nomad-1 --file nomad-1.yaml`, or kept as `receivers/nomad-1.yaml`:
+As one file for `apply --receiver receivers/nomad-1.yaml`:
 
 ```yaml
-pool: build
+name: nomad-1
+pool: acme-agents
 plugin_sha256:
   nomad: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 plugins:
@@ -379,7 +381,7 @@ plugins:
 ```
 
 The same configuration as a directory for
-`apply --receiver nomad-1 --file nomad-1`:
+`apply --receiver receivers/nomad-1`:
 
 ```
 nomad-1/
@@ -395,7 +397,8 @@ nomad-1/
 `receiver.yaml`, with the single file's `pool`, `plugin_sha256`, `broker`:
 
 ```yaml
-pool: build
+name: nomad-1
+pool: acme-agents
 plugin_sha256:
   nomad: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ```

@@ -170,7 +170,7 @@ A submission is the task of one run.
   "wherry": {
     "tenant": "alice",
     "host": "laptop",
-    "pool": "build",
+    "pool": "acme-agents",
     "run": "run-0f3c...",
     "run_nonce": "ZrHrUw-3SKTyOPCMstQuRA",
     "placement": {
@@ -367,7 +367,7 @@ inputs are files like any other.
 A cancel asks the pool to stop a run. It carries no A2A object.
 
 ```json
-{"v": 1, "tenant": "alice", "host": "laptop", "pool": "build", "run": "run-0f3c..."}
+{"v": 1, "tenant": "alice", "host": "laptop", "pool": "acme-agents", "run": "run-0f3c..."}
 ```
 
 Its `tenant` is the run's tenant,
@@ -383,7 +383,7 @@ A status reports one attempt of a run.
   "v": 1,
   "statusUpdate": { "...": "A2A TaskStatusUpdateEvent" },
   "wherry": {
-    "receiver": "nomad-1", "tenant": "alice", "pool": "build",
+    "receiver": "nomad-1", "tenant": "alice", "pool": "acme-agents",
     "run": "run-0f3c...", "attempt": 1,
     "event_id": "event-5b1e...",
     "kind": "started",
@@ -397,7 +397,7 @@ A `terminal` status's `wherry` object adds the attempt's chunk count:
 
 ```json
 "wherry": {
-  "receiver": "nomad-1", "tenant": "alice", "pool": "build",
+  "receiver": "nomad-1", "tenant": "alice", "pool": "acme-agents",
   "run": "run-0f3c...", "attempt": 1,
   "event_id": "event-7c40...",
   "kind": "terminal",
@@ -477,8 +477,8 @@ base64 does. The fixed texts are:
   `task_started_by is past the pool's start_by_limit`,
   `task_started_by is before its append time`,
   `task_ended_by is before task_started_by`,
-  `not started by task_started_by (<RFC 3339 time>)`,
-  `not ended by task_ended_by (<RFC 3339 time>)`,
+  `not started by task_started_by (<time>)`,
+  `not ended by task_ended_by (<time>)`,
   `agent does not match the task topic`,
   `selector does not match the task topic`,
   `task_ended_by is past task_started_by plus the 6h run cap`,
@@ -487,8 +487,8 @@ base64 does. The fixed texts are:
   `a task credential takes the target of one of the agent's credentials`,
   `git remote host <host> is not in pool <pool>'s vcs hosts`, and
   `pool <pool> has no storage for S3 inputs`;
-- failed: `not started by task_started_by (<RFC 3339 time>)`,
-  `not ended by task_ended_by (<RFC 3339 time>)`, `log stream failed`, `agent exited <code>`,
+- failed: `not started by task_started_by (<time>)`,
+  `not ended by task_ended_by (<time>)`, `log stream failed`, `agent exited <code>`,
   `agent ended by <signal>` (each followed by the platform's reason,
   redacted, in parentheses when the plugin gives one, as in
   `agent exited 137 (OOMKilled)`), `agent reported no outcome`,
@@ -588,7 +588,7 @@ A chunk is one line of the agent's standard output, as the A2A artifact
   "v": 1,
   "artifactUpdate": { "...": "A2A TaskArtifactUpdateEvent" },
   "wherry": {
-    "receiver": "nomad-1", "tenant": "alice", "pool": "build",
+    "receiver": "nomad-1", "tenant": "alice", "pool": "acme-agents",
     "run": "run-0f3c...", "attempt": 1,
     "task_hash": "9d2a...",
     "seq": 0
@@ -628,7 +628,7 @@ names.
   "v": 1,
   "artifactUpdate": { "...": "A2A TaskArtifactUpdateEvent" },
   "wherry": {
-    "receiver": "nomad-1", "tenant": "alice", "pool": "build",
+    "receiver": "nomad-1", "tenant": "alice", "pool": "acme-agents",
     "run": "run-0f3c...", "attempt": 1,
     "task_hash": "9d2a..."
   }
@@ -663,7 +663,7 @@ A result is the A2A `Task` a run ends with.
   "v": 1,
   "task": { "...": "A2A Task" },
   "wherry": {
-    "receiver": "nomad-1", "tenant": "alice", "pool": "build",
+    "receiver": "nomad-1", "tenant": "alice", "pool": "acme-agents",
     "run": "run-0f3c...", "attempt": 1,
     "task_hash": "9d2a..."
   }
@@ -787,7 +787,7 @@ An echo tells every host of a tenant where a run was admitted.
 ```json
 {
   "v": 1,
-  "receiver": "nomad-1", "tenant": "alice", "host": "laptop", "pool": "build",
+  "receiver": "nomad-1", "tenant": "alice", "host": "laptop", "pool": "acme-agents",
   "run": "run-0f3c...", "run_nonce": "ZrHrUw-3SKTyOPCMstQuRA",
   "placement": {"agent": "coder", "selector": []},
   "task_hash": "9d2a...",
@@ -815,7 +815,7 @@ profiles' replicas (0 or absent counts as one).
 ```json
 {
   "v": 1,
-  "receiver": "nomad-1", "pool": "build",
+  "receiver": "nomad-1", "pool": "acme-agents",
   "offers": [{"profile": "container", "agent": "coder", "replicas": 2, "in_flight": 1}],
   "capacity": 2, "in_flight": 1,
   "at_ms": 1789998000000
@@ -859,7 +859,7 @@ that key's public half, on the pool's compacted
 ```json
 {
   "v": 1,
-  "pool": "build",
+  "pool": "acme-agents",
   "custodian": "nomad-1",
   "reason": "rotation",
   "current": {"key_id": "Qh3T...", "key": {"kty": "EC", "crv": "P-256", "x": "...", "y": "..."}},
@@ -938,7 +938,7 @@ start failure ends the run as its class describes.
 ```json
 {
   "v": 1,
-  "wherry": {"receiver": "nomad-1", "tenant": "alice", "pool": "build", "run": "run-0f3c...", "attempt": 2},
+  "wherry": {"receiver": "nomad-1", "tenant": "alice", "pool": "acme-agents", "run": "run-0f3c...", "attempt": 2},
   "profile": "container",
   "agent": "coder",
   "class": "dispatch",
@@ -1154,7 +1154,7 @@ pool's events in a transaction of its own, after the run's `claimed` status.
   requests. A Lookup that does not answer is asked again while the receiver
   holds the claim, with no open request, until it answers or `task_ended_by`
   passes; the run then ends `TASK_STATE_FAILED` with
-  `not ended by task_ended_by (<RFC 3339 time>)`, its job and material left
+  `not ended by task_ended_by (<time>)`, its job and material left
   to the plugin's cleanup.
 - The receiver holds the claim until an attempt wrap or a refusal answers its
   request, a cancel of the run arrives, or the earlier of the request's append
@@ -1288,7 +1288,7 @@ custodian and acts on its `reason`:
 | --- | --- |
 | `two live claimants`, `not the current claimant`, `pool suspended` | commits `released`, then returns the task to the pool |
 | `terminal` | acknowledges the task without a dispatch |
-| `past its bound` | ends the run past its bound: a first start purges its job, if any, and an adopter stops its job; the run fails with `not started by task_started_by (<RFC 3339 time>)` while the receiver's clock is within `task_ended_by`, and with `not ended by task_ended_by (<RFC 3339 time>)` after it |
+| `past its bound` | ends the run past its bound: a first start purges its job, if any, and an adopter stops its job; the run fails with `not started by task_started_by (<time>)` while the receiver's clock is within `task_ended_by`, and with `not ended by task_ended_by (<time>)` after it |
 | `key unavailable` | decides from the job's state, below |
 | `envelope invalid` | ends the run `TASK_STATE_FAILED` with `envelope invalid`, without `key-lost`; an adopter stops its job first |
 
@@ -1305,7 +1305,7 @@ from the `started` status:
 - While Lookup does not answer, it commits a `reconciling` status and asks
   again, holding the claim, until Lookup answers or `task_ended_by` passes,
   when the run ends `TASK_STATE_FAILED` with
-  `not ended by task_ended_by (<RFC 3339 time>)`, never `key-lost`. A
+  `not ended by task_ended_by (<time>)`, never `key-lost`. A
   claimant of a run with a `reconciling` status continues Lookup the same
   way, with no open request and no dispatch.
 - An adopter refused `key unavailable` requests once more, then stops the job
@@ -1506,8 +1506,8 @@ release. Otherwise a receiver that claims a submission:
    placement names no model or one outside the current `models`, or the
    agent has no `models` and the placement names one;
 7. rejects a run no pool member has claimed with
-   `not started by task_started_by (<RFC 3339 time>)` or
-   `not ended by task_ended_by (<RFC 3339 time>)` when that bound has
+   `not started by task_started_by (<time>)` or
+   `not ended by task_ended_by (<time>)` when that bound has
    passed;
 8. rejects a run no pool member has claimed when it fails a check judged at
    its append time, which its delivery carries, naming the first that fails:
@@ -1553,7 +1553,7 @@ A run a cancel covers skips steps 7, 11, 12 and 13, and ends `TASK_STATE_CANCELE
 after its `claimed` status. A redelivered run that a member has claimed
 goes on to adoption past its bounds. When its `task_ended_by` has passed,
 the receiver stops the job it finds and ends the run `TASK_STATE_FAILED`
-with `not ended by task_ended_by (<RFC 3339 time>)`. After a stop that
+with `not ended by task_ended_by (<time>)`. After a stop that
 succeeds, at that bound or on a cancel, the receiver collects the job's
 outputs as it does when the job ends ([Inputs and outputs](#inputs-and-outputs))
 and the result lists them; the state and message stay the bound's or the
@@ -1565,14 +1565,14 @@ they pass is listed as not uploaded.
 A claimed run whose job has not started by `task_started_by`, while it
 waits for its open or for the platform to place its job, ends
 `TASK_STATE_FAILED` with
-`not started by task_started_by (<RFC 3339 time>)`, and the receiver
+`not started by task_started_by (<time>)`, and the receiver
 stops or purges the job when one exists. A redelivered run with no `started` event
 past `task_started_by` ends the same way: the receiver stops a job its
 lookup reports pending, running or ended, and purges one that never started. A job
 that has started runs on past `task_started_by` until `task_ended_by`. A
 redelivered run whose lookup does not answer is held and asked again, with or
 without a `started` event, until `task_ended_by` passes, when it ends
-`TASK_STATE_FAILED` with `not ended by task_ended_by (<RFC 3339 time>)` and its
+`TASK_STATE_FAILED` with `not ended by task_ended_by (<time>)` and its
 job and material in place ([Open request](#open-request)).
 
 A run whose commit has an unknown outcome gives its task back
@@ -1926,7 +1926,7 @@ attribute to a host and run with a `rejected` [status](#status) in
 | the submission carries no envelope | rejected | `the task carries no envelope` |
 | `task_started_by` is before the submission's append time | rejected | `task_started_by is before its append time` |
 | `task_ended_by` is before `task_started_by` | rejected | `task_ended_by is before task_started_by` |
-| `task_started_by` or `task_ended_by` has passed | rejected | `not started by task_started_by (<RFC 3339 time>)`, `not ended by task_ended_by (<RFC 3339 time>)` |
+| `task_started_by` or `task_ended_by` has passed | rejected | `not started by task_started_by (<time>)`, `not ended by task_ended_by (<time>)` |
 | the task topic's agent does not match the placement or profile | rejected | `agent does not match the task topic` |
 | the placement selector does not match the profile labels | rejected | `selector does not match the task topic` |
 | a required credential of the agent is not in `supplied_credentials` | rejected | `the host does not supply a required credential of the agent` |

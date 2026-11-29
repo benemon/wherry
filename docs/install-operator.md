@@ -1,6 +1,6 @@
 # Set up the operator
 
-Set up the operator's working directory, then create pool `build`, tenant `acme` and host `laptop`.
+Set up the operator's working directory, then create pool `acme-agents`, tenant `acme` and host `laptop`.
 You work on the operator machine throughout this page.
 
 ## Before you start
@@ -45,9 +45,10 @@ The broker address goes into every bundle, so use one your laptop and the receiv
 
 ## 2. Create the pool
 
-Create `pools/build.yaml`, and its `pools` directory, with the pool's terms:
+Create `pools/acme-agents.yaml`, and its `pools` directory, with the pool's name and terms:
 
 ```yaml
+name: acme-agents
 agents:
   - name: claude-code
 default_agent: claude-code
@@ -58,14 +59,14 @@ lock_duration: 15s
 The pool runs one agent, `claude-code`.
 Each host of the pool gets the default quotas, `1048576` bytes per second and `10` percent of broker request time.
 The name is a [catalog id](configuration-operator.md#catalog-agents), so the agent lists no model credential.
-`apply --pool` adds the credential `claude-code-oauth-token`, which targets `CLAUDE_CODE_OAUTH_TOKEN`, the variable
-Claude Code reads.
+Applying the pool adds the credential named `claude-code-oauth-token`.
+Its target is the variable `CLAUDE_CODE_OAUTH_TOKEN`, which Claude Code reads.
 Your laptop supplies its value on [Set up a host](install-host.md).
 
 Apply the terms:
 
 ```sh
-wherry operator apply --pool build
+wherry operator apply --pool pools/acme-agents.yaml
 ```
 
 [Pool terms](configuration-operator.md#pool-terms) explains every field. Re-applying a pool file that leaves out
@@ -75,16 +76,20 @@ wherry operator apply --pool build
 
 ```sh
 wherry operator add --tenant acme
-wherry operator allow --tenant acme --pool build
+wherry operator allow --tenant acme --pool acme-agents
 ```
 
 ## 4. Add your laptop
 
 ```sh
-wherry operator add --host laptop --tenant acme
+wherry operator add --tenant acme --host laptop
 ```
 
-This writes your laptop's bundle to `bundles/hosts/acme/laptop.bundle`.
+It writes your laptop's bundle and prints its path:
+
+```text
+wrote bundles/hosts/acme/laptop.bundle; hand it to the host, where wherry host init laptop.bundle installs it
+```
 
 > [!IMPORTANT]
 > Hand-off: copy `bundles/hosts/acme/laptop.bundle` to your laptop's home directory, over a channel you trust. The
@@ -100,7 +105,7 @@ The output lists the tenant, its pool and its host:
 
 ```
 acme
-  pool build
+  pool acme-agents
   host laptop
 ```
 

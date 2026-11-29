@@ -557,7 +557,7 @@ func TestOperatorLiteralPasswordIsRefused(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "new")
 		var out bytes.Buffer
 		err := operatorInit(context.Background(), dir, opts, &out)
-		if want := "--super-user-password takes @FILE or @-; a password on the command line is visible to other users"; err == nil || err.Error() != want {
+		if want := "--super-user-password takes @<file> or @-; a password on the command line is visible to other users"; err == nil || err.Error() != want {
 			t.Fatalf("--super-user-password %q = %v; want %q", value, err, want)
 		}
 		if out.Len() != 0 {

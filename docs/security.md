@@ -23,11 +23,10 @@ the agent's credentials or of another task credential. Only the agent's run
 can read its credentials, and the platform's boundary enforces it, as each
 [plugin](plugins.md)'s README states.
 
-`wherry host receivers` lists each agent's credential names with their
-targets, marking those this host has no source for, such as
-`credentials=openai-api-key:env=OPENAI_API_KEY,github-token:env=GH_TOKEN(missing,optional)`,
-and each credential's description on its own line. It runs no `command`
-source: one is marked `unchecked`.
+`wherry host receivers` prints each of an agent's credentials on its own line,
+with its name, its target and whether this host has a source for it, such as
+`credential=github-token target=env:GH_TOKEN status=missing optional=true`.
+It runs no `command` source: one shows `status=unchecked`.
 
 A host takes each credential of the placed agent from the first source it
 has: the source its [client configuration](configuration-host.md#client-configuration)
@@ -42,7 +41,7 @@ A required credential is delivered to every run of the agent. An optional
 credential is delivered to every run whose host resolves it, whether or not
 the task names it. `submit` names the optional credentials it could not
 resolve as `unsupplied`, and the prompt names them as not supplied.
-`--credential NAME` or, through MCP, a `credentials` entry with a name
+`--credential <name>` or, through MCP, a `credentials` entry with a name
 alone, names an optional credential the task cannot go without. A
 credential every run needs belongs in the pool's terms as required.
 `wherry submit` refuses a task before publishing in these cases:
@@ -50,9 +49,9 @@ credential every run needs belongs in the pool's terms as required.
 | Case | Refusal |
 | --- | --- |
 | The host has no source for a required credential of the placed agent, for a named optional one, or for a task credential | `auth required: credential <name> is not in this host's configuration` |
-| The catalog variable of such a credential is unset in the process that submits | `auth required: credential <name> has no source: <VAR> is unset in the process that submits, and this host's configuration names no source for it` |
+| The catalog variable of such a credential is unset in the process that submits | `auth required: credential <name> has no source: <variable> is unset in the process that submits, and this host's configuration names no source for it` |
 | A configured source fails | `resolve credential <name>: <cause>`; the host never falls back to the credential's variable |
-| The placed agent's name is a catalog entry reading several variables, as `google` is, and none of the agent's credentials on those variables resolves | `auth required: agent <agent> needs one of its model credentials <names>: set one of <VARS> in the process that submits, or name a source for one in this host's configuration` |
+| The placed agent's name is a catalog entry reading several variables, as `google` is, and none of the agent's credentials on those variables resolves | `auth required: agent <agent> needs one of its model credentials <names>: set one of <variables> in the process that submits, or name a source for one in this host's configuration` |
 
 ::: warning A set catalog variable reaches every run of its agent
 An optional credential whose variable is set where submits run reaches
@@ -291,9 +290,9 @@ pool whose terms list the agent's credentials.
    credential as `missing`.
 
 3. Submit the task. Give each task credential its target with
-   `--credential NAME:file=FILE` or `--credential NAME:env=VAR`, and name
+   `--credential <name>:file=<file>` or `--credential <name>:env=<variable>`, and name
    each optional agent credential the task cannot go without with
-   `--credential NAME`; one the host resolves is sent either way. `submit`
+   `--credential <name>`; one the host resolves is sent either way. `submit`
    resolves each source once and refuses the task, naming the credential,
    when one fails.
 
@@ -321,7 +320,7 @@ provider account that issues and revokes API keys, such as per-project or
 per-workspace keys.
 
 1. Choose a credential name for the pool alone, such as
-   `build-anthropic-api-key` for pool `build`.
+   `acme-agents-anthropic-api-key` for pool `acme-agents`.
 
 2. For each tenant entitled to the pool, issue a key at the model provider
    for the pool's agents, scoped to the models and limits the pool's runs
@@ -332,8 +331,8 @@ per-workspace keys.
 
    ```yaml
    credentials:
-     build-anthropic-api-key:
-       command: [op, read, "op://wherry/build-anthropic/credential"]
+     acme-agents-anthropic-api-key:
+       command: [op, read, "op://wherry/acme-agents-anthropic/credential"]
    ```
 
 4. Name the credential in the pool's terms, at the target the agent reads
@@ -344,11 +343,11 @@ per-workspace keys.
    agents:
      - name: claude
        credentials:
-         - {name: build-anthropic-api-key, env: ANTHROPIC_API_KEY}
+         - {name: acme-agents-anthropic-api-key, env: ANTHROPIC_API_KEY}
    ```
 
    ```sh
-   wherry operator apply --pool build
+   wherry operator apply --pool pools/acme-agents.yaml
    ```
 
    The credential is required unless the entry sets `required: false`, so
@@ -359,8 +358,8 @@ per-workspace keys.
    submits run. A host keeps it from the pool's runs by removing its source
    and unsetting its variable. Leaving it out of a task does not withhold it.
 
-5. On each host, run `wherry host receivers` and check that the agent lists
-   `build-anthropic-api-key` without `missing`.
+5. On each host, run `wherry host receivers` and check that the line for
+   `credential=acme-agents-anthropic-api-key` does not read `status=missing`.
 
 ### Rotate a pool's credential
 
@@ -558,8 +557,8 @@ rotates with a re-run of `init`.
 ### The operator working directory
 
 The operator's [working directory](configuration-operator.md#operator-working-directory)
-holds `operator.password`, every bundle `add --host`, `revoke` and `apply --receiver`
-write, and each tenant's S3 key pair that `storage` recorded, in
+holds `operator.password`, every bundle `add --host`, `revoke` and receiver
+application writes, and each tenant's S3 key pair that `storage` recorded, in
 `storage/<tenant>.yaml`. A leaked directory therefore exposes the Kafka
 password of every principal wherry made and the storage keys of every
 tenant. Keep it on the operator's machine, readable by the operator alone:
@@ -633,7 +632,7 @@ generates the password on the host and writes a request, signed with the host
 key, to `wherry.requests`; the request carries the salt and the salted
 password, which is what Kafka stores for a SCRAM credential.
 [`operator approve`](commands.md#wherry-operator-approve) sets it as the
-host's credential. Receivers keep `apply --receiver --force`.
+host's credential. Receivers use `apply --receiver <file> --force`.
 
 Request and approval exist for scale: hosts start their own rotations, the
 operator approves them in bulk with `approve --all`, and no bundle is written

@@ -490,7 +490,7 @@ func TestFlagValue(t *testing.T) {
 		"@FILE":                   {"@" + filepath.Join(dir, "value.txt"), nil, "from the file\n"},
 		"@~/FILE":                 {"@~/value.txt", nil, "from the file\n"},
 		"@- piped":                {"@-", strings.NewReader("from standard input"), "from standard input"},
-		"@- with no stdin":        {"@-", nil, "--flag @- cannot read standard input here; give the text or @FILE"},
+		"@- with no stdin":        {"@-", nil, "--flag @- cannot read standard input here; give the text or @<file>"},
 		"@ alone":                 {"@", nil, "--flag @ names no file; a value starting with @ names a file, and @- standard input"},
 		"@FILE that is not there": {"@" + filepath.Join(dir, "missing.txt"), nil, "--flag @" + filepath.Join(dir, "missing.txt") + ": open " + filepath.Join(dir, "missing.txt") + ": no such file or directory; a value starting with @ names a file"},
 	} {
@@ -508,7 +508,7 @@ func TestFlagValue(t *testing.T) {
 	}
 	defer master.Close()
 	defer tty.Close()
-	if _, err := flagValue("--flag", "@-", openFlagFile, tty); err == nil || err.Error() != "--flag @-: standard input is a terminal; pipe the value in, or give the text or @FILE" {
+	if _, err := flagValue("--flag", "@-", openFlagFile, tty); err == nil || err.Error() != "--flag @-: standard input is a terminal; pipe the value in, or give the text or @<file>" {
 		t.Fatalf("@- on a terminal: %v; want it refused", err)
 	}
 }
@@ -553,7 +553,7 @@ func TestCACertFlagWritesABlockScalar(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
-		want := "--ca-cert holds no certificate; give the PEM text, @FILE or @-"
+		want := "--ca-cert holds no certificate; give the PEM text, @<file> or @-"
 		if err := run([]string{"host", "init", h.bundle, "--ca-cert", testCA.file}, &out, &out); err == nil || err.Error() != want {
 			t.Fatalf("host init --ca-cert with a bare path = %v; want %q", err, want)
 		}
@@ -587,7 +587,7 @@ func TestCACertFlagWritesABlockScalar(t *testing.T) {
 				t.Fatalf("operator check through the ca_cert --ca-cert %s wrote: %v", name, err)
 			}
 		}
-		want := "--ca-cert holds no certificate; give the PEM text, @FILE or @-"
+		want := "--ca-cert holds no certificate; give the PEM text, @<file> or @-"
 		if err := runOperator([]string{"init", "--dir", filepath.Join(t.TempDir(), "operator"), "--broker", address, "--super-user", b.superUser, "--super-user-password", "@" + passwordFile, "--ca-cert", crlfFile}, io.Discard, io.Discard); err == nil || err.Error() != want {
 			t.Fatalf("operator init --ca-cert with a bare path = %v; want %q", err, want)
 		}
@@ -602,7 +602,7 @@ func TestCACertFlagWritesABlockScalar(t *testing.T) {
 // An empty or blank --ca-cert, however given, is refused before anything is written or dialled, as an empty --prompt is:
 // the flag's own text, a file holding nothing and standard input holding nothing.
 func TestEmptyCACertIsRefused(t *testing.T) {
-	const want = "--ca-cert is empty; give the PEM text, @FILE or @-"
+	const want = "--ca-cert is empty; give the PEM text, @<file> or @-"
 	blank := writeFile(t, "blank.pem", " \r\n\n")
 	values := map[string]string{"the empty text": "", "blank text": " \n", "@FILE of nothing": "@/dev/null", "@FILE of whitespace": "@" + blank, "@- holding nothing": "@-"}
 	t.Run("host", func(t *testing.T) {
@@ -682,10 +682,10 @@ func TestKeptBundleWithACAIsReissuedWithForce(t *testing.T) {
 	if err := os.MkdirAll("receivers", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join("receivers", "receiver-a.yaml"), []byte("pool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n"+basePlugin+item("name: claude\nagent: claude\n", "      ")), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join("receivers", "receiver-a.yaml"), []byte("name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n"+basePlugin+item("name: claude\nagent: claude\n", "      ")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"add", "--tenant", "tenant-a"}, {"add", "--host", "host-a", "--tenant", "tenant-a"}, {"apply", "--receiver", "receiver-a"}} {
+	for _, args := range [][]string{{"add", "--tenant", "tenant-a"}, {"add", "--host", "host-a", "--tenant", "tenant-a"}, {"apply", "--receiver", filepath.Join("receivers", "receiver-a.yaml")}} {
 		if err := runOperator(args, io.Discard, io.Discard); err != nil {
 			t.Fatal(err)
 		}
@@ -710,8 +710,8 @@ func TestKeptBundleWithACAIsReissuedWithForce(t *testing.T) {
 		refresh    []string
 		force      []string
 	}{
-		{"host", filepath.Join("bundles", "hosts", "tenant-a", "host-a.bundle"), "revoke", []string{"rotate", "--tenant", "tenant-a", "--host", "host-a", "--storage"}, []string{"revoke", "--host", "host-a", "--tenant", "tenant-a"}},
-		{"receiver", filepath.Join("bundles", "receivers", "receiver-a.bundle"), "--force", []string{"apply", "--receiver", "receiver-a"}, []string{"apply", "--receiver", "receiver-a", "--force"}},
+		{"host", filepath.Join("bundles", "hosts", "tenant-a", "host-a.bundle"), "; revoke --tenant tenant-a --host host-a gives the host a new password and bundle", []string{"rotate", "--tenant", "tenant-a", "--host", "host-a", "--storage"}, []string{"revoke", "--host", "host-a", "--tenant", "tenant-a"}},
+		{"receiver", filepath.Join("bundles", "receivers", "receiver-a.bundle"), "; --force gives the receiver a new password and bundle", []string{"apply", "--receiver", filepath.Join("receivers", "receiver-a.yaml")}, []string{"apply", "--receiver", filepath.Join("receivers", "receiver-a.yaml"), "--force"}},
 	} {
 		before, err := operator.ReadBundle(c.path)
 		if err != nil {
@@ -719,7 +719,7 @@ func TestKeptBundleWithACAIsReissuedWithForce(t *testing.T) {
 		}
 		kept := withCA(c.path)
 		err = runOperator(c.refresh, io.Discard, io.Discard)
-		if err == nil || !errors.Is(err, operator.ErrBundleCA) || !strings.Contains(err.Error(), c.path+": ca is no longer read; reissue this bundle") || !strings.Contains(err.Error(), c.hint) {
+		if err == nil || !errors.Is(err, operator.ErrBundleCA) || !strings.Contains(err.Error(), c.path+": ca is no longer read; reissue this bundle") || !strings.HasSuffix(err.Error(), c.hint) {
 			t.Fatalf("%s refresh with a kept bundle carrying a ca = %v; want the key and remedy named", c.name, err)
 		}
 		if after, err := os.ReadFile(c.path); err != nil || !bytes.Equal(after, kept) {
@@ -735,5 +735,23 @@ func TestKeptBundleWithACAIsReissuedWithForce(t *testing.T) {
 		if encoded, err := os.ReadFile(c.path); err != nil || strings.Contains(string(encoded), "ca:") {
 			t.Fatalf("%s reissued bundle holds\n%s, %v; want no ca", c.name, encoded, err)
 		}
+	}
+}
+
+// rotate --storage of a host whose bundle is missing names the revoke that reissues it, tenant before host.
+func TestHostRefreshMissingBundleNamesRevoke(t *testing.T) {
+	operatorEnv(t)
+	for _, args := range [][]string{{"add", "--tenant", "acme"}, {"add", "--tenant", "acme", "--host", "laptop"}} {
+		if err := runOperator(args, io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bundle := filepath.Join("bundles", "hosts", "acme", "laptop.bundle")
+	if err := os.Remove(bundle); err != nil {
+		t.Fatal(err)
+	}
+	want := bundle + " does not exist; revoke --tenant acme --host laptop gives the host a new password and bundle"
+	if err := runOperator([]string{"rotate", "--tenant", "acme", "--host", "laptop", "--storage"}, io.Discard, io.Discard); err == nil || err.Error() != want {
+		t.Fatalf("rotate --storage without the bundle = %v; want %q", err, want)
 	}
 }

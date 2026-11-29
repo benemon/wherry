@@ -57,7 +57,7 @@ Confirm it:
    - `configuration changed; exiting once held runs end` comes before a
      restart the supervisor is expected to make, once the runs the
      receiver holds have ended.
-3. Run `wherry operator show --receiver RECEIVER` to check the receiver has a
+3. Run `wherry operator show --receiver <receiver>` to check the receiver has a
    configuration, and its `status`: `live` within 120 seconds of its latest
    advertisement, `stale` beyond that, `silent` when it has never advertised.
 
@@ -83,7 +83,7 @@ Then:
 ## WherryRunStuckPastDeadline
 
 At a run's `task_ended_by` the receiver stops the run's job and ends the run
-`TASK_STATE_FAILED` with `not ended by task_ended_by (<RFC 3339 time>)`. When the plugin's `Stop` fails, the
+`TASK_STATE_FAILED` with `not ended by task_ended_by (<time>)`. When the plugin's `Stop` fails, the
 receiver returns the task to the pool instead, with the job still running
 and the run still `TASK_STATE_WORKING`. The next delivery looks the job up
 and stops it, until the delivery budget ends the run and leaves the job to
@@ -99,7 +99,7 @@ stops nothing either; its runs are adopted on redelivery, and
 Confirm it:
 
 1. Run `wherry status`. A stuck run is listed `TASK_STATE_WORKING`.
-2. Run `wherry status RUN_ID` and `wherry events RUN_ID`. `events` prints
+2. Run `wherry status <run-id>` and `wherry events <run-id>`. `events` prints
    the run's statuses by attempt, each with its receiver and time; a run
    whose job cannot be stopped shows attempts after its `task_ended_by`.
 3. Read the receiver's log for `run <id>: stop: <text>`, and for the
@@ -144,14 +144,14 @@ and profile:
 
 Confirm it:
 
-1. Run `wherry status RUN_ID` for a failed run. Its message reads
+1. Run `wherry status <run-id>` for a failed run. Its message reads
    `delivery budget exhausted`, or
    `delivery budget exhausted after <n> attempts; last: <cause>` naming the
    last start failure. A run whose start keeps failing more often ends with
    `not started by task_started_by (<time>); last: <cause>`, since its
    retries hold each delivery for about 5 minutes; that run is not counted
    here.
-2. Run `wherry events RUN_ID` to see each attempt and the receiver that
+2. Run `wherry events <run-id>` to see each attempt and the receiver that
    made it.
 3. Read the receivers' logs for
    `run <id>: no ready profile for topic <topic>; releasing`,
@@ -175,12 +175,12 @@ Then:
 A task waits on its signature's topic, spending no delivery, until a member
 with a ready profile of that signature fetches it. `wherry result` reports one
 that none fetched by its `task_started_by` with
-`not started by task_started_by (<RFC 3339 time>): no receiver claimed the task`.
+`not started by task_started_by (<time>): no receiver claimed the task`.
 
 1. Run `wherry host receivers` and check that a `live` receiver of the pool
    has a profile with `ready=true` for the run's agent whose labels satisfy
    its selector.
-2. Run `wherry operator show --receiver RECEIVER` for that receiver: the
+2. Run `wherry operator show --receiver <receiver>` for that receiver: the
    profile's `topic` is the signature topic it subscribes to.
 
 Then start or reconfigure a receiver with a profile of that signature, or
@@ -189,7 +189,7 @@ key-lost run keeps its original signature's topic.
 
 ## A queued run that does not start
 
-`wherry host status RUN_ID` says why a run no receiver has claimed waits
+`wherry host status <run-id>` says why a run no receiver has claimed waits
 ([Why a run waits](commands.md#why-a-run-waits)). `queued: claude on nomad-1 1/1 in use`
 means the run's profile is full: each profile claims one task per replica,
 whatever room `wherry host receivers` shows on the receiver line, whose
@@ -209,7 +209,7 @@ other lacks, is a different signature, and queued tasks never overflow to
 another signature. A receiver whose labels changed through `apply --receiver`
 has moved to a new signature, leaving the tasks queued on its old one.
 
-1. Run `wherry operator show --receiver RECEIVER` for the receiver the task was
+1. Run `wherry operator show --receiver <receiver>` for the receiver the task was
    placed on and for the idle peer, and compare each profile's `signature`
    and `topic`.
 2. To make the peers interchangeable, give their profiles identical labels
@@ -220,11 +220,11 @@ Then resubmit the unclaimed run.
 ## `operator check` names a missing signature topic
 
 `wherry operator check` fails with
-`receiver <receiver> profile <profile>: signature topic <topic> is missing; apply --pool <pool> with the same terms creates it`
+`receiver <receiver> profile <profile>: signature topic <topic> is missing; apply pool <pool>'s file with the same terms to create it`
 when the profile of a receiver whose membership has not ended has no task
 topic: a recorded profile's topic exists before its record, so it was deleted
 outside wherry. Run
-`wherry operator apply --pool <pool>` with the pool's recorded terms, then
+`wherry operator apply --pool <file>` with the pool's recorded terms, then
 `wherry operator check` again.
 
 ## WherryOpenRequestsUnanswered
@@ -333,7 +333,7 @@ Then:
   `status` next runs there, or `result`, `logs --follow` or `status` for the run, or
   the MCP server's `submit`, `status` or `result`
   ([Lost pool keys](concepts.md#lost-pool-keys));
-  `wherry status RUN_ID` then shows `replaced_by=<run>`. A run past its
+  `wherry status <run-id>` then shows `replaced_by=<run>`. A run past its
   `task_started_by`, or whose host does not come back, is submitted again by
   hand.
 - For losses at planned stops, set `drain_timeout` and the platform's stop
@@ -439,15 +439,15 @@ host loses its storage:
 
 1. The store's administrator issues a new pair for the tenant's user and
    keeps the old one valid.
-2. Run `wherry operator storage --tenant TENANT`, or pipe the new pair in
+2. Run `wherry operator storage --tenant <tenant>`, or pipe the new pair in
    with `-`. It checks both keys before it writes and replaces the file
    atomically, so a refused or failed run keeps the old pair; run it again.
-3. Run `wherry operator rotate --tenant TENANT --host HOST --storage` for each remaining
+3. Run `wherry operator rotate --tenant <tenant> --host <host> --storage` for each remaining
    host of the tenant. Each rewrites the host's kept bundle with the new pair
    and the same password; a rerun reports a refreshed bundle as current, so
    a run interrupted part way is run again for every host and converges.
 4. Hand each refreshed bundle to its host over a channel you trust. Ask the
-   host's user to run `wherry host init BUNDLE`, which takes the new storage
+   host's user to run `wherry host init <bundle>`, which takes the new storage
    pair and keeps the host's own password, and to restart the harness sessions that run `wherry host mcp`,
    which read the bundle at start. A host that maps the pool to credentials
    of its own in its configuration keeps using them. Ask its user to update
@@ -457,5 +457,5 @@ host loses its storage:
 
 For a compromised host, the administrator disables the pair at once and
 accepts the outage: every host of the tenant loses storage until it holds a
-bundle with the new pair. Then run `wherry operator remove --host HOST
---tenant TENANT` for the compromised host and the steps above for the rest.
+bundle with the new pair. Then run
+`wherry operator remove --tenant <tenant> --host <host>` for the compromised host and the steps above for the rest.

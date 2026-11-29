@@ -26,7 +26,7 @@ ansible-galaxy collection install git+https://github.com/benemon/wherry.git#/ans
 
 ## Usage
 
-The examples are in the wherry repository under [`ansible/examples/`](https://github.com/benemon/wherry/tree/main/ansible/examples); the built collection leaves them out. `inventory.yml` describes one Linux machine that is the operator, the wherry host, the control node and all three receiver platforms. `site.yml` builds it, with one receiver per platform in pool `build` and tenant `acme`, and `retire.yml` decommissions it. The inventory's comment lists the environment variables that supply the secrets and paths.
+The examples are in the wherry repository under [`ansible/examples/`](https://github.com/benemon/wherry/tree/main/ansible/examples); the built collection leaves them out. `inventory.yml` describes one Linux machine that is the operator, the wherry host, the control node and all three receiver platforms. `site.yml` builds it, with one receiver per platform in pool `acme-agents` and tenant `acme`, and `retire.yml` decommissions it. The inventory's comment lists the environment variables that supply the secrets and paths.
 
 ```sh
 cd ansible/examples
@@ -38,7 +38,7 @@ ansible-playbook -i inventory.yml retire.yml -e @confirm-absent.yml
 
 `ansible-doc -t role benemon.wherry.<role>` shows a role's arguments.
 
-The operator role writes each receiver's record to `<operator dir>/receivers/<name>` and each pool's file to `<operator dir>/pools/<name>.yaml`, and applies them; the receiver roles then deploy the record's `config.yaml` and the receiver's bundle, so `site.yml` reads both from the operator directory. `wherry operator apply` reports nothing about change, so a pool or receiver reports a change when its record there changes. Rerun `site.yml` to apply a change: an unchanged deployment reports no changes. `--check` validates the proposed pools and receiver records with `wherry operator apply --dry-run`, and works on a first run, when it skips what needs an operator, a namespace or a unit that does not exist yet.
+The operator role reads each pool's name from the top-level `name` in its `file`, writes it to `<operator dir>/pools/<name>.yaml`, and applies it. It writes each receiver's structured record to `<operator dir>/receivers/<name>` with the receiver's name in `receiver.yaml`, and applies that path; the receiver roles then deploy the record's `config.yaml` and the receiver's bundle, so `site.yml` reads both from the operator directory. `wherry operator apply` reports nothing about change, so a pool or receiver reports a change when its record there changes. Rerun `site.yml` to apply a change: an unchanged deployment reports no changes. `--check` validates the proposed pools and receiver records with `wherry operator apply --dry-run`, and works on a first run, when it skips what needs an operator, a namespace or a unit that does not exist yet.
 
 The Nomad and Kubernetes receiver roles fetch and render their files on the control node.
 

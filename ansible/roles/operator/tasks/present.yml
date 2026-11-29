@@ -92,22 +92,44 @@
     state: directory
     mode: "0700"
 
+- name: Start the pool definitions
+  ansible.builtin.set_fact:
+    __wherry_operator_pools: []
+
+- name: Read each pool name
+  ansible.builtin.set_fact:
+    __wherry_operator_pools: >-
+      {{ __wherry_operator_pools +
+         [item | combine({'name': (lookup('ansible.builtin.file', item.file) | from_yaml).name})] }}
+  loop: "{{ wherry_operator_pools }}"
+  loop_control:
+    label: "{{ item.file }}"
+
+- name: Check each pool name
+  ansible.builtin.assert:
+    that: item.name is match('^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$')
+    fail_msg: "{{ item.file }} needs a valid top-level name."
+    quiet: true
+  loop: "{{ __wherry_operator_pools }}"
+  loop_control:
+    label: "{{ item.file }}"
+
 # wherry operator apply reports nothing about change, so a pool's change is its record changing: the copy in the
-# operator directory's pools/, where the CLI reads a pool's file by default.
+# operator directory's pools/.
 - name: Record each pool definition
   ansible.builtin.copy:
     src: "{{ item.file }}"
     dest: "{{ wherry_operator_dir }}/pools/{{ item.name }}.yaml"
     mode: "0600"
-  loop: "{{ wherry_operator_pools }}"
+  loop: "{{ __wherry_operator_pools }}"
   loop_control:
     label: "{{ item.name }}"
   register: __wherry_operator_pool_records
 
 - name: Validate pool definitions
   ansible.builtin.command:
-    argv: [wherry, operator, apply, --pool, "{{ item.name }}", --dry-run, --file, "{{ item.file }}", --dir, "{{ wherry_operator_dir }}"]
-  loop: "{{ wherry_operator_pools }}"
+    argv: [wherry, operator, apply, --pool, "{{ item.file }}", --dry-run, --dir, "{{ wherry_operator_dir }}"]
+  loop: "{{ __wherry_operator_pools }}"
   loop_control:
     label: "{{ item.name }}"
   when: ansible_check_mode and __wherry_operator_queryable
@@ -121,8 +143,6 @@
       - operator
       - apply
       - --pool
-      - "{{ item.item.name }}"
-      - --file
       - "{{ wherry_operator_dir }}/pools/{{ item.item.name }}.yaml"
       - --dir
       - "{{ wherry_operator_dir }}"
@@ -135,7 +155,7 @@
 - name: Entitle the tenant to each pool
   ansible.builtin.command:
     argv: [wherry, operator, allow, --tenant, "{{ wherry_operator_tenant }}", --pool, "{{ item.name }}", --dir, "{{ wherry_operator_dir }}"]
-  loop: "{{ wherry_operator_pools }}"
+  loop: "{{ __wherry_operator_pools }}"
   loop_control:
     label: "{{ item.name }}"
   when: not ansible_check_mode
@@ -187,10 +207,8 @@
           - operator
           - apply
           - --receiver
-          - "{{ item }}"
-          - --dry-run
-          - --file
           - "{{ __wherry_operator_scratch.path }}/{{ item }}"
+          - --dry-run
           - --dir
           - "{{ wherry_operator_dir }}"
       loop: "{{ __wherry_operator_receiver_names }}"
@@ -215,8 +233,6 @@
       - operator
       - apply
       - --receiver
-      - "{{ item }}"
-      - --file
       - "{{ wherry_operator_dir }}/receivers/{{ item }}"
       - --dir
       - "{{ wherry_operator_dir }}"

@@ -5,15 +5,15 @@
 ### Where wherry keeps your installation files
 
 One directory per installation holds what `wherry operator` keeps. Every
-operator command takes `--dir DIR`, the current directory by default.
+operator command takes `--dir <dir>`, the current directory by default.
 
 ```
 <dir>/
   operator.yaml              written by operator init: how commands connect as wherry.operator
   operator.password          written by operator init, mode 0600
   operator.lock              held by approve, reject, revoke and remove --host/--tenant
-  pools/<pool>.yaml          pool terms, kept; apply --pool reads them
-  receivers/<receiver>.yaml  receiver configurations, kept; apply --receiver reads them
+  pools/<pool>.yaml          kept pool name and terms, applied by path
+  receivers/<receiver>.yaml  kept receiver name and configuration, applied by path
   bundles/                   mode 0700
     hosts/<tenant>/          mode 0700
       <host>.bundle          mode 0600
@@ -45,15 +45,17 @@ every tenant's S3 key pair, in `storage/` and each host bundle
 
 ### Which file supplies the terms
 
-The YAML file `apply --pool` reads: `--file PATH`, or `pools/<pool>.yaml` in the
-operator's [working directory](#operator-working-directory). Unknown fields
-are errors.
-When `--file` names a directory, `pool.yaml` holds every field except `agents`, and
+`wherry operator apply --pool <file>` reads a YAML file or directory. `<file>` is
+relative to the current directory, whatever `--dir` gives. These pages keep each
+pool's file as `pools/<name>.yaml` in the
+[working directory](#operator-working-directory). Unknown fields are errors.
+When `<file>` names a directory, `pool.yaml` holds every field except `agents`, and
 `agents/*.yaml` each hold one agent in file-name order. Hidden entries are
 ignored. Any other entry and a directory with no agent files are errors.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `name` | string | required | Name the pool. The file's path plays no part in the name. |
 | `agents` | list | required | Declare each agent's name, credentials and optional model restrictions. Agent names must be unique. An agent named by a [catalog id](#catalog-agents) gets its model credentials from the credential catalog. |
 | `default_agent` | string | the only agent, if there is one | Select the agent for a task that names none. |
 | `start_by_limit` | duration | `72h` | Bound how far after submission a run may start. |
@@ -109,7 +111,7 @@ the credential's target is a [variable the catalog reads](credential-variables.m
 from that variable in the process that submits; otherwise the run goes
 without it, and its [prompt](configuration-receiver.md#agent-contract) names it as not
 supplied. A task names an optional credential it cannot go without with
-`--credential NAME`, and the submit then fails without a value for it. Make
+`--credential <name>`, and the submit then fails without a value for it. Make
 a credential every run needs required, the default. Every plugin profile of the agent delivers the agent's credentials, each at
 its target.
 
@@ -216,17 +218,18 @@ credential's name or target is refused naming it, and the uniqueness rules
 above hold across both. An agent whose name is not such an id keeps the
 list as written. The recorded terms change only when the operator applies
 them again, so a catalog change in a new wherry release reaches a pool at
-its next `apply --pool`.
+the next time its file is applied.
 
 ### Pool terms example
 
-Terms for pool `build` that set every field except a credential's `file`, as one file for
-`apply --pool build --file build.yaml`. `claude-code` and `codex` are catalog
+Terms for pool `acme-agents` that set every field except a credential's `file`, as one file for
+`apply --pool pools/acme-agents.yaml`. `claude-code` and `codex` are catalog
 agents, so they list no model credential:
 
 ```yaml
+name: acme-agents
 agents:
-  # claude-code is a credential catalog id: apply --pool adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
+  # claude-code is a credential catalog id: `apply --pool` adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
   - name: claude-code
     credentials:
       # A credential outside the catalog, beside the derived one; a run gets it when the host resolves it.
@@ -239,7 +242,7 @@ agents:
     credentials:
       - {name: model-api-key, env: MODEL_API_KEY}
   # Without models, a task names no model and the profile's command picks one.
-  # codex is a catalog id: apply --pool adds codex-api-key (CODEX_API_KEY), required.
+  # codex is a catalog id: `apply --pool` adds codex-api-key (CODEX_API_KEY), required.
   - name: codex
 default_agent: claude-code
 start_by_limit: 72h
@@ -260,10 +263,10 @@ storage:
   bucket: wherry
 ```
 
-The same terms as a directory for `apply --pool build --file build`:
+The same terms as a directory for `apply --pool pools/acme-agents`:
 
 ```
-build/
+pools/acme-agents/
   pool.yaml
   agents/
     claude-code.yaml
@@ -274,6 +277,7 @@ build/
 `pool.yaml`:
 
 ```yaml
+name: acme-agents
 default_agent: claude-code
 start_by_limit: 72h
 # The attempts one task may make, start failures included, plus a margin for the releases of a profile going unready.
@@ -296,7 +300,7 @@ storage:
 `agents/claude-code.yaml`:
 
 ```yaml
-# claude-code is a credential catalog id: apply --pool adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
+# claude-code is a credential catalog id: `apply --pool` adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
 name: claude-code
 credentials:
   # A credential outside the catalog, beside the derived one; a run gets it when the host resolves it.
@@ -319,7 +323,7 @@ credentials:
 
 ```yaml
 # Without models, a task names no model and the profile's command picks one.
-# codex is a catalog id: apply --pool adds codex-api-key (CODEX_API_KEY), required.
+# codex is a catalog id: `apply --pool` adds codex-api-key (CODEX_API_KEY), required.
 name: codex
 ```
 
@@ -382,15 +386,15 @@ second and `10` percent.
 
 ## Tenants and entitlements
 
-Create a tenant with `wherry operator add --tenant TENANT`.
-Entitle it to a pool with `wherry operator allow --tenant TENANT --pool POOL`.
+Create a tenant with `wherry operator add --tenant <tenant>`.
+Entitle it to a pool with `wherry operator allow --tenant <tenant> --pool <pool>`.
 Host creation and entitlement changes require an existing live tenant.
 The tenant records live on `wherry.operator`.
 There is no tenant configuration file.
 
-Remove an entitlement with `wherry operator deny --tenant TENANT --pool POOL`.
+Remove an entitlement with `wherry operator deny --tenant <tenant> --pool <pool>`.
 You can add the entitlement again.
-Remove the tenant with `wherry operator remove --tenant TENANT`.
+Remove the tenant with `wherry operator remove --tenant <tenant>`.
 An ended tenant name cannot be reused.
 See [Tenant onboarding and offboarding](operations-operator.md#tenant-onboarding-and-offboarding).
 

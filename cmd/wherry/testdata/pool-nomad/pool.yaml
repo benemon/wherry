@@ -1,3 +1,4 @@
+name: pool-nomad
 default_agent: claude
 delivery_limit: 5
 lock_duration: 15s

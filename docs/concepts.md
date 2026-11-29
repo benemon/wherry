@@ -315,7 +315,7 @@ Tasks submitted before a crash is detected can use the lost key and need resubmi
 
 ### Suspension
 
-Use `wherry operator suspend --pool POOL` to stop new starts.
+Use `wherry operator suspend --pool <pool>` to stop new starts.
 The operator withdraws host Write access to the pool's task topics.
 Receivers stop claiming new work.
 The custodian refuses first starts and continues serving adoptions.
@@ -328,7 +328,7 @@ New starts can still open until the custodian reads the suspension.
 
 Suspension does not take credentials back from running jobs.
 Rotate credentials at their issuer to invalidate them.
-`wherry operator resume --pool POOL` restores the grants and queued work can run.
+`wherry operator resume --pool <pool>` restores the grants and queued work can run.
 See [Incident response](operations-operator.md#respond-to-a-compromised-receiver-or-pool-key).
 
 ## Cancellation
@@ -400,13 +400,13 @@ rotation.
 ![Tenants and their hosts entitled to shared receiver pools](diagrams/tenants.svg)
 
 A tenant groups hosts and their access to pools.
-Create it explicitly with `wherry operator add --tenant TENANT`.
+Create it explicitly with `wherry operator add --tenant <tenant>`.
 That command creates its feed and transcript topics.
 Host creation and entitlement changes require a live tenant.
 
 An **entitlement** gives a tenant access to a pool.
-Add it with `wherry operator allow --tenant TENANT --pool POOL`.
-Remove it with `wherry operator deny --tenant TENANT --pool POOL`.
+Add it with `wherry operator allow --tenant <tenant> --pool <pool>`.
+Remove it with `wherry operator deny --tenant <tenant> --pool <pool>`.
 Removal stops new admissions and placement for that tenant in the pool.
 You can add the entitlement again.
 
@@ -416,7 +416,7 @@ A tenant moves through three states:
 2. Live: hosts and entitlements can belong to it.
 3. Ended: its name cannot be reused.
 
-Remove a tenant with `wherry operator remove --tenant TENANT`.
+Remove a tenant with `wherry operator remove --tenant <tenant>`.
 The operator ends its entitlements first.
 It then revokes its hosts before recording the tenant's end.
 Removal keeps retained data and host keys.

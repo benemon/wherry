@@ -119,7 +119,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 			file.Bundle = paths.Bundle
 		}
 	} else if file.Bundle == "" {
-		return fmt.Errorf("%s names no bundle; run wherry host init BUNDLE", path)
+		return fmt.Errorf("%s names no bundle; run wherry host init <bundle>", path)
 	}
 	if caCert != nil && file.CACert != *caCert {
 		file.CACert = *caCert
@@ -486,7 +486,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 		}
 	}
 	if len(pools) == 0 {
-		if err = q.line("this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant TENANT --pool POOL\n"); err != nil {
+		if err = q.line("this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>\n"); err != nil {
 			return err
 		}
 	}
@@ -522,7 +522,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 
 // exampleCommand is the command source a not-ready line shows: a placeholder for whatever helper, keychain or vault
 // client prints the credential, naming no vendor.
-const exampleCommand = "your-secret-tool, get, NAME"
+const exampleCommand = "your-secret-tool, get, <name>"
 
 // agentLines is one line per entitled agent, pool by pool, ready or not, from discovery, which runs no command; a
 // not-ready line names the configuration at path.

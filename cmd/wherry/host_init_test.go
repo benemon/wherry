@@ -165,7 +165,7 @@ func TestHostInitWithoutATerminal(t *testing.T) {
 		}
 	}
 	// MODEL_API_KEY is set, but no catalog entry reads it, so the agent is not ready until the configuration names a source.
-	for _, want := range []string{"pool pool-a agent claude: not ready; credential model (MODEL_API_KEY) has no source; or add to " + h.config + ": credentials: {model: {command: [your-secret-tool, get, NAME]}}\n", "git host git.example.test", "storage of pool pool-a"} {
+	for _, want := range []string{"pool pool-a agent claude: not ready; credential model (MODEL_API_KEY) has no source; or add to " + h.config + ": credentials: {model: {command: [your-secret-tool, get, <name>]}}\n", "git host git.example.test", "storage of pool pool-a"} {
 		if !strings.Contains(prompts, want) {
 			t.Errorf("init without a terminal printed\n%s\nwant %q listed", prompts, want)
 		}
@@ -200,7 +200,7 @@ func TestHostInitWithoutAnEntitlement(t *testing.T) {
 	if _, err := operator.ReadBundle(filepath.Join(h.dir, "bundle.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(prompts, "entitled to no pool yet; run wherry host init again once the operator runs allow --tenant TENANT --pool POOL") {
+	if !strings.Contains(prompts, "entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>") {
 		t.Fatalf("init printed\n%s\nwant it told to run again once entitled", prompts)
 	}
 }
@@ -213,7 +213,7 @@ func TestHostInitWithoutABundle(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("WHERRY_CONFIG", "")
 	err := run([]string{"host", "init"}, &bytes.Buffer{}, &bytes.Buffer{})
-	if want := filepath.Join(home, ".config", "wherry", "config.yaml") + " names no bundle; run wherry host init BUNDLE"; err == nil || err.Error() != want {
+	if want := filepath.Join(home, ".config", "wherry", "config.yaml") + " names no bundle; run wherry host init <bundle>"; err == nil || err.Error() != want {
 		t.Fatalf("init = %v; want %q", err, want)
 	}
 }
@@ -592,7 +592,7 @@ func TestHostInitReportsACatalogAgentsVariables(t *testing.T) {
 	noTerminal(t)
 	_, prompts := h.init(t, h.bundle)
 	want := "pool pool-a agent google: not ready; set one of GOOGLE_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, GEMINI_API_KEY where submits run (https://ai.google.dev/gemini-api/docs/models); or add to " +
-		h.config + ": credentials: {google-api-key: {command: [your-secret-tool, get, NAME]}}\n"
+		h.config + ": credentials: {google-api-key: {command: [your-secret-tool, get, <name>]}}\n"
 	if !strings.Contains(prompts, want) {
 		t.Fatalf("init printed\n%s\nwant %q", prompts, want)
 	}
@@ -627,7 +627,7 @@ func TestHostInitNamesTheExplicitSourcesVariableOverTheCatalogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "pool pool-a agent codex: not ready; credential codex-api-key (OpenAI Codex, CODEX_API_KEY): its env source WHERRY_TEST_CODEX_SOURCE is unset; or add to config.yaml: credentials: {codex-api-key: {command: [your-secret-tool, get, NAME]}}"
+	want := "pool pool-a agent codex: not ready; credential codex-api-key (OpenAI Codex, CODEX_API_KEY): its env source WHERRY_TEST_CODEX_SOURCE is unset; or add to config.yaml: credentials: {codex-api-key: {command: [your-secret-tool, get, <name>]}}"
 	if len(lines) != 1 || lines[0] != want {
 		t.Fatalf("init lines %q; want %q", lines, want)
 	}

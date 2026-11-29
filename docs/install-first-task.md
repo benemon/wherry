@@ -5,32 +5,48 @@ You work on your laptop throughout this page.
 
 ## 1. Submit a task and walk away
 
-Submit a task and keep its run ID:
+Submit a task:
 
 ```sh
-run=$(wherry submit --prompt "Reply with exactly: wherry is working" | sed -n 's/^run_id=\([^ ]*\).*/\1/p')
-echo "$run"
+wherry host submit --prompt "Reply with exactly: wherry is working"
 ```
 
+It prints one line:
+
+```text
+run_id=run-<32 hex> pool=acme-agents
+```
+
+Copy the run ID, the value after `run_id=`.
+
 The run needs nothing more from your laptop.
-Close the lid if you like.
+You can close the lid.
 
 ## 2. Collect the result
 
+Run `wherry host result` with the run ID:
+
 ```sh
-wherry result "$run"
+wherry host result <run-id>
 ```
 
-`result` prints the agent's reply once the run ends.
+It prints the reply:
+
+```text
+wherry is working
+```
+
+`wherry host result` waits until the run ends.
 It exits 0 when the run completed.
-To follow the transcript while the run is going, use `wherry logs --follow "$run"` in another terminal.
+To follow the transcript while the run goes, run `wherry host logs <run-id> --follow` in another terminal.
 
 ## Check that it worked
 
-- `wherry result` prints `wherry is working` and exits 0.
+- `wherry host submit` prints `run_id=run-<32 hex> pool=acme-agents`.
+- `wherry host result` prints `wherry is working` and exits 0.
 
-If `submit` refuses with `auth required`, the shell that ran it has no `CLAUDE_CODE_OAUTH_TOKEN` and the configuration
-names no source for the credential.
+If `wherry host submit` refuses with `auth required`, the shell that ran it has no `CLAUDE_CODE_OAUTH_TOKEN`.
+The configuration names no source for the credential either.
 Set the variable as [Set up a host](install-host.md#_1-set-the-token-where-submits-run) shows, then submit again.
 
 ## Next steps

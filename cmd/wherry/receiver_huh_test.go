@@ -104,13 +104,15 @@ func baseReceiverForms() []receiverForm {
 func TestReceiverForms(t *testing.T) {
 	var out bytes.Buffer
 	frames := scriptReceiver(t, &out,
+		inputForm("", "receiver-a\r"),
 		pickForm("pool-a", "\r"), pickForm("nomad", "\r"), inputForm("", receiverSHA+"\r"),
 		inputForm("{}", "\x15{address: https://nomad.example:4646, credential: nomad-token, tls: {ca_file: /etc/nomad/ca.pem, verify: true}}\r"),
 		pickForm("claude", "\r"), inputForm("", "tier=batch\r"), inputForm("", "gpu=a100\r"), inputForm("", "\r"), pickForm("add", "\r"),
 		pickForm("claude", down+"\r"), inputForm("", "\r"), pickForm("add", down+"\r"), inputForm(receiverBroker, "\r"))
 	dir := t.TempDir()
-	path, _, err := objectFile(context.Background(), dir, "receivers", "receiver-a", nil, false, &out, receiverFields, func(q *questions) (any, error) {
-		return promptReceiver(q, "receiver-a", receiverState(), receiverBroker)
+	path := filepath.Join(dir, "receivers", "receiver-a.yaml")
+	path, _, err := objectFile(context.Background(), dir, "receivers", path, false, &out, receiverFields, func(q *questions, name string) (any, error) {
+		return promptReceiver(q, name, receiverState(), receiverBroker)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +121,7 @@ func TestReceiverForms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "pool: pool-a\nbroker: broker.example:9093\nplugin_sha256:\n    nomad: " + receiverSHA + "\nplugins:\n    nomad:\n        labels: {}\n        config:\n            address: https://nomad.example:4646\n            credential: nomad-token\n            tls:\n                ca_file: /etc/nomad/ca.pem\n                verify: true\n        profiles:\n            - name: claude\n              agent: claude\n              labels:\n                gpu: a100\n                tier: batch\n              config: {}\n            - name: codex\n              agent: codex\n              labels: {}\n              config: {}\n"
+	want := "name: receiver-a\npool: pool-a\nbroker: broker.example:9093\nplugin_sha256:\n    nomad: " + receiverSHA + "\nplugins:\n    nomad:\n        labels: {}\n        config:\n            address: https://nomad.example:4646\n            credential: nomad-token\n            tls:\n                ca_file: /etc/nomad/ca.pem\n                verify: true\n        profiles:\n            - name: claude\n              agent: claude\n              labels:\n                gpu: a100\n                tier: batch\n              config: {}\n            - name: codex\n              agent: codex\n              labels: {}\n              config: {}\n"
 	if string(data) != want {
 		t.Fatalf("YAML shape: got\n%s\nwant\n%s", data, want)
 	}
@@ -127,14 +129,14 @@ func TestReceiverForms(t *testing.T) {
 	nested := func() map[string]any {
 		return map[string]any{"address": "https://nomad.example:4646", "credential": "nomad-token", "tls": map[string]any{"ca_file": "/etc/nomad/ca.pem", "verify": true}}
 	}
-	expected := operator.ReceiverConfig{Pool: "pool-a", Broker: receiverBroker, PluginSHA256: map[string]string{"nomad": receiverSHA}, Profiles: []operator.ProfileSettings{
+	expected := operator.ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Broker: receiverBroker, PluginSHA256: map[string]string{"nomad": receiverSHA}, Profiles: []operator.ProfileSettings{
 		{Name: "claude", Plugin: "nomad", Agent: "claude", Labels: map[string]string{"tier": "batch", "gpu": "a100"}, Config: nested()},
 		{Name: "codex", Plugin: "nomad", Agent: "codex", Config: nested()},
 	}}
 	if err != nil || !reflect.DeepEqual(config, expected) {
 		t.Fatalf("read back: %+v, %v; want %+v", config, err, expected)
 	}
-	wantLines := []string{"? Pool  pool-a", "? Plugin type  nomad", "? SHA-256 of the nomad plugin binary  " + receiverSHA,
+	wantLines := []string{"? Name  receiver-a", "? Pool  pool-a", "? Plugin type  nomad", "? SHA-256 of the nomad plugin binary  " + receiverSHA,
 		"? nomad plugin config, as a YAML flow mapping  {address: https://nomad.example:4646, credential: nomad-token, tls: {ca_file: /etc/nomad/ca.pem, verify: true}}",
 		"? Agent  claude", "? Labels of claude  tier=batch, gpu=a100", "? Agent  codex", "? Labels of codex  none", "? Broker address the receiver connects to  " + receiverBroker}
 	if !reflect.DeepEqual(collapsedLines(out.String()), wantLines) {
@@ -148,11 +150,11 @@ func TestReceiverForms(t *testing.T) {
 			t.Fatalf("heading %q", heading)
 		}
 	}
-	if !inOrder((*frames)[0], "Pool", "pool-a", "pool-b", "Other pool...") || !inOrder((*frames)[1], "Plugin type", "nomad", "kubernetes", "systemd", "Other type...") ||
-		!inOrder((*frames)[4], "Agent", "claude", "codex", "Other agent...") || !strings.Contains((*frames)[2], "The line for the binary in the release's signed checksums.txt") {
+	if !inOrder((*frames)[1], "Pool", "pool-a", "pool-b", "Other pool...") || !inOrder((*frames)[2], "Plugin type", "nomad", "kubernetes", "systemd", "Other type...") ||
+		!inOrder((*frames)[5], "Agent", "claude", "codex", "Other agent...") || !strings.Contains((*frames)[3], "The line for the binary in the release's signed checksums.txt") {
 		t.Fatalf("pick options: %q", (*frames)[:5])
 	}
-	if strings.Contains(strings.Join((*frames)[:5], ""), "Another profile") || !strings.Contains((*frames)[8], "Another profile") {
+	if strings.Contains(strings.Join((*frames)[:6], ""), "Another profile") || !strings.Contains((*frames)[9], "Another profile") {
 		t.Fatal("Another profile asked before the first Agent")
 	}
 }
@@ -302,7 +304,7 @@ func TestReceiverValidation(t *testing.T) {
 		{"config null in list", 3, nil, "plugin nomad sets config key b[1] to null", nil},
 		{"config credential number", 3, nil, "credential is not a string", nil},
 		{"config credential name", 3, nil, `credential "bad name" is not a valid name`, nil},
-		{"label form", 5, nil, `label "k" needs the form KEY=VALUE`, nil},
+		{"label form", 5, nil, `label "k" needs the form <key>=<value>`, nil},
 		{"label key", 5, nil, `label "-k" must have a valid key and value`, nil},
 		{"label value", 5, nil, `label "k" must have a valid key and value`, nil},
 		{"label empty value", 5, nil, `label "k" must have a valid key and value`, nil},
@@ -361,17 +363,18 @@ func TestReceiverValidation(t *testing.T) {
 }
 
 func TestReceiverPermittedValues(t *testing.T) {
-	blank := "pool: pool-a\nbroker: kafka.example\nplugin_sha256:\n    nomad: " + receiverSHA + "\nplugins:\n    nomad:\n        labels: {}\n        config: {}\n        profiles:\n            - name: claude\n              agent: claude\n              labels: {}\n              config: {}\n"
+	blank := "name: receiver-a\npool: pool-a\nbroker: kafka.example\nplugin_sha256:\n    nomad: " + receiverSHA + "\nplugins:\n    nomad:\n        labels: {}\n        config: {}\n        profiles:\n            - name: claude\n              agent: claude\n              labels: {}\n              config: {}\n"
 	for _, config := range []string{"", "null", "~"} {
 		t.Run("config "+cmpName(config), func(t *testing.T) {
 			forms := baseReceiverForms()
 			forms[3] = inputForm("{}", "\x15"+config+"\r")
 			forms[7] = inputForm(receiverBroker, "\x15kafka.example\r")
 			var out bytes.Buffer
-			scriptReceiver(t, &out, forms...)
+			scriptReceiver(t, &out, append([]receiverForm{inputForm("", "receiver-a\r")}, forms...)...)
 			dir := t.TempDir()
-			path, _, err := objectFile(context.Background(), dir, "receivers", "receiver-a", nil, false, &out, receiverFields, func(q *questions) (any, error) {
-				return promptReceiver(q, "receiver-a", receiverState(), receiverBroker)
+			path := filepath.Join(dir, "receivers", "receiver-a.yaml")
+			path, _, err := objectFile(context.Background(), dir, "receivers", path, false, &out, receiverFields, func(q *questions, name string) (any, error) {
+				return promptReceiver(q, name, receiverState(), receiverBroker)
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -394,10 +397,11 @@ func TestReceiverConfigEscape(t *testing.T) {
 	forms := baseReceiverForms()
 	forms[3] = inputForm("{}", "\x15{note: \"\u202ex\"}\r")
 	var out bytes.Buffer
-	scriptReceiver(t, &out, forms...)
+	scriptReceiver(t, &out, append([]receiverForm{inputForm("", "receiver-a\r")}, forms...)...)
 	dir := t.TempDir()
-	path, _, err := objectFile(context.Background(), dir, "receivers", "receiver-a", nil, false, &out, receiverFields, func(q *questions) (any, error) {
-		return promptReceiver(q, "receiver-a", receiverState(), receiverBroker)
+	path := filepath.Join(dir, "receivers", "receiver-a.yaml")
+	path, _, err := objectFile(context.Background(), dir, "receivers", path, false, &out, receiverFields, func(q *questions, name string) (any, error) {
+		return promptReceiver(q, name, receiverState(), receiverBroker)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -429,6 +433,7 @@ func TestReceiverInterruptBeforeWrite(t *testing.T) {
 			} else {
 				forms = append(forms, inputForm("", "\x03"))
 			}
+			forms = append([]receiverForm{inputForm("", "receiver-a\r")}, forms...)
 			var out bytes.Buffer
 			scriptReceiver(t, &out, forms...)
 			if eof {
@@ -436,7 +441,7 @@ func TestReceiverInterruptBeforeWrite(t *testing.T) {
 				n := 0
 				runQuestion = func(q *questions, f huh.Field) error {
 					n++
-					if n == 8 {
+					if n == 9 {
 						next := *q
 						next.in = strings.NewReader("")
 						return next.runForm(f)
@@ -444,7 +449,7 @@ func TestReceiverInterruptBeforeWrite(t *testing.T) {
 					return scripted(q, f)
 				}
 			}
-			err := runOperator([]string{"apply", "--receiver", "receiver-a"}, io.Discard, &out)
+			err := runOperator([]string{"apply", "--receiver", filepath.Join("receivers", "receiver-a.yaml")}, io.Discard, &out)
 			if !errors.Is(err, errInterrupted) {
 				t.Fatalf("interrupt: %v", err)
 			}
@@ -486,8 +491,8 @@ func TestReceiverEligibility(t *testing.T) {
 			case "writer":
 				out = io.Discard
 			}
-			err := runOperator([]string{"apply", "--receiver", "receiver-a"}, io.Discard, out)
-			want := path + " does not exist and there is no terminal to prompt on; write it, or give --file PATH, with " + receiverFields
+			err := runOperator([]string{"apply", "--receiver", path}, io.Discard, out)
+			want := path + " does not exist and there is no terminal to prompt on; write it with " + receiverFields
 			if err == nil || err.Error() != want {
 				t.Fatalf("eligibility error: %v", err)
 			}
@@ -495,8 +500,8 @@ func TestReceiverEligibility(t *testing.T) {
 	}
 	stdin = tty
 	t.Setenv("TERM", "xterm")
-	err = runOperator([]string{"apply", "--receiver", "receiver-a", "--dry-run"}, io.Discard, tty)
-	want := path + " does not exist and --dry-run writes nothing; write it, or give --file PATH, with " + receiverFields
+	err = runOperator([]string{"apply", "--receiver", path, "--dry-run"}, io.Discard, tty)
+	want := path + " does not exist and --dry-run writes nothing; write it with " + receiverFields
 	if err == nil || err.Error() != want {
 		t.Fatalf("dry-run refusal: %v", err)
 	}
@@ -509,7 +514,7 @@ func TestReceiverEligibility(t *testing.T) {
 		} else if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		got, isDir, err := objectFile(context.Background(), ".", "receivers", "receiver-a", map[string]string{"file": file}, false, tty, receiverFields, nil)
+		got, isDir, err := objectFile(context.Background(), ".", "receivers", file, false, tty, receiverFields, nil)
 		if err != nil || got != file || isDir != directory {
 			t.Fatalf("--file %s: %s %t %v", file, got, isDir, err)
 		}
@@ -521,8 +526,8 @@ func TestReceiverFailedWriter(t *testing.T) {
 	t.Cleanup(func() { promptsEligible = old })
 	promptsEligible = func(io.Writer) bool { return true }
 	dir := t.TempDir()
-	_, _, err := objectFile(context.Background(), dir, "receivers", "receiver-a", nil, false, failingPrompt{}, receiverFields, func(q *questions) (any, error) {
-		return promptReceiver(q, "receiver-a", receiverState(), receiverBroker)
+	_, _, err := objectFile(context.Background(), dir, "receivers", filepath.Join(dir, "receivers", "receiver-a.yaml"), false, failingPrompt{}, receiverFields, func(q *questions, name string) (any, error) {
+		return promptReceiver(q, name, receiverState(), receiverBroker)
 	})
 	if !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("writer error: %v", err)

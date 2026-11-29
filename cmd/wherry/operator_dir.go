@@ -63,7 +63,7 @@ func operatorInit(ctx context.Context, dir string, options map[string]string, pr
 	// The password reaches init as @FILE or @-, never as the flag's own text, which every user of the machine can read
 	// from the process list; the refusal leaves the value out. An empty value is no value, as for every flag.
 	if value, given := options["super-user-password"]; given && value != "" && !strings.HasPrefix(value, "@") {
-		return errors.New("--super-user-password takes @FILE or @-; a password on the command line is visible to other users")
+		return errors.New("--super-user-password takes @<file> or @-; a password on the command line is visible to other users")
 	}
 	// `@-` reads the password from standard input; checked before any prompt. One flag at most reads standard input.
 	if options["super-user-password"] == "@-" {
@@ -546,35 +546,48 @@ func refreshBundle(path string, kept, current operator.Bundle) (bool, error) {
 	return true, operator.ReplaceBundle(path, current)
 }
 
-// objectFile is the file apply reads for name and whether it is a directory: -f's, else dir's kind/name.yaml, else
-// that file written from prompt's answers. Without a terminal to prompt on, it refuses, naming fields; so does a dry run,
-// which writes nothing.
-func objectFile(ctx context.Context, dir, kind, name string, options map[string]string, dryRun bool, prompts io.Writer, fields string, prompt func(*questions) (any, error)) (string, bool, error) {
-	path := options["file"]
-	if path == "" {
-		if !wire.ValidName(name) {
-			return "", false, fmt.Errorf("%q is not a valid name", name)
+// objectFile is the path apply reads and whether it is a directory. A missing .yaml path can be written from prompt's
+// answers; every other missing path is refused, so the old name-shaped form never starts the prompted flow.
+func objectFile(ctx context.Context, dir, kind, path string, dryRun bool, prompts io.Writer, fields string, prompt func(*questions, string) (any, error)) (string, bool, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if filepath.Ext(path) != ".yaml" {
+			message := fmt.Sprintf("--%s takes a file path; %s does not exist", strings.TrimSuffix(kind, "s"), path)
+			suggested := filepath.Join(dir, kind, path+".yaml")
+			if _, err := os.Stat(suggested); err == nil {
+				message += "; use " + suggested
+			}
+			return "", false, errors.New(message)
 		}
-		path = filepath.Join(dir, kind, name+".yaml")
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			if dryRun {
-				return "", false, fmt.Errorf("%s does not exist and --dry-run writes nothing; write it, or give --file PATH, with %s", path, fields)
-			}
-			if !promptsEligible(prompts) {
-				return "", false, fmt.Errorf("%s does not exist and there is no terminal to prompt on; write it, or give --file PATH, with %s", path, fields)
-			}
-			value, err := prompt(&questions{ctx, stdin, &promptLatch{out: prompts}})
-			if err != nil {
-				return "", false, presentationError{err}
-			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return "", false, err
-			}
-			if err := writeYAML(path, value); err != nil {
-				return "", false, err
-			}
-			fmt.Fprintf(prompts, "wrote %s\n", path)
+		if prompt == nil {
+			return "", false, fmt.Errorf("%s does not exist; --force reads the receiver's existing file", path)
 		}
+		if dryRun {
+			return "", false, fmt.Errorf("%s does not exist and --dry-run writes nothing; write it with %s", path, fields)
+		}
+		if !promptsEligible(prompts) {
+			return "", false, fmt.Errorf("%s does not exist and there is no terminal to prompt on; write it with %s", path, fields)
+		}
+		q := &questions{ctx, stdin, &promptLatch{out: prompts}}
+		name, err := q.ask("Name", "", "", "", func(name string) error {
+			if !wire.ValidName(name) {
+				return errors.New("invalid name")
+			}
+			return nil
+		})
+		if err != nil {
+			return "", false, presentationError{err}
+		}
+		value, err := prompt(q, name)
+		if err != nil {
+			return "", false, presentationError{err}
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", false, err
+		}
+		if err := writeYAML(path, value); err != nil {
+			return "", false, err
+		}
+		fmt.Fprintf(prompts, "wrote %s\n", path)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -584,9 +597,10 @@ func objectFile(ctx context.Context, dir, kind, name string, options map[string]
 }
 
 // poolFields are what a pool file gives without a terminal, as apply --pool's prompts ask for them.
-const poolFields = "agents (each with its name, models and credentials), default_agent, producer_byte_rate, request_percentage and start_by_limit"
+const poolFields = "a top-level name, agents (each with its name, models and credentials), default_agent, producer_byte_rate, request_percentage and start_by_limit"
 
 type poolFile struct {
+	Name              string      `yaml:"name"`
 	Agents            []poolAgent `yaml:"agents"`
 	DefaultAgent      string      `yaml:"default_agent"`
 	ProducerByteRate  int64       `yaml:"producer_byte_rate"`
@@ -600,8 +614,8 @@ type poolAgent struct {
 	Credentials []map[string]any `yaml:"credentials"`
 }
 
-func promptPool(q *questions) (any, error) {
-	var file poolFile
+func promptPool(q *questions, name string) (any, error) {
+	file := poolFile{Name: name}
 	c, err := catalog.Embedded()
 	if err != nil {
 		return nil, err
@@ -780,9 +794,10 @@ func promptPool(q *questions) (any, error) {
 }
 
 // receiverFields are what a receiver file gives without a terminal, as apply --receiver's prompts ask for them.
-const receiverFields = "pool, plugin_sha256, plugins (each with its config and profiles, a profile with its agent, labels and optional replicas) and broker, which defaults to the operator's"
+const receiverFields = "a top-level name, pool, plugin_sha256, plugins (each with its config and profiles, a profile with its agent, labels and optional replicas) and broker, which defaults to the operator's"
 
 type receiverFile struct {
+	Name         string                    `yaml:"name"`
 	Pool         string                    `yaml:"pool"`
 	Broker       string                    `yaml:"broker"`
 	PluginSHA256 map[string]string         `yaml:"plugin_sha256"`
@@ -829,7 +844,7 @@ func receiverConfigAnswer(kind, answer string) (map[string]any, error) {
 }
 
 func promptReceiver(q *questions, receiver string, state operator.State, broker string) (any, error) {
-	file := receiverFile{PluginSHA256: map[string]string{}, Plugins: map[string]receiverPlugin{}}
+	file := receiverFile{Name: receiver, PluginSHA256: map[string]string{}, Plugins: map[string]receiverPlugin{}}
 	validName := func(s string) error {
 		if !wire.ValidName(s) {
 			return errors.New("invalid name")
@@ -924,13 +939,13 @@ func promptReceiver(q *questions, receiver string, state operator.State, broker 
 		profile := receiverProfile{Name: agent, Agent: agent, Labels: map[string]*string{}}
 		var entered []string
 		for {
-			label, err := q.input("Label KEY=VALUE (blank ends the list)", "", "", "", func(s string) error {
+			label, err := q.input("Label <key>=<value> (blank ends the list)", "", "", "", func(s string) error {
 				if s == "" {
 					return nil
 				}
 				key, value, ok := strings.Cut(s, "=")
 				if !ok {
-					return fmt.Errorf("label %q needs the form KEY=VALUE", s)
+					return fmt.Errorf("label %q needs the form <key>=<value>", s)
 				}
 				if _, ok := profile.Labels[key]; ok {
 					return errors.New("duplicate label key")

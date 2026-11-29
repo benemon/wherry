@@ -46,7 +46,7 @@ wherry dev init --agent mock
 `init` downloads Nomad 2.1.1, Kafka's image, and the newest nomad plugin
 release whose plugin protocol this wherry speaks. It checks their signatures
 and checksums. It records them in the instance's manifest. It asks for the
-default agent when it finds more than one harness. `--agent NAME` chooses it.
+default agent when it finds more than one harness. `--agent <name>` chooses it.
 `--storage-enabled` adds S3 storage on 127.0.0.1:18080. The ceph-aio job's
 data lives in the container and goes with `down`.
 
@@ -63,7 +63,7 @@ once, and prints:
 ready: instance default (nomad 2.1.1, kafka 1a2b3c4d5e6f, plugin nomad/v0.1.0, wherry v0.1.0)
 config: /home/me/.config/wherry/config.yaml
 agents: claude-code (default), codex
-submit: wherry submit --prompt "..."
+submit: wherry host submit --prompt "..."
 claude: claude mcp add wherry-default -- wherry host mcp
 ```
 
@@ -83,32 +83,36 @@ registers the MCP server with Claude Code. A session then submits through the
 its environment into the host's credential files when they are set. Each
 belongs to its own agent. Nomad keeps them out of the agents' environment.
 They reach an agent only through its run.
-`--agent-image NAME=IMAGE` runs agent `NAME` in a container image, such as
+`--agent-image <name>=<image>` runs agent `<name>` in a container image, such as
 one [`agent.Containerfile`](https://github.com/benemon/wherry/blob/main/docs/agent.Containerfile)
 builds.
 
 ### 4. Submit
 
 ```sh
-wherry submit --prompt "List the files in your input directory."
+wherry host submit --prompt "List the files in your input directory."
 ```
 
-`submit` prints `run_id=run-<id> pool=dev`, followed by
-`unsupplied=<names>` when the agent has optional credentials the host could
-not resolve. Each harness runs its own
-default model. `wherry submit` is a [shortcut](commands.md#shortcuts) for
-`wherry host submit`, as `wherry result` is for `wherry host result`.
+It prints one line:
+
+```text
+run_id=run-<32 hex> pool=dev
+```
+
+Copy the run ID, the value after `run_id=`.
+The line ends with `unsupplied=<names>` when the agent has optional credentials the host could not resolve.
+Each harness runs its own default model.
 
 ### 5. Wait and check
 
 ```sh
-wherry result run-<id>
+wherry host result <run-id>
 ```
 
-`result` prints the agent's message once the run ends. `wherry logs run-<id>`
-prints its transcript.
-Confirm that `result` prints the agent's response and exits successfully.
-Use `wherry host status RUN_ID` to inspect the terminal state.
+`wherry host result` prints the agent's message once the run ends.
+`wherry host logs <run-id>` prints its transcript.
+Confirm that `wherry host result` prints the agent's response and exits successfully.
+Use `wherry host status <run-id>` to inspect the terminal state.
 
 ### 6. Stop
 

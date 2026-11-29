@@ -144,8 +144,8 @@ func TestHelpPrintsUsage(t *testing.T) {
 		{[]string{"submit", "-h"}, "Usage of submit:\n"},
 		{[]string{"host", "mcp", "-h"}, "Usage of mcp:\n"},
 		{[]string{"version", "-h"}, "usage: wherry version\n"},
-		{[]string{"receiver", "-h"}, "usage: wherry receiver <run|rotate --key> [--config-file FILE]\n"},
-		{[]string{"dev", "-h"}, "usage: wherry dev <init|up|down [--reset]> [--instance NAME]\n"},
+		{[]string{"receiver", "-h"}, "usage: wherry receiver <run|rotate --key> [--config-file <file>]\n"},
+		{[]string{"dev", "-h"}, "usage: wherry dev <init|up|down [--reset]> [--instance <name>]\n"},
 	} {
 		var stdout, stderr bytes.Buffer
 		err := run(test.args, &stdout, &stderr)

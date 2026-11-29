@@ -4,9 +4,9 @@
 
 `wherry dev` runs a whole deployment on one machine for trying wherry and
 developing against it, as [Try it on one machine](quickstart-development.md#start-your-instance)
-walks through. Each command takes `--instance NAME`, default `default`, a
-[name](commands.md#names). An instance lives in `$XDG_DATA_HOME/wherry/dev/NAME`, by
-default `~/.local/share/wherry/dev/NAME`, mode 0700, in two parts:
+walks through. Each command takes `--instance <name>`, default `default`, a
+[name](commands.md#names). An instance lives in `$XDG_DATA_HOME/wherry/dev/<name>`, by
+default `~/.local/share/wherry/dev/<name>`, mode 0700, in two parts:
 `cache/`, which `init` fills and `down --reset` removes, and `env/`, which `up`
 creates and `down` removes. The ports are fixed, so one instance is up at
 a time: Nomad on 4646, 4647 and 4648, Kafka on 9093 and, with storage, S3
@@ -27,7 +27,7 @@ paths.
 ### `wherry dev init`
 
 ```sh
-wherry dev init [--instance NAME] [--runtime podman|docker] [--storage-enabled] [--agent NAME]
+wherry dev init [--instance <name>] [--runtime podman|docker] [--storage-enabled] [--agent <name>]
 ```
 
 Acquires everything `up` runs into `cache/` and records it in
@@ -59,7 +59,7 @@ and found otherwise. `init` looks for `claude`, `codex` and `gemini` on
 terminal, and fails with `found claude and codex; choose the default with
 --agent` without one. With none and no `--agent` it fails with
 `no agent harness found on PATH (looked for claude, codex, gemini); install one, or choose --agent mock`
-before it downloads anything. `--agent NAME` takes a harness it found or
+before it downloads anything. `--agent <name>` takes a harness it found or
 `mock`; `up` makes the agent that runs the harness pool `dev`'s default agent
 ([`wherry dev up`](#wherry-dev-up)). `init` without `--storage-enabled` drops
 storage from an instance that has it.
@@ -68,24 +68,24 @@ storage from an instance that has it.
 token when one is set. Without one, GitHub allows 60 API requests an hour
 from an address, and a spent limit fails naming the time it resets.
 
-`init` downloads only what changed and prints `instance NAME: unchanged`
+`init` downloads only what changed and prints `instance <name>: unchanged`
 when nothing did. A harness installed later needs `init` again. It refuses
-while the instance is up with `instance NAME is up; run wherry dev down
+while the instance is up with `instance <name> is up; run wherry dev down
 first`. A manifest of another layout version is refused naming its path.
 
 ### `wherry dev up`
 
 ```sh
-wherry dev up [--instance NAME] [--runtime podman|docker] [--agent-image NAME=IMAGE]...
+wherry dev up [--instance <name>] [--runtime podman|docker] [--agent-image <name>=<image>]...
 ```
 
 Builds and starts the environment from `cache/`, downloading nothing, and
 returns once a run of the mock agent completes. Its steps:
 
-1. `preflight` refuses while this instance is up (`instance NAME is
-   already up`) or another is (`instance OTHER is up; run wherry dev down
-   --instance OTHER first`), without a manifest (`nothing acquired for
-   instance NAME; run wherry dev init first`), with a cached file whose
+1. `preflight` refuses while this instance is up (`instance <name> is
+   already up`) or another is (`instance <other> is up; run wherry dev down
+   --instance <other> first`), without a manifest (`nothing acquired for
+   instance <name>; run wherry dev init first`), with a cached file whose
    SHA-256 differs from the manifest's, with a `--runtime` other than the
    manifest's, with a port in use (`port 9093 is in use`), and when the
    running binary differs from the copy (`the running wherry differs from
@@ -107,7 +107,7 @@ returns once a run of the mock agent completes. Its steps:
    only SCRAM credential the broker starts with. These are the Kafka
    administrator's part.
 4. `image` checks that the manifest's tags are still in the runtime, and
-   fails with `image TAG is no longer in the runtime; run wherry dev init`.
+   fails with `image <tag> is no longer in the runtime; run wherry dev init`.
 5. `nomad` starts `nomad agent -dev` as you, detached, its log in
    `env/nomad/nomad.log` and its data directory mode 0700. Its
    `env.denylist` holds Nomad's default list, the copied variables and
@@ -170,12 +170,12 @@ returns once a run of the mock agent completes. Its steps:
     `WHERRY_CONFIG` to the server; otherwise neither names the config.
 
 The harness profiles and `mock` run under `raw_exec` with label
-`isolation: host`. `--agent-image NAME=IMAGE` splits at the first `=`. It
-runs agent `NAME` in `IMAGE` with label `isolation: container`, never
+`isolation: host`. `--agent-image <name>=<image>` splits at the first `=`. It
+runs agent `<name>` in `<image>` with label `isolation: container`, never
 pulled, so the image must be in the runtime. For `claude-code`, `anthropic`,
 `codex` and `google` the profile runs the agent's harness from `/local`,
 and the agent is in the pool whether or not `init` found the harness. Any
-other `NAME` runs the image's entrypoint, which meets the
+other `<name>` runs the image's entrypoint, which meets the
 [agent contract](configuration-receiver.md#agent-contract).
 [`agent.Containerfile`](https://github.com/benemon/wherry/blob/main/docs/agent.Containerfile) builds one for `claude-code`.
 
@@ -192,7 +192,7 @@ A failed step leaves the environment for `down` to remove.
 ### `wherry dev down`
 
 ```sh
-wherry dev down [--instance NAME] [--reset]
+wherry dev down [--instance <name>] [--reset]
 ```
 
 Its steps, each run after a failed one:
@@ -218,10 +218,10 @@ Its steps, each run after a failed one:
    since `down` keeps no digest of a file holding a credential.
 
 `down` fails naming every failed step. It keeps `cache/`, prints
-`down: instance NAME` on standard output, and then prints a
+`down: instance <name>` on standard output, and then prints a
 `mcp remove` line for each harness, since the registration names a
 configuration that is gone. An instance that is not up prints
-`instance NAME is not up`, removes a leftover `env/` and the host files as
+`instance <name> is not up`, removes a leftover `env/` and the host files as
 in step 6, and exits 0.
 
 With `--reset`, `down` removes the host files as in step 6, then

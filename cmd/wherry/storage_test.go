@@ -48,7 +48,7 @@ func TestTenantStorageCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	localFixture(t, ".", "receiver-a")
-	receiverFile := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
+	receiverFile := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
 	for _, args := range [][]string{{"add", "--tenant", "tenant-a"}, {"add", "--host", "host-a", "--tenant", "tenant-a"}} {
 		if err := runOperator(args, io.Discard, io.Discard); err != nil {
 			t.Fatal(err)
@@ -57,7 +57,7 @@ func TestTenantStorageCommand(t *testing.T) {
 	hostA, hostB := filepath.Join("bundles", "hosts", "tenant-a", "host-a.bundle"), filepath.Join("bundles", "hosts", "tenant-a", "host-b.bundle")
 	receiverBundle := filepath.Join("bundles", "receivers", "receiver-a.bundle")
 	var stdout bytes.Buffer
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--file", receiverFile}, &stdout, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", receiverFile}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if want := "wrote " + receiverBundle + "; hand it to the receiver's platform, whose install guide's bundle step installs it, then start the receiver\n"; stdout.String() != want {
@@ -169,7 +169,7 @@ func TestTenantStorageCommand(t *testing.T) {
 		t.Fatalf("bundle %+v, %v; want the pair in a host added after it was recorded", added, err)
 	}
 	// Receiver bundles never carry it, reissued or not.
-	if err := runOperator([]string{"apply", "--receiver", "receiver-a", "--force"}, io.Discard, io.Discard); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", receiverFile, "--force"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if encoded, err := os.ReadFile(receiverBundle); err != nil || strings.Contains(string(encoded), "storage") || strings.Contains(string(encoded), access) {

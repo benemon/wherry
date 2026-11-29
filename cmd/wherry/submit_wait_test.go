@@ -47,7 +47,7 @@ func (b *bus) claimSubmitted(t *testing.T, id string) task {
 func TestResultRename(t *testing.T) {
 	for _, args := range [][]string{{"result", "--help"}, {"host", "result", "--help"}} {
 		var out, errout bytes.Buffer
-		if err := run(args, &out, &errout); err == nil || !strings.Contains(errout.String(), "wherry host result RUN_ID") {
+		if err := run(args, &out, &errout); err == nil || !strings.Contains(errout.String(), "wherry host result <run-id>") {
 			t.Fatalf("%v: %v %s", args, err, errout.String())
 		}
 	}

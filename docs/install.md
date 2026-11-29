@@ -24,15 +24,30 @@ Follow one of them.
 | Kubernetes or OpenShift | [Receiver on Kubernetes and OpenShift](install-receiver-kubernetes.md) | `kubernetes-1` | `container` |
 | systemd | [Receiver on systemd](install-receiver-systemd.md) | `systemd-1` | `host` |
 
-The names used throughout are pool `build`, agent `claude-code`, tenant `acme` and host `laptop`.
+## Example names
+
+These pages use one name for each object.
+Replace each with your own.
+
+| Object | Example name |
+| --- | --- |
+| tenant | `acme` |
+| host | `laptop` |
+| working directory | `wherry-prod` |
+| pool | `acme-agents` |
+| agent | `claude-code` |
+| receiver | `nomad-1`, `kubernetes-1`, `systemd-1` |
+
+Placeholders appear as `<name>`.
+Replace each with your own value.
 
 ## The files you'll make
 
 | File | Made by | Lives in | What it is |
 | --- | --- | --- | --- |
 | `operator.yaml`, `operator.password` | `operator init` | `wherry-prod/` | how `wherry operator` connects to Kafka |
-| `pools/build.yaml` | you | `wherry-prod/` | the pool's terms: its agents and limits |
-| `receivers/<name>.yaml` | you, on your receiver page | `wherry-prod/` | the receiver's configuration: its pool, plugin pin and profiles |
+| `pools/acme-agents.yaml` | you | `wherry-prod/` | the pool's name and terms: its agents and limits |
+| `receivers/<name>.yaml` | you, on your receiver page | `wherry-prod/` | the receiver's name and configuration: its pool, plugin pin and profiles |
 | `receivers/<name>.config.yaml` | you, on your receiver page | `wherry-prod/` | the receiver's local configuration: where it finds its files on its platform |
 | `bundles/receivers/<name>.bundle` | `apply --receiver` | `wherry-prod/` | the receiver's Kafka identity: broker, principal and password |
 | `bundles/hosts/acme/laptop.bundle` | `add --host` | `wherry-prod/` | your laptop's Kafka identity and, once `storage` records it, the tenant's S3 key pair |

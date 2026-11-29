@@ -1,3 +1,4 @@
+name: acme-agents
 agents:
   - name: mock
 default_agent: mock

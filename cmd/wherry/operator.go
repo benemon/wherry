@@ -24,24 +24,24 @@ import (
 
 // operatorUsage is each operator verb's usage, under "" the operator's. A verb with several forms lists them with |.
 var operatorUsage = map[string]string{
-	"":        "usage: wherry operator <init|check|view|list|show|apply|add|remove|allow|deny|suspend|resume|rotate|approve|reject|revoke|storage> [--dir DIR]",
-	"init":    "usage: wherry operator init [--dir DIR] [--broker ADDR] [--super-user NAME --super-user-password @FILE|@-] [--super-user-mechanism SCRAM-SHA-512|SCRAM-SHA-256] [--ca-cert PEM|@FILE|@-]",
+	"":        "usage: wherry operator <init|check|view|list|show|apply|add|remove|allow|deny|suspend|resume|rotate|approve|reject|revoke|storage> [--dir <dir>]",
+	"init":    "usage: wherry operator init [--dir <dir>] [--broker <addr>] [--super-user <name> --super-user-password @<file>|@-] [--super-user-mechanism SCRAM-SHA-512|SCRAM-SHA-256] [--ca-cert <pem>|@<file>|@-]",
 	"check":   "usage: wherry operator check",
-	"view":    "usage: wherry operator view [--dir DIR] [--window 24h] [--port N] [--external-url URL]",
-	"list":    "usage: wherry operator list tenants|pools|receivers|requests | list hosts [--tenant TENANT]",
-	"show":    "usage: wherry operator show --receiver RECEIVER",
-	"apply":   "usage: wherry operator apply --pool POOL [--file PATH] [--dry-run] | apply --receiver RECEIVER [--file PATH] [--dry-run] | apply --receiver RECEIVER --force",
-	"add":     "usage: wherry operator add --tenant TENANT | add --host HOST --tenant TENANT",
-	"remove":  "usage: wherry operator remove --tenant TENANT | remove --host HOST --tenant TENANT [--timeout DURATION] | remove --receiver RECEIVER [--timeout DURATION]",
-	"allow":   "usage: wherry operator allow --tenant TENANT --pool POOL",
-	"deny":    "usage: wherry operator deny --tenant TENANT --pool POOL",
-	"suspend": "usage: wherry operator suspend --pool POOL",
-	"resume":  "usage: wherry operator resume --pool POOL",
-	"rotate":  "usage: wherry operator rotate --pool POOL [--suspect-key KID]... | rotate --tenant TENANT --host HOST --storage",
-	"approve": "usage: wherry operator approve ID|--all",
-	"reject":  "usage: wherry operator reject ID",
-	"revoke":  "usage: wherry operator revoke --tenant TENANT --host HOST",
-	"storage": "usage: wherry operator storage --tenant TENANT [-]",
+	"view":    "usage: wherry operator view [--dir <dir>] [--window 24h] [--port <n>] [--external-url <url>]",
+	"list":    "usage: wherry operator list tenants|pools|receivers|requests | list hosts [--tenant <tenant>]",
+	"show":    "usage: wherry operator show --receiver <receiver>",
+	"apply":   "usage: wherry operator apply --pool <file> [--dry-run] | apply --receiver <file> [--dry-run] | apply --receiver <file> --force",
+	"add":     "usage: wherry operator add --tenant <tenant> | add --tenant <tenant> --host <host>",
+	"remove":  "usage: wherry operator remove --tenant <tenant> | remove --tenant <tenant> --host <host> [--timeout <duration>] | remove --receiver <receiver> [--timeout <duration>]",
+	"allow":   "usage: wherry operator allow --tenant <tenant> --pool <pool>",
+	"deny":    "usage: wherry operator deny --tenant <tenant> --pool <pool>",
+	"suspend": "usage: wherry operator suspend --pool <pool>",
+	"resume":  "usage: wherry operator resume --pool <pool>",
+	"rotate":  "usage: wherry operator rotate --pool <pool> [--suspect-key <kid>]... | rotate --tenant <tenant> --host <host> --storage",
+	"approve": "usage: wherry operator approve <id>|--all",
+	"reject":  "usage: wherry operator reject <id>",
+	"revoke":  "usage: wherry operator revoke --tenant <tenant> --host <host>",
+	"storage": "usage: wherry operator storage --tenant <tenant> [-]",
 }
 
 // operatorForm is one form of a verb: the resource flags it takes, sorted, the other options allowed beside --dir, and
@@ -61,7 +61,7 @@ var operatorForms = map[string][]operatorForm{
 	"view":    {{options: []string{"window", "port", "external-url"}}},
 	"list":    {{}, {resources: []string{"tenant"}}},
 	"show":    {{resources: []string{"receiver"}}},
-	"apply":   {{resources: []string{"pool"}, options: []string{"file", "dry-run"}}, {resources: []string{"receiver"}, options: []string{"file", "dry-run", "force"}}},
+	"apply":   {{resources: []string{"pool"}, options: []string{"dry-run"}}, {resources: []string{"receiver"}, options: []string{"dry-run", "force"}}},
 	"add":     {{resources: []string{"tenant"}}, {resources: []string{"host", "tenant"}}},
 	"remove":  {{resources: []string{"tenant"}}, {resources: []string{"host", "tenant"}, options: []string{"timeout"}}, {resources: []string{"receiver"}, options: []string{"timeout"}}},
 	"allow":   {{resources: []string{"pool", "tenant"}}},
@@ -145,36 +145,45 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	case "apply":
 		_, dryRun := options["dry-run"]
 		if pool != "" {
-			path, directory, err := objectFile(ctx, dir, "pools", pool, options, dryRun, stderr, poolFields, promptPool)
+			path, directory, err := objectFile(ctx, dir, "pools", pool, dryRun, stderr, poolFields, promptPool)
 			if err != nil {
 				return err
 			}
-			terms, err := readPoolConfig(path, directory)
+			config, err := readPoolConfig(path, directory)
 			if err != nil {
 				return err
 			}
-			return service.PoolApply(ctx, pool, terms, dryRun)
+			return service.PoolApply(ctx, config.Name, config.Terms, dryRun)
 		}
 		_, force := options["force"]
-		var path string
-		var directory bool
+		prompt := func(q *questions, name string) (any, error) {
+			state, err := service.LoadState(q.ctx)
+			if err != nil {
+				return nil, err
+			}
+			return promptReceiver(q, name, state, service.Broker)
+		}
+		if force {
+			prompt = nil
+		}
+		path, directory, err := objectFile(ctx, dir, "receivers", receiver, dryRun, stderr, receiverFields, prompt)
+		if err != nil {
+			return err
+		}
 		var config operator.ReceiverConfig
-		if !force {
-			path, directory, err = objectFile(ctx, dir, "receivers", receiver, options, dryRun, stderr, receiverFields, func(q *questions) (any, error) {
-				state, err := service.LoadState(q.ctx)
-				if err != nil {
-					return nil, err
-				}
-				return promptReceiver(q, receiver, state, service.Broker)
-			})
+		if force {
+			head, err := readReceiverHead(path, directory)
 			if err != nil {
 				return err
 			}
+			config.Receiver, config.Broker = head.Name, head.Broker
+		} else {
 			config, err = readReceiverConfig(path, directory)
 			if err != nil {
 				return err
 			}
 		}
+		receiver = config.Receiver
 		state, err := service.LoadState(ctx)
 		if err != nil {
 			return err
@@ -185,15 +194,16 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			return err
 		}
 		if force {
-			if !exists || options["file"] != "" || dryRun {
-				return errors.New("usage: wherry operator apply --receiver RECEIVER --force: --force gives an existing receiver a new password and bundle only")
+			if !exists || dryRun {
+				return errors.New("usage: wherry operator apply --receiver <file> --force: --force gives an existing receiver a new password and bundle only")
 			}
-			broker := service.Broker
-			if current, err := operator.ReadBundle(bundle); err == nil {
-				broker = current.Broker
-			}
-			if kept, err := readReceiverConfig(filepath.Join(dir, "receivers", receiver+".yaml"), false); err == nil && kept.Broker != "" {
-				broker = kept.Broker
+			broker := config.Broker
+			if broker == "" {
+				if currentBundle, readErr := operator.ReadBundle(bundle); readErr == nil {
+					broker = currentBundle.Broker
+				} else {
+					broker = service.Broker
+				}
 			}
 			if _, err := bundlePath(dir, "receivers", true, receiver); err != nil {
 				return err
@@ -203,7 +213,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			}
 			return receiverBundleNext(stdout, "wrote", bundle, "start")
 		}
-		config.Receiver, config.Broker = receiver, cmp.Or(config.Broker, service.Broker)
+		config.Broker = cmp.Or(config.Broker, service.Broker)
 		if exists && config.Pool != "" && config.Pool != current.Pool {
 			return errors.New("receiver cannot move pool")
 		}
@@ -737,6 +747,16 @@ func readYAML(path string, value any) error {
 	return operator.DecodeYAML(encoded, value)
 }
 
+func validateObjectName(path, name string) error {
+	if name == "" {
+		return fmt.Errorf("%s: name is required", path)
+	}
+	if !wire.ValidName(name) {
+		return fmt.Errorf("%s: %q is not a valid name", path, name)
+	}
+	return nil
+}
+
 // receiverPlugin and receiverProfile are a plugin's and a profile's entries in a receiver config, in either form. A nil
 // label value is a null.
 type receiverPlugin struct {
@@ -763,6 +783,9 @@ func readReceiverConfig(path string, directory bool) (operator.ReceiverConfig, e
 		if err := readYAML(path, &file); err != nil {
 			return operator.ReceiverConfig{}, err
 		}
+		if err := validateObjectName(path, file.Name); err != nil {
+			return operator.ReceiverConfig{}, err
+		}
 		var plugins []plugin
 		for kind, value := range file.Plugins {
 			where := fmt.Sprintf("%s: plugins.%s", path, kind)
@@ -783,6 +806,9 @@ func readReceiverConfig(path string, directory bool) (operator.ReceiverConfig, e
 		receiverHead `yaml:",inline"`
 	}
 	if err := readYAML(filepath.Join(path, "receiver.yaml"), &receiver); err != nil {
+		return operator.ReceiverConfig{}, err
+	}
+	if err := validateObjectName(filepath.Join(path, "receiver.yaml"), receiver.Name); err != nil {
 		return operator.ReceiverConfig{}, err
 	}
 	kinds, err := os.ReadDir(filepath.Join(path, "plugins"))
@@ -821,6 +847,23 @@ func readReceiverConfig(path string, directory bool) (operator.ReceiverConfig, e
 		plugins = append(plugins, plugin{dir, kind.Name(), settings.Labels, settings.Config, profiles})
 	}
 	return receiverConfig(receiver.receiverHead, plugins)
+}
+
+// readReceiverHead reads a receiver file's head alone: apply --receiver PATH --force takes its name and broker and
+// applies nothing else.
+func readReceiverHead(path string, directory bool) (receiverHead, error) {
+	headPath := path
+	if directory {
+		headPath = filepath.Join(path, "receiver.yaml")
+	}
+	var file struct {
+		receiverHead `yaml:",inline"`
+		Plugins      map[string]any `yaml:"plugins"`
+	}
+	if err := readYAML(headPath, &file); err != nil {
+		return receiverHead{}, err
+	}
+	return file.receiverHead, validateObjectName(headPath, file.Name)
 }
 
 // plugin is a decoded plugin entry with the place it was read from, which errors name.
@@ -865,6 +908,7 @@ func readEntries[T any](dir string) ([]entry[T], error) {
 // receiverHead is a receiver config's pool, plugin pins and the broker address its bundle names, empty for the
 // operator's.
 type receiverHead struct {
+	Name         string            `yaml:"name"`
 	Pool         string            `yaml:"pool"`
 	PluginSHA256 map[string]string `yaml:"plugin_sha256"`
 	Broker       string            `yaml:"broker"`
@@ -872,7 +916,7 @@ type receiverHead struct {
 
 // receiverConfig merges plugin defaults into profiles in recorded order.
 func receiverConfig(head receiverHead, plugins []plugin) (operator.ReceiverConfig, error) {
-	config := operator.ReceiverConfig{Pool: head.Pool, PluginSHA256: head.PluginSHA256, Broker: head.Broker}
+	config := operator.ReceiverConfig{Receiver: head.Name, Pool: head.Pool, PluginSHA256: head.PluginSHA256, Broker: head.Broker}
 	if config.PluginSHA256 == nil {
 		config.PluginSHA256 = map[string]string{}
 	}
@@ -998,41 +1042,53 @@ func nullable(labels map[string]*string) map[string]any {
 	return values
 }
 
-func readPoolConfig(path string, directory bool) (operator.Terms, error) {
-	var terms operator.Terms
+type poolConfig struct {
+	Name           string `yaml:"name"`
+	operator.Terms `yaml:",inline"`
+}
+
+func readPoolConfig(path string, directory bool) (poolConfig, error) {
+	var config poolConfig
 	if !directory {
-		return terms, readYAML(path, &terms)
+		if err := readYAML(path, &config); err != nil {
+			return config, err
+		}
+		return config, validateObjectName(path, config.Name)
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return terms, err
+		return config, err
 	}
 	for _, entry := range entries {
 		if name := entry.Name(); !strings.HasPrefix(name, ".") && name != "pool.yaml" && name != "agents" {
-			return terms, fmt.Errorf("%s does not belong in a pool config directory", filepath.Join(path, name))
+			return config, fmt.Errorf("%s does not belong in a pool config directory", filepath.Join(path, name))
 		}
 	}
-	if err := readYAML(filepath.Join(path, "pool.yaml"), &terms); err != nil {
-		return terms, err
+	head := filepath.Join(path, "pool.yaml")
+	if err := readYAML(head, &config); err != nil {
+		return config, err
 	}
-	if len(terms.Agents) > 0 {
-		return terms, fmt.Errorf("%s: agents belong in %s", filepath.Join(path, "pool.yaml"), filepath.Join(path, "agents"))
+	if err := validateObjectName(head, config.Name); err != nil {
+		return config, err
+	}
+	if len(config.Agents) > 0 {
+		return config, fmt.Errorf("%s: agents belong in %s", head, filepath.Join(path, "agents"))
 	}
 	files, err := yamlFiles(filepath.Join(path, "agents"))
 	if err != nil {
-		return terms, err
+		return config, err
 	}
 	if len(files) == 0 {
-		return terms, fmt.Errorf("%s holds no agents", filepath.Join(path, "agents"))
+		return config, fmt.Errorf("%s holds no agents", filepath.Join(path, "agents"))
 	}
 	for _, file := range files {
 		var agent operator.AgentTerms
 		if err := readYAML(file, &agent); err != nil {
-			return terms, fmt.Errorf("%s: %w", file, err)
+			return config, fmt.Errorf("%s: %w", file, err)
 		}
-		terms.Agents = append(terms.Agents, agent)
+		config.Agents = append(config.Agents, agent)
 	}
-	return terms, nil
+	return config, nil
 }
 
 // yamlFiles lists dir's files in lexical order and rejects anything other
