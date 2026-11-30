@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bounds, byStateOf, eventSteps, incompleteBefore, lagText, matches, modelRows, playback, receiverHealth, replay, tally, windowNote } from './model';
 import type { Playback } from './model';
 import type { Model, RunDetail, RunSummary } from './types';
+import { clock } from './format';
 
 const read = <T>(name: string): T => JSON.parse(readFileSync(new URL('../fixtures/' + name, import.meta.url), 'utf8')) as T;
 
@@ -53,7 +54,7 @@ describe('receiver health', () => {
 
 describe('bounds', () => {
   it('tells the caps that drop runs from the rest', () => {
-    expect(bounds(model.bounds)).toEqual({ cut: true, cutBy: ['runs'], other: ['transcript_scan'] });
+    expect(bounds(model.bounds)).toEqual({ cut: true, cutBy: ['runs'] });
     expect(bounds([{ name: 'transcript_scan', hits: 1 }, { name: 'sessions', hits: 2 }]).cut).toBe(false);
     expect(bounds([{ name: 'bytes', hits: 1 }]).cutBy).toEqual(['bytes']);
   });
@@ -68,10 +69,8 @@ describe('bounds', () => {
   it('says runs_total is the runs kept and shows the truncated list as newest N of total', () => {
     expect(model.truncated).toBe(true);
     expect(model.runs_total).toBe(model.runs.length);
-    const note = windowNote(model);
-    expect(note).toContain('cut short');
-    expect(note).toContain('Only the newest 7 of 7 runs are listed');
-    expect(note).toContain('Limits hit: transcript_scan');
+    expect(windowNote(model)).toBe('Runs before ' + clock(incompleteBefore(model)!) + ' UTC dropped · Newest 7 of 7 runs listed');
+    expect(windowNote({ ...model, truncated: undefined, bounds: [{ name: 'transcript_scan', hits: 1 }] })).toBe('');
     expect(windowNote({ ...model, bounds: [], truncated: undefined })).toBe('');
   });
 });
@@ -177,49 +176,57 @@ describe('playback', () => {
   });
 });
 
-describe('the Model box', () => {
-  const rows = (m: Model) => Object.fromEntries(modelRows(m, now).map((r) => [r.title, r.lines]));
+describe('the info panel', () => {
+  const rows = (m: Model) => Object.fromEntries(modelRows(m, now, null).map((r) => [r.title, r.lines]));
 
-  it('says what the model holds, in order, and not its version', () => {
-    const got = modelRows(model, now);
-    expect(got.map((r) => r.title)).toEqual(['Covers', 'Started', 'Runs', 'Duplicates skipped', 'Waiting', 'Skipped records', 'Limits reached', 'Errors']);
-    expect(JSON.stringify(got)).not.toMatch(/version|\bv7\b/i);
-    expect(rows(model)).toEqual({
-      Covers: ['the last 24 h, since 17:51 UTC'],
-      Started: ['history read from Kafka 3 h ago'],
-      Runs: ['7, the newest 7 listed (the list was cut to fit the page)'],
-      'Duplicates skipped': ["159: each status arrives on both the pool's events topic and the tenant feed"],
-      Waiting: ['none'],
-      'Skipped records': ["2 records removed after their signer's key was retired"],
-      'Limits reached': ['oldest runs dropped to stay within the history limits × 3', 'a transcript was cut short × 1'],
-      Errors: ['timeout'],
-    });
-  });
-
-  it('reads the runs, the start and the waiting records', () => {
-    const r = rows({ ...model, runs_total: 9, truncated: false, rebuilt: false, counts: { pending: 3 } });
-    expect(r.Runs).toEqual(['9']);
-    expect(r.Started).toEqual(['rebuilding']);
-    expect(r.Waiting).toEqual(['3 records waiting for a key or for their run to appear (each waits up to 10 min)']);
-    expect(r['Duplicates skipped']).toEqual(['none']);
-    expect(r['Skipped records']).toEqual(['none']);
-  });
-
-  it('words every counter, ignores the internal ones and shows an unknown one by its name', () => {
-    const counts = { undecodable: 1, refused: 2, mismatched: 3, expired: 4, transcript_refused: 5, transcript_retracted: 6, retracted: 7, rekeys: 8, transcript_skipped: 9, transcript_evicted: 10, transcript_rebound: 11, duplicates: 12, pending: 13, novel: 14, zero: 0 };
-    expect(rows({ ...model, counts, bounds: [] })['Skipped records']).toEqual([
-      '1 unreadable records',
-      '2 records that failed verification',
-      '3 records for another task or tenant',
-      '4 records dropped after waiting 10 min for a key or their run',
-      '5 transcript parts that failed verification',
-      "6 transcript parts removed after their signer's key was retired",
-      "7 records removed after their signer's key was retired",
-      '14 novel',
+  it('gives labels and values only, in order, and not the version or duplicates', () => {
+    const got = modelRows(model, now, null);
+    expect(JSON.stringify(got)).not.toMatch(/version|\bv7\b|duplicate|159/i);
+    expect(got).toEqual([
+      { title: 'Start', lines: ['23 Nov 17:51 UTC'] },
+      { title: 'End', lines: ['now'] },
+      { title: 'Duration', lines: ['24 h'] },
+      { title: 'Loaded', lines: ['3 h ago'] },
+      { title: 'Runs', lines: ['7 (7 shown)'] },
+      { title: 'Records waiting', lines: ['0'] },
+      { title: 'Retracted records', lines: ['2'] },
+      { title: 'Runs dropped', lines: ['3'] },
+      { title: 'Transcripts cut', lines: ['1'] },
+      { title: 'Errors', lines: ['1'] },
     ]);
   });
 
-  it('lists each limit once with the hits of its caps summed, and caps only there', () => {
+  it('while scrubbing gives only what holds at the moment shown', () => {
+    const w0 = Date.parse(model.window_start);
+    const at = (t: number, runs: number, m: Model = model) => Object.fromEntries(modelRows(m, now, { t, runs }).map((r) => [r.title, r.lines]));
+    const r = at(w0 + (3 * 60 + 25) * 60000, 2, { ...model, truncated: false });
+    expect(r).toEqual({ Start: ['23 Nov 17:51 UTC'], End: ['23 Nov 21:16 UTC'], Duration: ['3 h 25 min'], Runs: ['2'] });
+    expect(at(w0 + 40 * 60000, 0, { ...model, truncated: false }).Duration).toEqual(['40 min']);
+    expect(Object.keys(at(w0 + 60 * 60000, 2))).toEqual(['Start', 'End', 'Duration']);
+  });
+
+  it('reads the runs, the load and the waiting records', () => {
+    const r = rows({ ...model, runs_total: 9, truncated: false, rebuilt: false, counts: { pending: 3 }, bounds: [], errors: [] });
+    expect(r).toEqual({ Start: ['23 Nov 17:51 UTC'], End: ['now'], Duration: ['24 h'], Loaded: ['rebuilding'], Runs: ['9'], 'Records waiting': ['3'], Errors: ['0'] });
+    expect(rows({ ...model, errors: Array(12).fill('x') }).Errors).toEqual(['10+']);
+  });
+
+  it('gives each counter a row of its own when not zero, ignores the internal ones and shows an unknown one by its name', () => {
+    const counts = { undecodable: 1, refused: 2, mismatched: 3, expired: 4, transcript_refused: 5, transcript_retracted: 6, retracted: 7, rekeys: 8, transcript_skipped: 9, transcript_evicted: 10, transcript_rebound: 11, duplicates: 12, pending: 13, novel: 14, zero: 0 };
+    const got = modelRows({ ...model, counts, bounds: [], errors: [] }, now, null).slice(6, -1);
+    expect(got).toEqual([
+      { title: 'Unreadable records', lines: ['1'] },
+      { title: 'Refused records', lines: ['2'] },
+      { title: 'Mismatched records', lines: ['3'] },
+      { title: 'Expired records', lines: ['4'] },
+      { title: 'Retracted records', lines: ['7'] },
+      { title: 'Refused transcript chunks', lines: ['5'] },
+      { title: 'Retracted transcript indexes', lines: ['6'] },
+      { title: 'novel', lines: ['14'] },
+    ]);
+  });
+
+  it('gives each limit one row with the hits of its caps summed, and caps only there', () => {
     const bounds = [
       { name: 'runs', hits: 1 },
       { name: 'bytes', hits: 2 },
@@ -231,18 +238,15 @@ describe('the Model box', () => {
       { name: 'new_cap', hits: 9 },
     ];
     const counts = { runs: 1, bytes: 2, run_events: 4, transcript_scans: 6, trace_scans: 7, response_bytes: 8, new_cap: 9, digests: 0, pending: 0 };
-    const r = rows({ ...model, counts, bounds });
-    expect(r['Limits reached']).toEqual([
-      'oldest runs dropped to stay within the history limits × 3',
-      "one run's history trimmed × 4",
-      'records dropped while too many were waiting for a key or their run × 5',
-      'a response cut to fit the page × 8',
-      'busy: a transcript or trace request was turned away × 13',
-      'new_cap × 9',
+    const got = modelRows({ ...model, counts, bounds, errors: [] }, now, null).slice(6);
+    expect(got).toEqual([
+      { title: 'Runs dropped', lines: ['3'] },
+      { title: 'Run histories trimmed', lines: ['4'] },
+      { title: 'Waiting records dropped', lines: ['5'] },
+      { title: 'Responses cut', lines: ['8'] },
+      { title: 'Reads turned away', lines: ['13'] },
+      { title: 'new_cap', lines: ['9'] },
+      { title: 'Errors', lines: ['0'] },
     ]);
-    expect(r['Skipped records']).toEqual(['none']);
-    expect(r.Waiting).toEqual(['none']);
-    expect(rows({ ...model, bounds: [], errors: [] })['Limits reached']).toEqual(['none']);
-    expect(rows({ ...model, bounds: [], errors: [] }).Errors).toEqual(['none']);
   });
 });

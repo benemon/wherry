@@ -77,9 +77,9 @@ test('the page renders every surface under its Content-Security-Policy', async (
   await page.setViewportSize({ width: 1280, height: 900 });
 
   // A popover with a focus trap.
-  await page.getByRole('button', { name: 'Model' }).click();
-  await expect(page.getByText('Limits reached')).toBeVisible();
-  await expect(page.getByText("159: each status arrives on both the pool's events topic and the tenant feed")).toBeVisible();
+  await page.getByRole('button', { name: 'Info' }).click();
+  await expect(page.getByText('Runs dropped', { exact: true })).toBeVisible();
+  await expect(page.getByText('each status arrives')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   // The run list, a run and its transcript.
@@ -134,6 +134,12 @@ test('playback steps from the scrubbed moment to the next event and back to live
   await beat();
   await beat();
   await expect(header).toHaveText('Paused at 15:30');
+  await page.getByRole('button', { name: 'Info' }).click();
+  await expect(page.getByText(/ 15:30 UTC$/)).toBeVisible();
+  await expect(page.getByText('Runs dropped', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Info' }).click();
+  await page.clock.runFor(500);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Play from 15:30' }).click();
   await expect(header).toHaveText('Playing at 15:41');
