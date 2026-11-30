@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/benemon/wherry/internal/operator"
@@ -32,7 +33,14 @@ func TestCheckReportsLeftovers(t *testing.T) {
 		t.Helper()
 		var stdout bytes.Buffer
 		err := runOperator([]string{"check", "--dir", dir}, &stdout, io.Discard)
-		return stdout.String(), err
+		// A host on its enrolment password is reported by check, and is no leftover.
+		var lines []string
+		for _, line := range strings.SplitAfter(stdout.String(), "\n") {
+			if !strings.HasSuffix(line, " is on its enrolment password\n") {
+				lines = append(lines, line)
+			}
+		}
+		return strings.Join(lines, ""), err
 	}
 	if out, err := check(); err != nil || out != "" {
 		t.Fatalf("check on a clean install printed %q, %v; want nothing", out, err)
@@ -43,24 +51,24 @@ func TestCheckReportsLeftovers(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	pool := filepath.Join(writeTree(t, map[string]string{"pool.yaml": "agents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n"}), "pool.yaml")
+	pool := filepath.Join(writeTree(t, map[string]string{"pool.yaml": "name: pool-a\nagents:\n  - name: claude\nproducer_byte_rate: 1048576\nrequest_percentage: 10\n"}), "pool.yaml")
 	for _, args := range [][]string{
-		{"pool", "apply", "pool-a", "-f", pool},
-		{"tenant", "add", "ta"}, {"tenant", "pool", "add", "ta", "pool-a"}, {"tenant", "host", "add", "ta", "ha"},
-		{"tenant", "add", "tb"}, {"tenant", "pool", "add", "tb", "pool-a"}, {"tenant", "host", "add", "tb", "hb-live"},
-		{"tenant", "host", "add", "tb", "hb-ended"}, {"tenant", "host", "add", "tb", "hb-revoking"},
+		{"apply", "--pool", pool},
+		{"add", "--tenant", "ta"}, {"allow", "--tenant", "ta", "--pool", "pool-a"}, {"add", "--host", "ha", "--tenant", "ta"},
+		{"add", "--tenant", "tb"}, {"allow", "--tenant", "tb", "--pool", "pool-a"}, {"add", "--host", "hb-live", "--tenant", "tb"},
+		{"add", "--host", "hb-ended", "--tenant", "tb"}, {"add", "--host", "hb-revoking", "--tenant", "tb"},
 	} {
 		wherry(args...)
 	}
 	// ra's first profile is relabelled, which leaves its signature topic; rb shares ra's second signature.
-	profile := func(zone string) string {
-		return "pool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\nlabels: {zone: "+zone+"}\n", "      ")
+	profile := func(name, zone string) string {
+		return "name: " + name + "\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\nlabels: {zone: "+zone+"}\n", "      ")
 	}
 	for _, receiver := range []string{"ra", "rb"} {
 		localFixture(t, dir, receiver)
 	}
-	wherry("receiver", "apply", "ra", "-f", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("a")}), "receiver.yaml"))
-	wherry("receiver", "apply", "rb", "-f", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("b")}), "receiver.yaml"))
+	wherry("apply", "--receiver", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("ra", "a")}), "receiver.yaml"))
+	wherry("apply", "--receiver", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("rb", "b")}), "receiver.yaml"))
 	revoking, err := operator.EncodeRecord(operator.Record{Kind: "revoking", Tenant: "tb", Host: "hb-revoking"})
 	if err != nil {
 		t.Fatal(err)
@@ -71,11 +79,11 @@ func TestCheckReportsLeftovers(t *testing.T) {
 	if out, err := check(); err != nil || out != "" {
 		t.Fatalf("check with every actor live or revoking printed %q, %v; want nothing", out, err)
 	}
-	wherry("receiver", "apply", "ra", "-f", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("b")}), "receiver.yaml"))
+	wherry("apply", "--receiver", filepath.Join(writeTree(t, map[string]string{"receiver.yaml": profile("ra", "b")}), "receiver.yaml"))
 	stale := operator.SignatureTopic("pool-a", "claude", map[string]string{"platform": "nomad", "tier": "base", "zone": "a"})
 	revocationBounds(t, &operator.Service{Operator: b.root}, "1")
 	stubProbe(t, deniedProbe)
-	for _, args := range [][]string{{"tenant", "host", "remove", "ta", "ha"}, {"tenant", "remove", "ta"}, {"tenant", "host", "remove", "tb", "hb-ended"}, {"receiver", "remove", "rb"}} {
+	for _, args := range [][]string{{"remove", "--host", "ha", "--tenant", "ta"}, {"remove", "--tenant", "ta"}, {"remove", "--host", "hb-ended", "--tenant", "tb"}, {"remove", "--receiver", "rb"}} {
 		wherry(args...)
 	}
 	// Five records on ta's feed, the first two deleted, and two on rb's key topic: the offsets are what is retained.

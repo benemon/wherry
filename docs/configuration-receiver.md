@@ -8,43 +8,43 @@ A receiver that needs a platform credential source, a `ca_cert`, tracing, anothe
 
 ### Generate or provide the local configuration
 
-1. Run `wherry operator receiver apply NAME` in your operator working directory.
-   Wherry checks the receiver configuration against the pool's terms first.
-2. Provide `DIR/config.yaml` when you use `-f DIR`, or keep
-   `receivers/NAME.config.yaml` in your working directory.
+1. Run `wherry operator apply --receiver <file>` in your operator working directory.
+   wherry checks the receiver configuration against the pool's terms first.
+2. Provide `<file>/config.yaml` when `<file>` is a directory, or keep
+   `receivers/<name>.config.yaml` in your working directory.
    The directory's file takes precedence.
-   With `-f FILE`, the local configuration still lives under `receivers/`.
-   Wherry validates a provided file and preserves its bytes, permissions and modification time.
+   With a single-file `<file>`, the local configuration still lives under `receivers/`.
+   wherry validates a provided file and preserves its bytes, permissions and modification time.
    A provided file must give every platform credential the merged profiles name a source.
-3. If neither file exists and the merged profiles name no platform credential, Wherry writes nothing and says the receiver runs without a file.
+3. If neither file exists and the merged profiles name no platform credential, wherry writes nothing and says the receiver runs without a file.
 4. If neither file exists and a profile names a platform credential, answer the questions below in a terminal.
-   Wherry asks when standard input and standard error are terminals and `TERM` is not `dumb`.
-   Wherry writes `receivers/NAME.config.yaml` with mode `0600`.
+   wherry asks when standard input and standard error are terminals and `TERM` is not `dumb`.
+   wherry writes `receivers/<name>.config.yaml` with mode `0600`.
    Without a terminal, you must provide the file yourself.
 5. Supply the receiver with its bundle, and its local configuration when it has one, at the paths your platform uses.
    The local configuration stays in your working directory.
    It is not recorded on `wherry.operator`.
    A provisioning failure keeps the generated file for your next apply.
 
-Wherry asks only for the credential sources.
-The values you enter are on the receiver's host, so Wherry does not complete or check them.
+wherry asks only for the credential sources.
+The values you enter are on the receiver's host, so wherry does not complete or check them.
 
 | Question | Choices or default | Field |
 | --- | --- | --- |
-| Credential NAME | **Environment variable**, then **Variable**, or **File**, then **File path** | `credentials` |
+| Credential `<name>` | **Environment variable**, then **Variable**, or **File**, then **File path** | `credentials` |
 
-Wherry asks once per credential named by the merged profiles, in sorted order.
+wherry asks once per credential named by the merged profiles, in sorted order.
 A profile can remove an inherited credential with `credential: null`.
 The Variable default is the credential name in upper case, with characters outside `[A-Z0-9_]` replaced by `_`, prefixed with `_` if it starts with a digit.
 File path has no default.
-Wherry shows why it refuses an answer on the same page, and you correct it and continue.
+wherry shows why it refuses an answer on the same page, and you correct it and continue.
 Ctrl-C or end of input writes no local configuration and records no receiver; a receiver file generated before these questions remains.
 The written file holds the sources, with `plugin_dir: /usr/local/libexec/wherry/plugins`, `metrics_addr: ":9464"` and `drain_timeout: 20s`, the values a receiver without a file takes, so it changes nothing else; its bundle and state directory are the [defaults](#without-a-file).
 A systemd or Nomad exec receiver changes `plugin_dir` to `/usr/local/libexec/wherry/current/plugins`, as the examples have it.
-Wherry asks nothing about the broker's CA and writes no CA setting: the receiver's machine trusts the broker through its trust store.
+wherry asks nothing about the broker's CA and writes no CA setting: the receiver's machine trusts the broker through its trust store.
 Only the file can set `drain_timeout: 0s`, an empty `metrics_addr` or a `command` credential source.
 Every credential named by a profile must have a source.
-With `--dry-run`, standard error names the provided file, says apply will ask for the sources, or says the receiver runs without a file.
+With `--dry-run`, standard error names the provided file, says apply asks for the sources, or says the receiver runs without a file.
 Standard output keeps the receiver record format.
 
 ### The plugin examples
@@ -52,14 +52,14 @@ Standard output keeps the receiver record format.
 Of the examples on
 [wherry-plugins main](https://github.com/benemon/wherry-plugins/tree/main/examples),
 the Kubernetes and Nomad docker configurations can run without a file: their bundle and state paths are the defaults, and their receivers name no platform credential.
-Today every example ships a `config.yaml` and passes `--config-file`; a follow-up to wherry-plugins drops the file from those two.
+The examples ship a `config.yaml` and pass `--config-file`.
 The systemd example and Nomad exec's `examples/nomad/config-host.yaml` keep a file for their `plugin_dir`, `/usr/local/libexec/wherry/current/plugins`, which stays right across an upgrade.
 A receiver verifies the broker and its pool's bucket against its machine's trust store plus the `ca_cert` of its file
 ([Broker and S3 trust](security.md#broker-and-s3-trust)); on OpenShift the CA goes in a file as `ca_cert`, with the fields [a new file must also set](#without-a-file).
 
 ### Where wherry looks for the file
 
-1. Use the path passed with `wherry receiver run --config-file FILE`, which must exist.
+1. Use the path passed with `wherry receiver run --config-file <file>`, which must exist.
 2. Otherwise, use `/etc/wherry/config.yaml` when it exists.
 3. Otherwise, run without a file.
 
@@ -92,7 +92,7 @@ The receiver's hint on an unknown authority says the same.
 | `state_dir` | path | `state` beside a named `bundle`; without one, where the platform puts it, [above](#without-a-file) | Store the signing key and retained pool keys here. |
 | `plugin_dir` | path | `/usr/local/libexec/wherry/plugins` | Find the `wherry-plugin-<type>` binaries here. |
 | `ca_cert` | string | none | Trust this CA's PEM, or several concatenated, beside the machine's trust store for the receiver's Kafka and S3 connections ([Broker and S3 trust](security.md#broker-and-s3-trust)). |
-| `metrics_addr` | string | none | Serve `/metrics` at this `HOST:PORT`. |
+| `metrics_addr` | string | none | Serve `/metrics` at this `<host>:<port>`. |
 | `drain_timeout` | duration | `0s` | Let held runs continue for this long after a stop signal. |
 | `credentials` | mapping | none | Map platform credential names to [sources](security.md#credential-sources). |
 | `tracing` | bool | `false` | Write the receiver's and its custodian's spans to the trace topics through the receiver's Kafka connection ([Tracing](tracing.md)). |
@@ -140,9 +140,9 @@ successor publishes a `takeover` either way, which raises
 ([Pool keys](concepts.md#pool-keys-and-the-key-custodian)).
 
 Planned changes go through
-[`receiver apply`](operations-operator.md#change-a-receiver-s-configuration), which
+[`apply --receiver`](operations-operator.md#change-a-receiver-s-configuration), which
 drains with no time limit.
-[`receiver remove`](operations-operator.md#revoke-a-host-or-receiver) is a hard stop.
+[`remove --receiver`](operations-operator.md#revoke-a-host-or-receiver) is a hard stop.
 A Kafka authorisation error or a plugin process's exit also stops the
 receiver at once, with no drain and no key custodian re-key, leaving its
 runs' jobs for an adopter. The receiver exits non-zero and relies on its
@@ -183,16 +183,18 @@ tracing: true
 
 ## Receiver configuration
 
-What `receiver apply` reads, recorded on
+What `apply --receiver` reads, recorded on
 `wherry.operator` but for `broker`: a
 [directory](#receiver-configuration-directory) or a single YAML file with the
-same entries in maps and lists, named by `-f`, or the single file
-`receivers/<receiver>.yaml` in the operator's
-[working directory](configuration-operator.md#operator-working-directory). The receiver's name comes
-from the command. Unknown fields are errors.
+same entries in maps and lists. `wherry operator apply --receiver <file>` resolves
+`<file>` relative to the current directory, whatever `--dir` gives. These pages
+keep each receiver's single file as `receivers/<name>.yaml` in the operator's
+[working directory](configuration-operator.md#operator-working-directory).
+The receiver's name comes from the file. Unknown fields are errors.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `name` | string | required | Name the receiver. The file's path plays no part in the name. |
 | `pool` | string | required for a new receiver | Name the pool whose terms this receiver serves. |
 | `plugin_sha256` | mapping | required | Pin each plugin binary by its 64 lowercase hex SHA-256 digits. |
 | `broker` | string | broker in `operator.yaml` | Set the address written in this receiver's bundle. |
@@ -295,9 +297,9 @@ driver, the resources and the label `platform: nomad`, and the image
 same address, credential and resources, the `exec` driver with `command`
 alone in its driver configuration, and the labels `platform: nomad` and
 `isolation: host`.
-`wherry operator receiver apply ID --dry-run` prints what a file resolves
-to, with the pins, and `wherry operator receiver show ID` prints what a receiver's record
-holds ([commands](commands.md#wherry-operator-receiver-show-receiver)).
+`wherry operator apply --receiver <file> --dry-run` prints what a file resolves
+to, with the pins, and `wherry operator show --receiver <receiver>` prints what a receiver's record
+holds ([commands](commands.md#wherry-operator-show)).
 
 ### Receiver configuration directory
 
@@ -327,7 +329,7 @@ has an error.
 
 ### Receiver configuration example
 
-Receiver `nomad-1` in pool `build`, against the
+Receiver `nomad-1` in pool `acme-agents`, against the
 [pool terms example](configuration-operator.md#pool-terms-example): one Nomad plugin and two
 plugin profiles in recorded order, `container` running its agent in a container and
 `host` running its agent as an isolated process on the host. The plugin's
@@ -336,11 +338,11 @@ plugin profile's `config` holds only what the example needs; the
 [Nomad plugin](https://github.com/benemon/wherry-plugins/tree/main/nomad#settings)
 lists every setting. Neither profile names an agent credential: each
 delivers its agent's credentials at the targets the pool's terms give them.
-As one file for
-`receiver apply nomad-1 -f nomad-1.yaml`, or kept as `receivers/nomad-1.yaml`:
+As one file for `apply --receiver receivers/nomad-1.yaml`:
 
 ```yaml
-pool: build
+name: nomad-1
+pool: acme-agents
 plugin_sha256:
   nomad: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 plugins:
@@ -379,7 +381,7 @@ plugins:
 ```
 
 The same configuration as a directory for
-`receiver apply nomad-1 -f nomad-1`:
+`apply --receiver receivers/nomad-1`:
 
 ```
 nomad-1/
@@ -395,7 +397,8 @@ nomad-1/
 `receiver.yaml`, with the single file's `pool`, `plugin_sha256`, `broker`:
 
 ```yaml
-pool: build
+name: nomad-1
+pool: acme-agents
 plugin_sha256:
   nomad: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ```

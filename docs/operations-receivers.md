@@ -17,11 +17,11 @@ For Nomad, follow the plugin's [receiver policy](https://github.com/benemon/wher
    Fix or remove revoked credentials to stop repeated failed starts.
 4. Set the supervisor's stop window above `drain_timeout` plus five seconds.
    Use `drain_timeout: 20s` with a 30-second stop window.
-5. Run `wherry receiver run` through the supervisor, with `--config-file FILE` when the receiver keeps a file.
+5. Run `wherry receiver run` through the supervisor, with `--config-file <file>` when the receiver keeps a file.
    Without the flag, it reads `/etc/wherry/config.yaml` when that exists, and runs without a file otherwise.
 6. Check the logs for `registered key: signing=<key id>` and `configured: pool=<pool> profiles=<n> replicas=<n>`.
    `waiting for configuration` means the configuration record is missing.
-7. Run `wherry operator receiver show RECEIVER` and check `status: live`
+7. Run `wherry operator show --receiver <receiver>` and check `status: live`
    after the receiver's first advertisement. `wherry host receivers` from an
    entitled tenant's host shows the same status.
 
@@ -101,7 +101,7 @@ which holds one for each plugin type the configuration names, and apply it,
 here the configuration directory of [Add a receiver](operations-operator.md#add-a-receiver):
 
 ```sh
-wherry operator receiver apply nomad-1 -f nomad-1
+wherry operator apply --receiver receivers/nomad-1
 ```
 
 The receiver drains and restarts as in
@@ -117,7 +117,7 @@ An upgrade or rollback takes the same steps with the other version, in this
 order:
 
 1. Verify the new version's `checksums.txt` and record its pin with
-   `wherry operator receiver apply`.
+   `wherry operator apply --receiver`.
 2. Roll the receiver's binary, or its image, to the new version at once.
 
 The receiver reads the new record, drains and exits, and from its next start
@@ -163,13 +163,13 @@ does not wait for a join. Any other end of a claim closes the client, which
 releases what it holds. When its profile becomes unready it closes its idle
 client; when ready again it rejoins after that close completes. Other profiles'
 idle clients keep their share group membership. Held clients keep renewing through readiness
-changes. A label, agent or replica change through `receiver apply` exits the
+changes. A label, agent or replica change through `apply --receiver` exits the
 receiver after its held runs end, so its platform restarts it on the new record.
 
 `wherry_profile_ready` names each configured profile's signature topic and
 whether its latest local readiness evaluation included it in the ready
-offers; `receiver show` maps a topic to its labels. It describes the desired
-subscription when claiming is permitted, not live Kafka membership. It
+offers; `show` maps a topic to its labels. It describes the desired
+subscription when claiming is permitted. It does not report live Kafka membership. It
 reflects the latest completed local offer evaluation: advertisements are
 scheduled every 30 seconds, but each profile's sweep and readiness check run
 in turn, each bounded by the advertise interval, so an evaluation can be
@@ -204,7 +204,7 @@ idle client when it observes the gate closed. An in-flight poll may still
 return a task, which goes through the admission checks.
 After an advertisement makes a profile ready, that profile's loops rejoin, unless its pool is suspended (`wherry_claim_gated{reason="suspended"}`) or it holds a [pending run](#a-receiver-with-a-pending-run) (`wherry_claim_gated{reason="pending_run"}`); closing waits for the in-flight fetch, and joining takes about one share group heartbeat (`group.share.heartbeat.interval.ms`, 5 seconds by default) before the new member can fetch.
 Its held runs keep running, renewing and reading cancels.
-`wherry_claim_gated{reason="no_ready_offer"}` is 1 while it has no ready offer; it reports a restriction on opening new polls, not observed polling.
+`wherry_claim_gated{reason="no_ready_offer"}` is 1 while it has no ready offer. It reports a restriction on opening new polls. It does not report observed polling.
 
 Each advertisement logs a line for every profile whose plugin reports it not ready:
 
@@ -223,7 +223,7 @@ When every member of a pool has no ready offer, you see these consequences:
 
 A receiver with ready offers fetches only the tasks of their signatures.
 A task on a signature no live member serves waits on its topic and spends no delivery; its host reports it at `task_started_by` with `no receiver claimed the task`.
-Until then `wherry host status RUN_ID` says why it waits, from the receivers' advertisements: a full profile, a receiver that is not claiming and why, or no live profile on its signature.
+Until then `wherry host status <run-id>` says why it waits, from the receivers' advertisements: a full profile, a receiver that is not claiming and why, or no live profile on its signature.
 A receiver advertises each ready profile's `replicas` and `in_flight`, and `gated` while it claims nothing: `suspended`, `no_ready_offer`, `pending_run`, or `draining` while held runs finish after a configuration change or a stop.
 
 ### A receiver with a pending run
@@ -240,13 +240,13 @@ A receiver that observes any held run pending stops claiming:
 - It claims again only when no held run is pending.
 - Its held runs keep running, renewing and reading cancels.
 
-`wherry_claim_gated{reason="pending_run"}` is 1 while it holds a pending run; it reports a restriction on opening new polls, not observed polling.
+`wherry_claim_gated{reason="pending_run"}` is 1 while it holds a pending run. It reports a restriction on opening new polls. It does not report observed polling.
 
 A receiver holds at most the sum of its profiles' effective replicas in records,
 with each profile's fresh tasks bounded by its replicas. Redelivery can adopt a
 job in another profile. A run waiting for placement gates every idle loop. Records
 already fetched remain admissible under the admission checks.
-A pending run past its `task_started_by` is stopped and fails with `not started by task_started_by (<RFC 3339 time>)`.
+A pending run past its `task_started_by` is stopped and fails with `not started by task_started_by (<time>)`, the time in RFC 3339.
 
 While a member holds a pending run, a redelivery, an `ending` cleanup or a queued cancel of another task waits for that member to claim again or for another member.
 None of these waits has a fixed bound.
@@ -407,14 +407,193 @@ within the stop window.
 
 ## Rotate a receiver key
 
-For a receiver, restart it once with `--rotate-key`:
+A receiver signs with the key in its state directory for as long as it runs,
+and [`wherry receiver rotate --key`](commands.md#wherry-receiver-rotate) takes
+the lock the running receiver holds on `receiver.lock` in that directory, so
+the order is stop, rotate, start. The rotation reads the receiver's local
+configuration, so it runs where the receiver runs, with its bundle and
+`state_dir` in place:
 
 ```sh
-wherry receiver run --rotate-key
+wherry receiver rotate --key --config-file /etc/wherry/config.yaml
 ```
 
-It rotates `signing.key` before it claims anything and logs
-`rotated key: old=<id> new=<id>`. Start it without the flag afterwards.
+It prints `old_key_id=<id> new_key_id=<id>`. It writes nothing and fails for
+a running receiver, with `state directory <dir> is held by another receiver
+process`; for a receiver that has never started, whose key topic is empty;
+and for a state directory whose key is not the key topic's current key, as a
+restored backup or another receiver's volume holds, with `receiver key topic
+holds another key than the state directory`.
+
+Each platform runs that command in the receiver's place. The steps below use
+the names of the install guides' examples.
+
+### On systemd
+
+The unit's bundle is a credential, at a path that exists only while the unit
+runs, so the rotation reads a copy of the configuration that names the
+bundle's file. As root, as the unit runs, with the unit's path to `wherry`,
+which sudo's default `secure_path` leaves out:
+
+```sh
+systemctl stop wherry-receiver
+sed 's|^bundle:.*|bundle: /etc/wherry/receiver.bundle|' /etc/wherry/config.yaml > /run/wherry-rotate.yaml
+/usr/local/bin/wherry receiver rotate --key --config-file /run/wherry-rotate.yaml
+rm /run/wherry-rotate.yaml
+systemctl start wherry-receiver
+```
+
+### On Kubernetes
+
+Scale the receiver to zero, run the rotation as a Job that mounts what the
+Deployment mounts, then scale it back:
+
+```sh
+kubectl scale deployment wherry-receiver --replicas=0
+kubectl wait --for=delete pod -l app=wherry-receiver --timeout=60s
+kubectl apply -f rotate-key.yaml
+kubectl wait --for=condition=complete job/wherry-receiver-rotate-key --timeout=120s
+kubectl logs job/wherry-receiver-rotate-key
+kubectl delete job wherry-receiver-rotate-key
+kubectl scale deployment wherry-receiver --replicas=1
+```
+
+`rotate-key.yaml`, with the Deployment's image, its ConfigMap and Secret and,
+where the Deployment's pod has an `fsGroup`, the same one. The example's
+kustomization adds a hash of their content to the ConfigMap's and Secret's
+names, so take them from the Deployment:
+
+```sh
+kubectl get deployment wherry-receiver -o jsonpath='{range .spec.template.spec.volumes[*]}{.name}={.configMap.name}{.secret.secretName}{"\n"}{end}'
+```
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata: {name: wherry-receiver-rotate-key}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: rotate
+          image: wherry-receiver
+          args: [receiver, rotate, --key, --config-file, /etc/wherry/config/config.yaml]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, readOnlyRootFilesystem: true}
+          volumeMounts:
+            - {name: config, mountPath: /etc/wherry/config, readOnly: true}
+            - {name: bundle, mountPath: /etc/wherry/bundle, readOnly: true}
+            - {name: state, mountPath: /var/lib/wherry}
+      volumes:
+        - {name: config, configMap: {name: wherry-receiver-config-HASH}}
+        - {name: bundle, secret: {secretName: wherry-receiver-bundle-HASH, defaultMode: 0440}}
+        - {name: state, persistentVolumeClaim: {claimName: wherry-receiver-state}}
+```
+
+`backoffLimit: 0` keeps a failed rotation from running again unread. The
+receiver's Deployment keeps `strategy: Recreate` for the same lock: a rolling
+update starts the new pod while the old one still holds the state directory,
+and the new pod fails until the old one has exited. The lock is a `flock` on
+a file in the state directory. A file system that does not carry locks
+between nodes excludes only the receivers of one node, so the state claim
+stays `ReadWriteOnce` as well.
+
+### On Nomad
+
+The receiver's bundle and configuration are items of the Nomad variable
+`nomad/jobs/wherry-receiver`, which Nomad lets the job of that name read. The
+rotation is another job, so with ACLs enabled it needs a policy of its own on
+that variable. Stop the receiver, run the rotation as a batch job on the
+receiver's volume, then run the receiver's job again:
+
+```sh
+nomad job stop wherry-receiver
+nomad acl policy apply -namespace default -job wherry-receiver-rotate-key \
+  wherry-receiver-rotate-key rotate-key.policy.hcl
+nomad job run -var image=IMAGE rotate-key.nomad.hcl
+nomad alloc logs -job wherry-receiver-rotate-key
+nomad job stop -purge wherry-receiver-rotate-key
+nomad job run -var image=IMAGE wherry-receiver.nomad.hcl
+```
+
+`rotate-key.policy.hcl`:
+
+```hcl
+namespace "default" {
+  variables {
+    path "nomad/jobs/wherry-receiver" {
+      capabilities = ["read"]
+    }
+  }
+}
+```
+
+`rotate-key.nomad.hcl`, with the receiver job's image, driver and volume:
+
+```hcl
+variable "image" {
+  type = string
+}
+
+job "wherry-receiver-rotate-key" {
+  type = "batch"
+
+  group "rotate" {
+    volume "state" {
+      type            = "host"
+      source          = "wherry-receiver"
+      access_mode     = "single-node-single-writer"
+      attachment_mode = "file-system"
+    }
+
+    restart {
+      attempts = 0
+      mode     = "fail"
+    }
+
+    reschedule {
+      attempts  = 0
+      unlimited = false
+    }
+
+    task "rotate" {
+      driver = "docker"
+
+      config {
+        image = var.image
+        args  = ["receiver", "rotate", "--key", "--config-file", "/local/config.yaml"]
+      }
+
+      template {
+        destination = "secrets/receiver.bundle"
+        perms       = "0600"
+        uid         = 1001
+        gid         = 0
+        data        = <<-EOT
+          {{ with nomadVar "nomad/jobs/wherry-receiver" }}{{ .bundle }}{{ end }}
+        EOT
+      }
+
+      template {
+        destination = "local/config.yaml"
+        data        = <<-EOT
+          {{ with nomadVar "nomad/jobs/wherry-receiver" }}{{ .config }}{{ end }}
+        EOT
+      }
+
+      volume_mount {
+        volume      = "state"
+        destination = "/var/lib/wherry"
+      }
+    }
+  }
+}
+```
 
 Keep `signing.key.next` if a rotation is interrupted.
 The next start reconciles it against the key topic.

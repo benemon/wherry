@@ -44,7 +44,7 @@ func TestSubmitFileFlags(t *testing.T) {
 		want  string
 	}{
 		"request outside the agent":  {[]string{"--credential", "deploy-key"}, "requested credential deploy-key is not one of agent claude's credentials"},
-		"credential of another kind": {[]string{"--credential", "deploy-key:path=id"}, "want NAME, NAME:file=FILE or NAME:env=VAR"},
+		"credential of another kind": {[]string{"--credential", "deploy-key:path=id"}, "want <name>, <name>:file=<file> or <name>:env=<variable>"},
 		"unconfigured credential":    {[]string{"--credential", "absent:file=token"}, "auth required: credential absent is not in this host's configuration"},
 		"agent credential target":    {[]string{"--credential", "deploy-key:env=MODEL_API_KEY"}, "task credential deploy-key takes the environment variable MODEL_API_KEY of one of agent claude's credentials"},
 		"reserved env target":        {[]string{"--credential", "deploy-key:env=HOME"}, "credential deploy-key: env must match"},
@@ -53,7 +53,7 @@ func TestSubmitFileFlags(t *testing.T) {
 		"output escaping":            {[]string{"--output", "../report.md"}, "expected outputs must be unique relative paths of portable file names"},
 		"output in the outcome dir":  {[]string{"--output", ".wherry/outcome.json"}, "expected outputs must be unique relative paths of portable file names"},
 		"credential file escaping":   {[]string{"--credential", "deploy-key:file=../id"}, "credential deploy-key: file must be a portable file name"},
-		"unknown output suffix":      {[]string{"--output", "report.md:needed"}, "want NAME, not"},
+		"unknown output suffix":      {[]string{"--output", "report.md:needed"}, "want <name>, not"},
 		"s3 output suffix":           {[]string{"--output", "report.md:s3"}, "outputs move to S3 by size; drop :s3"},
 		"required output suffix":     {[]string{"--output", "report.md:required"}, "outputs are always required; drop :required"},
 		"s3 input suffix":            {[]string{"--input", input + ":s3"}, "inputs move to S3 by size; drop :s3"},
@@ -855,7 +855,7 @@ func TestSubmitRefusesDroppedSuffixes(t *testing.T) {
 		{[]string{"--output", "report.pdf:required"}, "outputs are always required; drop :required"},
 		{[]string{"--output", "report.pdf:required:s3"}, "outputs are always required; drop :required"},
 		{[]string{"--output", "report.pdf:s3:required"}, "outputs are always required; drop :required"},
-		{[]string{"--output", "report.pdf:S3"}, "want NAME, not"},
+		{[]string{"--output", "report.pdf:S3"}, "want <name>, not"},
 		{[]string{"--input", data + ":S3"}, "no such file"},
 	} {
 		if err := runSubmit(b.ctx, b.client, append([]string{"--prompt", "x"}, test.args...), &stdout, &stderr); err == nil || !strings.Contains(err.Error(), test.want) {

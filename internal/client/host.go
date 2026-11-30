@@ -200,6 +200,9 @@ type Host struct {
 	// roots is the pool each bucket's certificate is verified against, Connect's; nil is the system roots alone.
 	roots  *x509.CertPool
 	logger *log.Logger
+	// bundlePath is the bundle Connect read, and connectedWith the request whose password it connected with, if any; a
+	// Host built by NewHost alone has neither.
+	bundlePath, connectedWith string
 	// follower is the host's reader of the tenant feed, kept while its context lasts.
 	followMu sync.Mutex
 	follower *follower
@@ -538,7 +541,7 @@ func (h *Host) submit(ctx context.Context, input SubmitInput) (SubmitResult, err
 		return SubmitResult{}, err
 	}
 	if current := keys[owner].Current; current == nil || !current.Equal(h.key.Public()) {
-		return SubmitResult{}, errors.New("the host key is not the current key of this host's key topic: when <host_key>.next exists, the next wherry command completes the interrupted wherry host key rotate; otherwise this host was re-keyed elsewhere and needs wherry host init on a re-provisioned host")
+		return SubmitResult{}, errors.New("the host key is not the current key of this host's key topic: when <host_key>.next exists, the next wherry command completes the interrupted wherry host rotate --key; otherwise this host was re-keyed elsewhere and needs wherry host init on a re-provisioned host")
 	}
 	now := time.Now()
 	// A receiver keeps its plugin's declared limit through a restart, so an advertisement of any age counts for the

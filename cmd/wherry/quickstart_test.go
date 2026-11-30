@@ -28,7 +28,7 @@ func quickstart(name string) string {
 // the host configuration names no credential: the agent is ready from the catalog variable set where submits run, and
 // docs/install-host.md shows the ready line and the not-ready line as host init prints them.
 func TestQuickstartFiles(t *testing.T) {
-	written, err := readPoolConfig(quickstart("build-terms.yaml"), false)
+	written, err := readPoolConfig(quickstart("acme-agents.yaml"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestQuickstartFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	// pool apply records the expanded terms, so the receiver and the host see the derived credential.
-	terms, err := operator.Expand(written, c)
+	terms, err := operator.Expand(written.Terms, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,6 @@ func TestQuickstartFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.Receiver = "nomad-1"
 	if err := operator.ValidateConfig(config, terms); err != nil {
 		t.Fatal(err)
 	}
@@ -71,18 +70,18 @@ func TestQuickstartFiles(t *testing.T) {
 	if local.Bundle == "" || local.DrainTimeout <= 0 {
 		t.Fatalf("local configuration %+v; want the example's bundle and drain timeout", local)
 	}
-	documented(t, "install-operator.md", "quickstart/build-terms.yaml")
+	documented(t, "install-operator.md", "quickstart/acme-agents.yaml")
 	documented(t, "install-host.md", "quickstart/host-config.yaml")
 
 	// The guide's ready lines are host init's, for the configuration at the guide's path, with the variable set and unset.
 	page := docRead(t, "../../docs/install-host.md")
-	pools := map[string]operator.Terms{"build": terms}
+	pools := map[string]operator.Terms{"acme-agents": terms}
 	for _, step := range []struct {
 		value string
 		want  string
 	}{
-		{"token-value", "pool build agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN"},
-		{"", "pool build agent claude-code: not ready; set CLAUDE_CODE_OAUTH_TOKEN where submits run (https://code.claude.com/docs/en/authentication); or add to /home/me/.config/wherry/config.yaml: credentials: {claude-code-oauth-token: {command: [your-secret-tool, get, NAME]}}"},
+		{"token-value", "pool acme-agents agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN"},
+		{"", "pool acme-agents agent claude-code: not ready; set CLAUDE_CODE_OAUTH_TOKEN where submits run (https://code.claude.com/docs/en/authentication); or add to /home/me/.config/wherry/config.yaml: credentials: {claude-code-oauth-token: {command: [your-secret-tool, get, <name>]}}"},
 	} {
 		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", step.value)
 		lines, err := agentLines("/home/me/.config/wherry/config.yaml", host, pools)
@@ -108,7 +107,7 @@ func TestQuickstartMissingSourceError(t *testing.T) {
 	}
 	config.Profiles[0].Config["credential"] = "nomad-token"
 	unsourced := &plugins{dir: t.TempDir(), running: map[string]*pluginsdk.Process{}}
-	_, err = unsourced.profile("build", config.Profiles[0], fakeSHA256)
+	_, err = unsourced.profile("acme-agents", config.Profiles[0], fakeSHA256)
 	if err == nil {
 		t.Fatal("configured a profile whose credential has no source")
 	}
@@ -133,7 +132,7 @@ func TestQuickstartOperatorOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	// kfake reports no group.share.max.delivery.count.limit, so the pool is created on a service that knows its ceiling.
-	terms, err := readPoolConfig(quickstart("build-terms.yaml"), false)
+	terms, err := readPoolConfig(quickstart("acme-agents.yaml"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,11 +145,11 @@ func TestQuickstartOperatorOutput(t *testing.T) {
 		}
 		return stdout.String()
 	}
-	if err := service.PoolApply(context.Background(), "build", terms, false); err != nil {
+	if err := service.PoolApply(context.Background(), "acme-agents", terms.Terms, false); err != nil {
 		t.Fatal(err)
 	}
-	wherry("tenant", "add", "acme")
-	wherry("tenant", "pool", "add", "acme", "build")
+	wherry("add", "--tenant", "acme")
+	wherry("allow", "--tenant", "acme", "--pool", "acme-agents")
 	// The quickstart keeps the receiver's file in the working directory, where apply finds it.
 	if err := os.Mkdir("receivers", 0o755); err != nil {
 		t.Fatal(err)
@@ -159,10 +158,10 @@ func TestQuickstartOperatorOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	localFixture(t, ".", "nomad-1")
-	dryRun := wherry("receiver", "apply", "nomad-1", "--dry-run")
-	wherry("receiver", "apply", "nomad-1")
-	shown := wherry("receiver", "show", "nomad-1")
-	wherry("tenant", "host", "add", "acme", "laptop")
+	dryRun := wherry("apply", "--receiver", filepath.Join("receivers", "nomad-1.yaml"), "--dry-run")
+	wherry("apply", "--receiver", filepath.Join("receivers", "nomad-1.yaml"))
+	shown := wherry("show", "--receiver", "nomad-1")
+	wherry("add", "--host", "laptop", "--tenant", "acme")
 	if shown != "status: silent\n"+dryRun {
 		t.Fatalf("show printed\n%s\nwant what the dry run printed, after the status\n%s", shown, dryRun)
 	}

@@ -4,17 +4,19 @@ Upgrade wherry and its plugins in place, and uninstall a receiver or a host.
 
 ## Before you start
 
-Read the [release notes](https://github.com/benemon/wherry/releases) for compatibility requirements.
-Check record formats, key file formats and the plugin protocol version.
+Read this page's migration notes for record and key-file format changes.
+Check the [plugin pairing](plugins.md#which-platform-do-you-use) and the
+[plugin protocol version](plugin-protocol.md#transport) before upgrading.
 Keep each receiver's local configuration, bundle and state directory.
 Verify the new binary as described in [Install the wherry CLI](install-cli.md).
+Every pre-1.0 format change is a clean break ([ADR-0032](design.md)).
 
 ## Upgrade wherry
 
 For compatible record formats, upgrade in place:
 
 1. Replace the binary on each host.
-2. Verify each new plugin and record its SHA-256 pin with `wherry operator receiver apply`.
+2. Verify each new plugin and record its SHA-256 pin with `wherry operator apply --receiver`.
    Follow [Install plugins](operations-receivers.md#install-plugins).
    Use plugins built for the receiver's protocol version.
 3. Update each receiver's binary and plugins together.
@@ -31,13 +33,99 @@ Restart a pool's receivers one at a time.
 A stopping key custodian needs a live successor to re-key its tasks.
 Follow [Stop a pool's key custodian](operations-receivers.md#stop-a-pool-s-key-custodian).
 
+## Object names in files (v0.1.9)
+
+A pool file and a receiver file each carry the object's name.
+`wherry operator apply` takes the file's path and reads the name from the file.
+The `--file` option is gone.
+The new release refuses a file without `name:`, and older releases refuse a file with it.
+Upgrade the files and the binary together.
+
+1. Add a top-level `name:` to each pool file and each receiver file.
+   For a directory, add it to `pool.yaml` or `receiver.yaml`.
+2. Install the new binary on the operator machine.
+3. Replace each apply command with its new form:
+
+   | Before | Now |
+   | --- | --- |
+   | `wherry operator apply --pool <name> [--file <path>]` | `wherry operator apply --pool <file>` |
+   | `wherry operator apply --receiver <name> [--file <path>]` | `wherry operator apply --receiver <file>` |
+   | `wherry operator apply --receiver <name> --force` | `wherry operator apply --receiver <file> --force` |
+
+`<file>` is relative to the current directory.
+Every other command keeps the object's name, such as `allow --pool <name>`, `rotate --pool <name>`,
+`show --receiver <name>` and `remove --receiver <name>`.
+A missing `<file>` that ends in `.yaml` starts the prompts on a terminal.
+Any other missing `<file>` is refused, and nothing is written.
+
+With the `benemon.wherry` collection, give each `wherry_operator_pools` item its `file` alone.
+The role reads the pool's name from the file.
+Each `wherry_operator_receivers` item keeps its `name`, and the role writes it into the receiver's `receiver.yaml`.
+Use the collection at the same release as the binary.
+
+## Upgrade and uninstall a receiver
+
+Each receiver page gives its platform's upgrade and uninstall steps.
+
+| Platform | Upgrade | Uninstall |
+| --- | --- | --- |
+| Nomad | [Upgrade](install-receiver-nomad.md#upgrade) | [Uninstall](install-receiver-nomad.md#uninstall) |
+| Kubernetes and OpenShift | [Upgrade](install-receiver-kubernetes.md#upgrade) | [Uninstall](install-receiver-kubernetes.md#uninstall) |
+| systemd | [Upgrade](install-receiver-systemd.md#upgrade) | [Uninstall](install-receiver-systemd.md#uninstall) |
+
+## Uninstall a host
+
+1. On the operator machine, in the working directory, remove the host:
+
+   ```sh
+   wherry operator remove --tenant <tenant> --host <host>
+   ```
+
+   For this guide's host, that is `wherry operator remove --tenant acme --host laptop`.
+   [`remove --host`](commands.md#wherry-operator-remove) runs the host's revocation steps.
+
+2. After it succeeds, delete `~/.config/wherry/` on the laptop.
+   It holds `config.yaml`, `bundle.yaml` and `host.key`.
+3. Delete `~/claude-oauth-token` on the laptop when Set up a host made it and nothing else uses it.
+
+Removing the host does not revoke the Claude token.
+
+Check that it worked: `wherry operator list tenants` no longer lists the host under its tenant.
+
+## Command grammar
+
+Every command is its role word then a verb, one level deep, and the
+operator's resources are flags: `wherry operator <verb>` with `--pool <pool>`,
+`--receiver <receiver>`, `--tenant <tenant>` or `--tenant <tenant> --host <host>`.
+[Operator commands](commands.md#operator-commands) maps each renamed
+command's old form to its new one. The old forms fail with
+`unknown operator command`, and there are no aliases. Short flags are gone
+everywhere, and the option that lengthens a removal's wait is `--timeout`.
+Output and exit codes of every renamed command are unchanged. Update scripts
+that call the old forms; the plugin READMEs' and e2e scripts' examples follow
+with their next release.
+
+[`wherry receiver rotate --key`](commands.md#wherry-receiver-rotate) is a
+one-shot: it runs while the receiver is stopped, takes the lock `run` holds on
+the state directory, and refuses a receiver that has never started.
+`receiver run` no longer rotates the key at its start;
+[Rotate a receiver key](operations-receivers.md#rotate-a-receiver-key) gives
+the procedure. The operator's trace span names keep the old command names:
+readers of the trace topics, the [operator view](operator-view.md) among them,
+match on them.
+
+## Host credential rotation
+
+This release reads only the `wherry.operator`
+records it writes, so an existing deployment is reset
+([Reset a deployment](operations-operator.md#reset-a-deployment)) and its
+hosts enrolled again. `wherry operator revoke --tenant <tenant> --host <host>`
+replaces `add --host --force`, which is gone.
+
 ## Collected outputs and non-git continue
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains.
-
-- `result` records every verified output, not the `changes.bundle` alone, in
-  the run's local record, merged by name with the outputs an earlier `result`
+- `result` records every verified output in the run's local record. This
+  includes outputs beyond `changes.bundle`. They are merged by name with the outputs an earlier `result`
   recorded, and fails with `record outputs` when it cannot, after it has
   written and listed the outputs.
 - A run record an earlier release wrote with a collected bundle, one holding
@@ -45,7 +133,7 @@ compatibility path remains.
   `logs`, `cancel` and `result`, and the MCP tools of the same names, fail
   with
   `decode <state_dir>/runs/<run>.json: json: cannot unmarshal JSON string into Go client.runRecord: unknown object member name "bundle"`,
-  and `submit --continue RUN` and the MCP `continue` with
+  and `submit --continue <run-id>` and the MCP `continue` with
   `continue: the local records of run <run>'s chain cannot be read`. `runs`
   still lists the run from the tenant feed and counts its record in
   `skipped N unverifiable records`. Every other run and the host itself keep
@@ -62,9 +150,6 @@ compatibility path remains.
 
 ## Nested input names and plugin protocol 13
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains.
-
 - An input file's name may be a relative path of portable segments joined by
   `/`, as an output's name is, so inputs keep their directory structure. No
   input name is a directory of another, among input files, S3 inputs and
@@ -78,8 +163,7 @@ compatibility path remains.
 
 ## Broker trust
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains. wherry distributes no CA: bundles carry no `ca`,
+wherry distributes no CA: bundles carry no `ca`,
 and the `ca_file` of a host, receiver or operator configuration is now
 `ca_cert`, holding the CA's PEM text itself, beside the machine's
 trust store ([Broker and S3 trust](security.md#broker-and-s3-trust)). The new
@@ -89,9 +173,9 @@ naming the key. Upgrade the operator first: an older operator with a
 
 1. On the operator's machine, install the binary and replace `ca_file` in
    `operator.yaml` with `ca_cert` holding the PEM.
-2. Reissue every bundle with `--force`: `wherry operator tenant host add
-   TENANT HOST --force` for each host and `wherry operator receiver apply
-   RECEIVER --force` for each receiver. Each holder is locked out from its
+2. Reissue every bundle:
+   `wherry operator revoke --tenant <tenant> --host <host>` for each host and
+   `wherry operator apply --receiver <file> --force` for each receiver, with `<file>` its receiver file. Each holder is locked out from its
    reissue until it installs its new bundle.
 3. For each holder: stop it, install the binary and the new bundle, replace
    `ca_file` in its configuration with `ca_cert` holding the PEM, start it.
@@ -102,9 +186,9 @@ naming the key. Upgrade the operator first: an older operator with a
 
 Or reset the deployment and provision it again.
 
-## `operator init` reads the password as `@FILE` or `@-`
+## `operator init` reads the password from a file or standard input
 
-`--super-user-password-file FILE|-` is now `--super-user-password @FILE|@-`,
+`--super-user-password-file <file>|-` is now `--super-user-password @<file>|@-`,
 the form every flag that takes a value reads. A password as the flag's own
 text is refused, since a command line is visible to other users. Scripts
 that run `operator init` change the flag; the prompt, when the flag is
@@ -118,7 +202,7 @@ the host's configuration names, or, when the credential's target is one of
 the [variables the catalog reads](credential-variables.md), from that
 variable in the process that submits. The ask-first rule of v0.1.2, below,
 no longer applies: a task need not request an optional credential the host
-has, and `--credential NAME`, or an MCP `credentials` entry with a name
+has, and `--credential <name>`, or an MCP `credentials` entry with a name
 alone, now means the task cannot go without it, failing the submit when the
 host cannot resolve it.
 
@@ -128,8 +212,8 @@ host cannot resolve it.
 - Existing pools keep working as they are. An agent whose name is no
   [credential catalog id](configuration-operator.md#catalog-agents), such
   as `claude` or `gemini`, stays supported with the credential list the
-  operator wrote, and `pool apply` records it as before. Renaming is needed
-  only to adopt catalog expansion, under which `wherry operator pool apply`
+  operator wrote, and `apply --pool` records it as before. Renaming is needed
+  only to adopt catalog expansion, under which `wherry operator apply --pool`
   derives an agent's model credentials from its name, for example
   `claude-code` for Claude Code and `google` for Gemini, and the operator
   writes none. Follow [Rename an agent to its catalog id](#rename-an-agent-to-its-catalog-id)
@@ -159,7 +243,7 @@ host cannot resolve it.
 
 ### Rename an agent to its catalog id
 
-A receiver's profiles name their agent, and `pool apply` checks every live
+A receiver's profiles name their agent, and `apply --pool` checks every live
 receiver of the pool against the new terms before it records them, so
 terms that only rename an agent are refused, in a dry run and in an apply,
 and the recorded terms stay as they were:
@@ -178,7 +262,7 @@ Rename in three stages. The example takes `claude`, with
    is, and apply the pool:
 
    ```sh
-   wherry operator pool apply build
+   wherry operator apply --pool pools/acme-agents.yaml
    ```
 
    Copy `default_model` with `models`: an agent with several models and no
@@ -195,8 +279,8 @@ Rename in three stages. The example takes `claude`, with
    profile's `config` names, then check and apply it:
 
    ```sh
-   wherry operator receiver apply nomad-1 -f nomad-1 --dry-run
-   wherry operator receiver apply nomad-1 -f nomad-1
+   wherry operator apply --receiver receivers/nomad-1.yaml --dry-run
+   wherry operator apply --receiver receivers/nomad-1.yaml
    ```
 
    The receiver exits once its held runs end and its platform restarts it
@@ -220,8 +304,8 @@ Rename in three stages. The example takes `claude`, with
    name when it named the old one, and apply the pool again:
 
    ```sh
-   wherry operator pool apply build --dry-run
-   wherry operator pool apply build
+   wherry operator apply --pool pools/acme-agents.yaml --dry-run
+   wherry operator apply --pool pools/acme-agents.yaml
    ```
 
    The dry run refuses, naming the receiver and profile, while any live
@@ -233,7 +317,7 @@ Superseded by [Optional credentials the host resolves](#optional-credentials-the
 kept for the history of the wire field. From v0.1.2 a host delivered an
 optional agent credential, one the pool's
 terms mark `required: false`, only when the task requests it: with
-`wherry host submit --credential NAME`, or through MCP with a `credentials`
+`wherry host submit --credential <name>`, or through MCP with a `credentials`
 entry of its name alone. Before v0.1.2 a host delivered every optional
 credential it had a source for. Runs that relied on that automatic delivery
 now go without the credential, and their prompt names it as not supplied.
@@ -243,7 +327,7 @@ now go without the credential, and their prompt names it as not supplied.
   `unrequested`, naming the optional credentials a task left out.
 - Make a credential every run needs required in the pool's terms, by
   removing `required: false`, and apply the terms with
-  `wherry operator pool apply`.
+  `wherry operator apply --pool`.
 - `wherry dev up` makes each credential it copies required, except
   `anthropic-api-key` beside `claude-oauth-token`; see
   [`wherry dev`](commands-dev.md). A dev run that needs the API key while
@@ -306,9 +390,9 @@ older one while a cancelled run's record is kept.
 
 From v0.1.3 a run's A2A `contextId` need not be its own run ID.
 [`wherry host submit --continue`](commands.md#wherry-host-submit) gives a
-run the context of the run it continues, and every run that loses its pool
-key before it starts is resubmitted with its original's `contextId`, not the
-replacement's own ID. Receivers, custodians and hosts before v0.1.3 reject a
+run the context of the run it continues. Every run that loses its pool key
+before it starts is resubmitted with its original's `contextId`. The
+replacement's ID is not used. Receivers, custodians and hosts before v0.1.3 reject a
 record whose `contextId` is not its run ID:
 
 - A receiver or custodian before v0.1.3 rejects such a submission without a
@@ -332,13 +416,13 @@ Upgrade in this order:
    directory, and restart each `wherry host mcp` server.
 3. Then use `--continue`.
 
-A host upgraded before its receivers breaks the resubmission of every run
-that loses its pool key, not only of continued runs.
+A host upgraded before its receivers breaks the resubmission of continued
+runs and every other run that loses its pool key.
 
 ## Trace topics and the operator's group grant
 
 Spans go to a trace topic per tenant, `wherry.traces.<tenant>`, and to
-`wherry.traces` ([Tracing](tracing.md)). `tenant add` now creates the
+`wherry.traces` ([Tracing](tracing.md)). `add --tenant` now creates the
 tenant's topic, and `wherry.operator` needs `Describe` on the pool groups for
 the operator view's share-group state. An existing install gets the topics of
 its tenants and the grant by running `init` again:
@@ -378,7 +462,7 @@ A 30-second window accommodates `drain_timeout: 20s`.
 
 1. Run `wherry operator check`.
 2. Run `wherry host receivers` and check that the expected profiles are live and ready.
-3. Submit a task and collect its result with `wherry host result RUN_ID`.
+3. Submit a task and collect its result with `wherry host result <run-id>`.
 
 Readers ignore unknown operator-record members.
 They reject a record version higher than they support.
@@ -387,43 +471,9 @@ Host and receiver signing keys must be private JWKs.
 Follow the release's migration instructions when formats change.
 For a [deployment reset](operations-operator.md#reset-a-deployment), move incompatible keys aside before provisioning new identities.
 
-## Upgrade and uninstall a receiver
-
-Each receiver page gives its platform's upgrade and uninstall steps.
-
-| Platform | Upgrade | Uninstall |
-| --- | --- | --- |
-| Nomad | [Upgrade](install-receiver-nomad.md#upgrade) | [Uninstall](install-receiver-nomad.md#uninstall) |
-| Kubernetes and OpenShift | [Upgrade](install-receiver-kubernetes.md#upgrade) | [Uninstall](install-receiver-kubernetes.md#uninstall) |
-| systemd | [Upgrade](install-receiver-systemd.md#upgrade) | [Uninstall](install-receiver-systemd.md#uninstall) |
-
-## Uninstall a host
-
-1. On the operator machine, in the working directory, remove the host:
-
-   ```sh
-   wherry operator tenant host remove TENANT HOST
-   ```
-
-   For this guide's host, that is `wherry operator tenant host remove acme laptop`.
-   [`tenant host remove`](commands.md#wherry-operator-tenant-host-remove-tenant-host) runs the host's revocation steps.
-
-2. After it succeeds, delete `~/.config/wherry/` on the laptop.
-   It holds `config.yaml`, `bundle.yaml` and `host.key`.
-3. Delete `~/claude-oauth-token` on the laptop when Set up a host made it and nothing else uses it.
-4. On the operator machine, delete `bundles/hosts/<tenant>/<host>.bundle`.
-   Host removal does not delete it.
-
-Removing the host does not revoke the Claude token.
-
-Check that it worked: `wherry operator tenant list` no longer lists the host under its tenant.
-
 ## Outputs are required, `--git` returns a bundle, inputs go to S3 by size
 
-A clean break, as every pre-1.0 change ([ADR-0032](design.md)); no
-compatibility path remains.
-
-- Every declared output is required. `--output NAME:required` and the MCP
+- Every declared output is required. `--output <name>:required` and the MCP
   output member `required` are refused with `outputs are always required;
   drop :required`; drop the suffix and the member. The wire field
   `outputs[].required` is gone, and a receiver fails a run that leaves any
@@ -436,12 +486,12 @@ compatibility path remains.
 - `--git` returns `changes.bundle` by default; `--git-changes patch` returns
   a patch and `--git-changes none` nothing. A submit that relied on `--git`
   alone returning nothing must say `--git-changes none`.
-- `--input FILE:s3` and the MCP input member `storage` are refused with
+- `--input <file>:s3` and the MCP input member `storage` are refused with
   `inputs move to S3 by size; drop :s3`; an input over the inline limits
   goes through the pool's bucket by itself, as it did already.
 - An output's route is chosen by size: within the pool's `output_limit` it
   returns on the feed, over it through the pool's bucket, under one S3 POST
-  policy per run that the host puts in the envelope. `--output NAME:s3` and
+  policy per run that the host puts in the envelope. `--output <name>:s3` and
   the MCP output member `storage` are refused with `outputs move to S3 by
   size; drop :s3`; drop the suffix and the member, and a wire `outputs[]`
   entry with `storage` no longer decodes. The envelope's `s3_outputs` is
@@ -453,7 +503,7 @@ compatibility path remains.
   host submitted before the upgrade that declared an `:s3` output fails to
   read its record, so collect such runs first.
 - The upload policy lasts ten minutes past `task_ended_by`, so a run
-  stopped at the bound or by a cancel still uploads. `pool apply` now
+  stopped at the bound or by a cancel still uploads. `apply --pool` now
   refuses a `start_by_limit` that with six hours and ten minutes added
   exceeds seven days; a pool at the old bound needs ten minutes less.
 - The policy covers the run's whole output prefix, so set a quota and a
@@ -469,11 +519,11 @@ scripts are updated with their next release.
 
 ## `wait` is now `result`
 
-The host command `wherry wait` is now `wherry result`, also under
-`wherry host`. There is no alias. Update scripts and skills that call it.
+The host command `wherry host wait` is now `wherry host result`, and its
+shortcut `wherry wait` is gone with it. There is no alias. Update scripts and skills that call it.
 The MCP tool is now `result`, and submit's `wait` response member is
-`command`. Operator `--wait` flags are unchanged.
+`command`. The option that lengthens a removal's wait is now `--timeout` ([Command grammar](#command-grammar)).
 
-For a short run, `wherry submit --wait` submits and collects the result in
+For a short run, `wherry host submit --wait` submits and collects the result in
 one command. MCP submit accepts `wait: true` and returns the reply under
 `result`, or a sanitised `error` after a successful publish.

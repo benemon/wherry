@@ -939,10 +939,19 @@ func (m *model) revalidate(now time.Time) {
 	}
 }
 
-// runFor is the run of id, made on first sight.
+// runFor is the run of id, made on first sight. When the runs cap is full and at is no later than every kept run's
+// last activity, the run would be the first evicted: it is not made, its record is counted under runs, and runFor is
+// nil.
 func (m *model) runFor(id, tenant, pool string, at time.Time) *run {
 	r := m.runs[id]
 	if r == nil {
+		if len(m.runs) > 0 && len(m.runs) >= m.caps.Runs {
+			oldest := slices.MinFunc(slices.Collect(maps.Values(m.runs)), func(a, b *run) int { return a.Last.Compare(b.Last) })
+			if !at.After(oldest.Last) {
+				m.count(capRuns, 1)
+				return nil
+			}
+		}
 		r = &run{ID: id, Tenant: tenant, Pool: pool, Echoes: map[string]echoFact{}, Attempts: map[int64]*attempt{}, Opens: map[string]*openFact{}, seen: map[string]bool{}}
 		m.runs[id] = r
 		r.touch(at)
@@ -1098,6 +1107,9 @@ func (m *model) applyEvent(pool string, p *parsed, record *kgo.Record) error {
 			return err
 		}
 		r := m.runFor(value.Wherry.Run, value.Wherry.Tenant, value.Wherry.Pool, at)
+		if r == nil {
+			return nil
+		}
 		a := r.attempt(value.Wherry.Attempt)
 		a.Receiver = cmp.Or(a.Receiver, value.Wherry.Receiver)
 		a.StartFailure = &startFailureFact{Profile: names.profile(value.Wherry.Receiver, value.Profile), Agent: names.agent(value.Wherry.Pool, value.Agent), Class: fixed(startClasses, value.Class), At: at, src: src}
@@ -1107,6 +1119,9 @@ func (m *model) applyEvent(pool string, p *parsed, record *kgo.Record) error {
 			return errors.New("open request names another run than its key")
 		}
 		r := m.runFor(value.Run, "", pool, at)
+		if r == nil {
+			return nil
+		}
 		r.Opens[p.digest] = &openFact{Digest: p.digest, Attempt: value.Attempt, Receiver: value.Receiver, At: at, src: src}
 		return nil
 	case *wire.AttemptWrap:
@@ -1191,6 +1206,9 @@ func (m *model) applyFeed(tenant string, p *parsed, record *kgo.Record) error {
 			return errors.New("echo names a run its signer does not derive")
 		}
 		r := m.runFor(echo.Run, echo.Tenant, echo.Pool, at)
+		if r == nil {
+			return nil
+		}
 		if r.Tenant != echo.Tenant {
 			// The echo binds the run to its tenant and host; statuses that named another tenant were not its.
 			m.count("mismatched", int64(len(r.Attempts)))
@@ -1231,6 +1249,9 @@ func (m *model) applyFeed(tenant string, p *parsed, record *kgo.Record) error {
 			return err
 		}
 		r := m.runFor(result.Wherry.Run, result.Wherry.Tenant, result.Wherry.Pool, at)
+		if r == nil {
+			return nil
+		}
 		if r.Tenant != result.Wherry.Tenant {
 			return errors.New("result names another tenant than its run")
 		}
@@ -1263,6 +1284,9 @@ func (m *model) storage(r *run) {
 func (m *model) addStatus(status wire.RunStatus, digest string, src source) error {
 	binding, at := status.Wherry, src.at
 	r := m.runFor(binding.Run, binding.Tenant, binding.Pool, at)
+	if r == nil {
+		return nil
+	}
 	if r.Tenant != binding.Tenant {
 		return errors.New("status names another tenant than its run")
 	}

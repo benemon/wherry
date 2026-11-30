@@ -145,7 +145,7 @@ func openInstance(name string) (devInstance, error) {
 }
 
 func runDev(args []string, stdout, stderr io.Writer) error {
-	const usage = "usage: wherry dev <init|up|down [--reset]> [--instance NAME]"
+	const usage = "usage: wherry dev <init|up|down [--reset]> [--instance <name>]"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -169,7 +169,7 @@ func runDev(args []string, stdout, stderr io.Writer) error {
 		agent = flags.String("agent", "", "default agent: a detected harness or mock")
 	case "up":
 		runtimeName = flags.String("runtime", "", "container runtime; must equal the one init recorded")
-		flags.Var(&images, "agent-image", "NAME=IMAGE: run agent NAME in container image IMAGE (repeatable)")
+		flags.Var(&images, "agent-image", "<name>=<image>: run agent <name> in container image <image> (repeatable)")
 	case "down":
 		reset = flags.Bool("reset", false, "clear the instance's download cache instead; refused while it is up")
 	default:
@@ -215,7 +215,7 @@ func (images *devAgentImages) Set(value string) error {
 	name, image, _ := strings.Cut(value, "=")
 	switch {
 	case image == "":
-		return errors.New("want NAME=IMAGE")
+		return errors.New("want <name>=<image>")
 	case name == "mock":
 		return errors.New("the mock runs under raw_exec and takes no image")
 	case !wire.ValidName(name):

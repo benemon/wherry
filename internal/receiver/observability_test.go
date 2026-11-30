@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ var observability = filepath.Join("..", "..", "contrib", "observability")
 var hostSeries = []string{"wherry_build_info"}
 
 var fqName = regexp.MustCompile(`fqName: "([^"]+)"`)
+var variableLabels = regexp.MustCompile(`variableLabels: \{([^}]*)\}`)
 
 // describedName is the name desc describes.
 func describedName(t *testing.T, desc *prometheus.Desc) string {
@@ -69,6 +71,84 @@ func shippedSeries(t *testing.T) map[string]bool {
 		t.Fatalf("found %d series; the describe found too few to check", len(names))
 	}
 	return names
+}
+
+func TestMetricsReferenceNamesRegisteredFamilies(t *testing.T) {
+	type family struct {
+		kind   string
+		labels []string
+	}
+	documented := map[string]family{}
+	doc, err := os.ReadFile("../../docs/metrics.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, ok := strings.Cut(string(doc), "\n## Families\n")
+	if !ok {
+		t.Fatal("metrics.md has no Families section")
+	}
+	table, _, _ = strings.Cut(table, "\n## ")
+	for _, line := range strings.Split(table, "\n") {
+		if !strings.HasPrefix(line, "| `wherry_") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		name := strings.Trim(strings.TrimSpace(cells[1]), "`")
+		labels := regexp.MustCompile("`([^`]+)`").FindAllStringSubmatch(cells[3], -1)
+		entry := family{kind: strings.TrimSpace(cells[2])}
+		for _, label := range labels {
+			entry.labels = append(entry.labels, label[1])
+		}
+		documented[name] = entry
+	}
+
+	registered := map[string]family{}
+	add := func(desc *prometheus.Desc, kind string) {
+		entry := family{kind: kind}
+		if match := variableLabels.FindStringSubmatch(desc.String()); match != nil && match[1] != "" {
+			entry.labels = strings.Split(match[1], ",")
+		}
+		registered[describedName(t, desc)] = entry
+	}
+	m := newMetrics(nil)
+	for _, collector := range m.collectors {
+		kind := ""
+		switch collector.(type) {
+		case *prometheus.GaugeVec, prometheus.Gauge:
+			kind = "gauge"
+		case *prometheus.HistogramVec, prometheus.Histogram:
+			kind = "histogram"
+		case *prometheus.CounterVec, prometheus.Counter:
+			kind = "counter"
+		default:
+			t.Fatalf("unknown metric collector %T", collector)
+		}
+		descs := make(chan *prometheus.Desc, 1)
+		go func() {
+			collector.Describe(descs)
+			close(descs)
+		}()
+		for desc := range descs {
+			add(desc, kind)
+		}
+	}
+	for _, declared := range pluginFamilies {
+		kind := map[pluginsdk.Kind]string{pluginsdk.KindCounter: "counter", pluginsdk.KindGauge: "gauge", pluginsdk.KindHistogram: "histogram"}[declared.kind]
+		add(m.pluginDescs[declared.name], kind)
+	}
+	add(m.profileReady, "gauge")
+	add(m.claimGated, "gauge")
+	for name, want := range registered {
+		got, ok := documented[name]
+		if !ok || got.kind != want.kind || !slices.Equal(got.labels, want.labels) {
+			t.Errorf("%s: docs %+v; registered %+v", name, got, want)
+		}
+	}
+	for name := range documented {
+		if _, ok := registered[name]; !ok {
+			t.Errorf("%s is documented but not registered", name)
+		}
+	}
 }
 
 // walkStrings calls visit with every string in a decoded JSON or YAML document.

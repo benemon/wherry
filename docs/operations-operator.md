@@ -20,8 +20,8 @@ principals and group configurations; the cluster itself is prepared once.
   [Authorization and ACLs](https://kafka.apache.org/documentation/#security_authz).
 - **`auto.create.topics.enable=false`**, so a mistyped topic name fails.
 - **`connections.max.reauth.ms`** is set broker-wide on every broker.
-  Revocation reads that key from each broker, waits at least the longest
-  value, and fails while it is unbounded. A listener-prefixed override does
+  Revocation and `revoke` read that key from each broker, wait at least the
+  longest value, and fail while it is unbounded. A listener-prefixed override does
   not count.
 - **`transaction.max.timeout.ms`** is short enough to wait out:
   revocation waits at least the longest of it,
@@ -74,7 +74,7 @@ wherry operator init --broker kafka.example.com:9093 \
 The listener's certificate chains to a CA in this machine's trust store, or
 to one given as `--ca-cert` ([Broker and S3 trust](security.md#broker-and-s3-trust)). `init` creates `wherry.operator` with a new password, grants it the
 [ACLs provisioning needs](security.md#the-operator-principal), creates the
-`wherry.operator` topic, and writes `operator.yaml` and
+`wherry.operator` and `wherry.requests` topics, and writes `operator.yaml` and
 `operator.password`. The broker address is what host bundles name, so use
 the address hosts reach; a receiver's file can name another. Every other
 `wherry operator` command runs in the working directory, or with `--dir`,
@@ -91,9 +91,33 @@ broker's: run `init` again with the Kafka super user.
 
 ### Concurrent operator commands
 
-Do not run two operator commands at once. Concurrent operator commands are not supported.
+`approve`, `reject`, `revoke`, `remove --host` and `remove --tenant` take an
+exclusive lock on `operator.lock` in the working directory before their first
+read, and hold it until they exit, their waits included. The file is never
+removed, and `operator init` adds it to `.gitignore`. A command that finds the
+lock held waits for it with no timeout, and prints once the command that
+holds it, followed by what you may do about it:
 
-Operator commands do not lock each other. Each one that changes Kafka ends
+```
+waiting for <command> (pid <n> on <host>, since <time>); to go first, interrupt that command and run it again afterwards
+waiting for <command> (pid <n> on <host>, since <time>); do not interrupt it: an approve that is interrupted, or that ends on a timeout, can leave an upsert the broker makes later
+```
+
+The first line is for a `revoke` or `remove` holder, the second for any
+other. Interrupt only a `revoke` or a `remove`, which you run again
+afterwards, and never an `approve`, which you leave to finish: an
+interrupted `approve` can leave its upsert on its way to the broker
+([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)).
+A removal's wait can hold the lock for as long as the broker's
+`transaction.max.timeout.ms`, 15 minutes by default. `add --host`, `rotate`,
+`list requests`, `check` and `remove --receiver` take no lock. The lock
+reaches one directory on one machine
+([The operator lock](security.md#the-operator-lock)).
+
+Run the other operator commands one at a time: they do not wait for each
+other, and running them concurrently is not supported.
+
+Each operator command that changes Kafka ends
 by converging Kafka on the records of `wherry.operator` as read to its end,
 not on the ones it read when it started
 ([Operator convergence](design.md#operator-convergence)). When
@@ -105,8 +129,8 @@ on `wherry.operator` when its last pass ended. A command still running can
 change Kafka after that, but its own passes then follow. A command that
 fails before it writes a record writes nothing to `wherry.operator`. Topics,
 a new host's or receiver's credential, or a new receiver's grants it made
-first stay, the grants until the next command's pass. A `tenant host add --force`
-or receiver reissue that a revocation overtakes refuses with `cannot return
+first stay, the grants until the next command's pass. A receiver reissue
+that a revocation overtakes refuses with `cannot return
 after its membership end` and writes no bundle. A command's pass deletes the
 grants a concurrent command adding a receiver makes before its record. That
 command's own pass restores them, and a peer denied meanwhile exits and is
@@ -114,7 +138,7 @@ restarted by its supervisor.
 
 A recorded profile's signature topic exists before its record. A topic
 missing afterwards was deleted outside wherry: `operator check` names it, and
-`pool apply` of the pool with the same terms recreates it before its
+applying the pool's file with the same terms recreates it before its
 no-update path. A receiver never creates a topic: its poll of a missing one logs an error
 and retries every 2 seconds.
 
@@ -124,17 +148,17 @@ Prerequisites: the working directory
 ([Set up `wherry operator`](#set-up-wherry-operator)).
 
 A pool's terms apply to every receiver in it. Write them as a
-[terms file](configuration-operator.md#pool-terms) at `pools/build.yaml` in the
+[terms file](configuration-operator.md#pool-terms) at `pools/acme-agents.yaml` in the
 working directory and create the pool:
 
 ```sh
-wherry operator pool apply build
+wherry operator apply --pool pools/acme-agents.yaml
 ```
 
-Without the file, on a terminal, `pool apply` asks for the agents, their
-models and credentials, the default agent, the quotas and the start-by
-limit, writes `pools/build.yaml`, then applies it. `-f PATH` applies a file
-or directory elsewhere.
+For a missing `.yaml` path on a terminal, `apply --pool` asks first for the
+name, then for the agents, their models and credentials, the default agent,
+the quotas and the start-by limit, writes that path, then applies it. Any
+other missing path is refused.
 
 The [pool terms example](configuration-operator.md#pool-terms-example) sets every field except a credential's `file`,
 as one file and as a directory. Each profile signature, an agent and all its
@@ -143,7 +167,7 @@ as [Signatures](configuration-operator.md#pool-terms) describes.
 
 - `delivery_limit` bounds how often the broker delivers one task. A task
   reaches only members with a ready profile of its signature, so the limit
-  counts attempts, not hops. A member that fails to start a task retries it in
+  counts attempts. Hops between members do not set the limit. A member that fails to start a task retries it in
   place for 5 minutes, as [In-place retries](a2a-extension-v1.md#in-place-retries)
   describes, then returns it to the pool, which uses a delivery. The member
   that failed may be handed the task again even when a peer with the same
@@ -159,7 +183,7 @@ as [Signatures](configuration-operator.md#pool-terms) describes.
   apply` refuses a `delivery_limit` above the broker's
   `group.share.max.delivery.count.limit`.
 - `lock_duration` is how long a claim survives without renewal. Receivers
-  renew every 10 seconds. `pool apply` refuses a `lock_duration` above the
+  renew every 10 seconds. `apply --pool` refuses a `lock_duration` above the
   broker's `group.share.max.record.lock.duration.ms`.
 - `start_by_limit` is the latest `task_started_by` a task may ask for, from
   its submission, and bounds how long after its submission a run's task is
@@ -168,12 +192,12 @@ as [Signatures](configuration-operator.md#pool-terms) describes.
   See [Retention](#retention).
 - `reply_limit` bounds the redacted reply a result returns beyond the 64 KiB
   its text carries; it defaults to 1 MiB, or to `output_limit` when that is
-  lower, and `pool apply` refuses one over `output_limit`,
+  lower, and `apply --pool` refuses one over `output_limit`,
   which also bounds the outcome file. A longer reply is cut to it, and the
   result says so.
 - `output_limit` bounds a run's outputs; it defaults to 8 MiB. The
   broker's record limit bounds a task's inline input files, and
-  `pool apply` records it in the terms. See
+  `apply --pool` records it in the terms. See
   [Size a pool against the broker](#size-a-pool-against-the-broker).
 - An agent's `credentials` lists the credentials it takes, each
   `{name, env}` or `{name, file}`: the environment variable, or the file in
@@ -182,7 +206,7 @@ as [Signatures](configuration-operator.md#pool-terms) describes.
   it, from a configured source or, for a target the
   [catalog reads](credential-variables.md), from the submitting process's
   variable, and goes without it otherwise. A credential every run needs
-  stays required, the default. `pool apply` refuses a duplicate name, two credentials on
+  stays required, the default. `apply --pool` refuses a duplicate name, two credentials on
   one target, both or neither of `env` and `file`, and an `env` a plugin
   sets itself, such as `HOME` or `WHERRY_CREDENTIALS_DIR`:
 
@@ -213,7 +237,7 @@ Prerequisites: the working directory and the pool's new terms in
 1. Find the receivers the new terms would strand: a receiver in the pool
    whose membership has not ended, live or not, with a plugin profile whose
    agent the new terms drop.
-   `wherry operator receiver show RECEIVER` prints each profile's `agent`.
+   `wherry operator show --receiver <receiver>` prints each profile's `agent`.
 
 2. Reconfigure each of those receivers without the profile, as in
    [Change a receiver's configuration](#change-a-receiver-s-configuration),
@@ -233,7 +257,7 @@ Prerequisites: the working directory and the pool's new terms in
 5. When the change alters an agent's `credentials`, suspend the pool:
 
    ```sh
-   wherry operator pool suspend build
+   wherry operator suspend --pool acme-agents
    ```
 
    The command waits only for the key custodian. For
@@ -250,10 +274,10 @@ Prerequisites: the working directory and the pool's new terms in
 6. Record the terms:
 
    ```sh
-   wherry operator pool apply build
+   wherry operator apply --pool pools/acme-agents.yaml
    ```
 
-   `pool apply` checks every receiver in the pool whose membership has not
+   `apply --pool` checks every receiver in the pool whose membership has not
    ended against the new terms first, and refuses terms that would strand one, naming each
    receiver, plugin and profile:
 
@@ -269,7 +293,7 @@ Prerequisites: the working directory and the pool's new terms in
 7. If you suspended the pool in step 5, resume it:
 
    ```sh
-   wherry operator pool resume build
+   wherry operator resume --pool acme-agents
    ```
 
    Then start submitting the agent's work again.
@@ -283,10 +307,10 @@ refuses such a `task_started_by` before it publishes. Every run ends
 within six hours after `start_by_limit`. A longer limit keeps prompts on
 the broker longer. Lowering `start_by_limit` leaves the pool topics'
 retention where it is, so runs submitted under the longer limit keep their
-records; `pool apply` raises the retention, and waits until the brokers
+records; `apply --pool` raises the retention, and waits until the brokers
 apply it, before it records a longer limit.
 
-`pool apply` sets the retention of the pool's task and events topics, new and
+`apply --pool` sets the retention of the pool's task and events topics, new and
 existing, to at least `start_by_limit` plus the six-hour maximum run time plus a
 one-day margin, their timestamp type to `LogAppendTime`, since a run's age
 runs from the broker's time, their `retention.bytes` to `-1` and
@@ -299,13 +323,13 @@ topics of the pool's live receivers. With the 72-hour default that is `367200000
 and six hours, after which a run's prompts leave the broker. Tenant feeds keep
 statuses and results, and tenant transcript topics transcripts, outputs and
 replies over 64 KiB, for 30 days, and both must keep them for at least `start_by_limit` plus six
-hours, so `pool apply` refuses a limit above 29 days and 18 hours, and
-`tenant pool add` refuses a feed or transcript topic that keeps less. Identity and
+hours, so `apply --pool` refuses a limit above 29 days and 18 hours, and
+`allow` refuses a feed or transcript topic that keeps less. Identity and
 configuration topics stay forever. `wherry operator check` reports a topic whose
 retention drops below its bound, a pool topic whose timestamp type is not
 `LogAppendTime`, and a task or events topic without the hourly
 `segment.ms`, `cleanup.policy=delete` or `retention.bytes=-1`, or with more
-than one partition. `pool apply` refuses a task or events topic with more
+than one partition. `apply --pool` refuses a task or events topic with more
 than one partition; partitions cannot be removed, so recreate the pool's topics.
 
 A tenant transcript topic whose retention is shorter than its feed's loses an
@@ -321,12 +345,12 @@ the broker's record limit bounds what a pool can carry. The Kafka cluster
 must allow a topic `max.message.bytes` of 2 MiB (2097152): every tenant
 feed and transcript topic has it, and receivers batch up to it. A result
 names each output the run returned, so the largest result is a
-1259793-byte record batch, over a broker's default limit. `tenant add` creates a tenant's feed and transcript topic at 2 MiB, and
-`pool apply` sets existing ones to it. A
+1259793-byte record batch, over a broker's default limit. `add --tenant` creates a tenant's feed and transcript topic at 2 MiB, and
+`apply --pool` sets existing ones to it. A
 cluster policy that refuses the setting fails the command, and
 `wherry operator check` reports a tenant topic below 2 MiB.
 
-`pool apply` reads
+`apply --pool` reads
 `message.max.bytes` from every broker and `max.message.bytes` from the
 pool's task topics and its tenants' feeds and transcript topics, records the
 task topics' lowest record limit in the pool's terms, the brokers' and the
@@ -348,13 +372,13 @@ below the brokers' default `message.max.bytes` of 1048588, so the host's
 batch is the task topics' limit with brokers and the topics at their
 defaults. Raising `message.max.bytes` or a task
 topic's `max.message.bytes` leaves the limit there, and lowering either
-lowers it. Run `pool apply` after changing either, so the terms record the
+lowers it. Run `apply --pool` after changing either, so the terms record the
 new limit. An output chunk holds
 256 KiB whatever `output_limit` is, so `output_limit` spans as many records
 as it needs and the record limit does not bound it. A reply chunk is an
 output chunk, so the same holds for `reply_limit`.
 
-`tenant pool add` makes the same check with the new tenant's feed and
+`allow` makes the same check with the new tenant's feed and
 transcript topic counted.
 Lowering a broker or topic limit later can leave a pool's terms too large;
 [`wherry operator check`](#check-a-deployment) reports it. Receivers read
@@ -371,8 +395,8 @@ Prerequisites: the working directory
 1. Create the tenant and entitle it to a pool:
 
    ```sh
-   wherry operator tenant add acme
-   wherry operator tenant pool add acme build
+   wherry operator add --tenant acme
+   wherry operator allow --tenant acme --pool acme-agents
    ```
 
 2. When a pool has [S3 storage](operations-hosts.md#s3-storage), record the
@@ -380,7 +404,7 @@ Prerequisites: the working directory
    masked prompts or piped in:
 
    ```sh
-   wherry operator tenant storage acme
+   wherry operator storage --tenant acme
    ```
 
    Set a quota and a lifecycle rule on each pool's bucket. A run's receiver
@@ -397,7 +421,7 @@ Prerequisites: the working directory
 3. Add each host the tenant submits from:
 
    ```sh
-   wherry operator tenant host add acme laptop
+   wherry operator add --tenant acme --host laptop
    ```
 
    It prints the bundle's path and the command that installs it.
@@ -412,15 +436,19 @@ The host's user then runs `wherry host init <bundle>`, which places the
 bundle, registers the host key and writes the
 [client configuration](configuration-host.md#client-configuration) with a source
 for each credential the tenant's pools take, as in
-[Set up a host](install-host.md#_2-initialise-the-host).
+[Set up a host](install-host.md#_2-initialise-the-host). It also files a
+credential request for a password of the host's own: approve it, as in
+[Approve a host's credential request](#approve-a-host-s-credential-request).
+Until you do, the host logs in with the bundle's password.
 
-A tenant can be entitled to several pools; run `tenant pool add` once per pool.
+A tenant can be entitled to several pools; run `allow` once per pool.
 
-To rotate a host's Kafka password, replace a lost bundle or change the
-broker address a host uses, run `tenant host add` again with `--force`. It writes a
-new bundle over the old one, and the old password stops working at once, so
-the host is offline until its user puts the new bundle in place.
-`receiver apply RECEIVER --force` does the same for a receiver.
+To rotate a host's Kafka password, approve a request the host files
+([Approve a host's credential request](#approve-a-host-s-credential-request)).
+To replace a lost bundle, change the broker address a host uses, or end a
+password that may be known, revoke the host's password
+([Revoke a host's password](#revoke-a-host-s-password)).
+`apply --receiver <file> --force` gives the receiver named in `<file>` a new password and bundle.
 
 ## Add a receiver
 
@@ -443,12 +471,11 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    pins the Nomad plugin binary's SHA-256, its line in the release's
    verified `checksums.txt` ([Install plugins](operations-receivers.md#install-plugins)); a
    `broker:` line would give the receiver a broker address other than
-   `operator.yaml`'s. A single file at `receivers/nomad-1.yaml` in the
-   working directory, as [Receiver on Nomad](install-receiver-nomad.md#run-the-receiver-in-nomad) writes,
-   needs no `-f`:
+   `operator.yaml`'s. Write it as `receivers/nomad-1/` in the working
+   directory:
 
    ```
-   nomad-1/
+   receivers/nomad-1/
      receiver.yaml
      plugins/
        nomad/
@@ -461,7 +488,8 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    `receiver.yaml`:
 
    ```yaml
-   pool: build
+   name: nomad-1
+   pool: acme-agents
    plugin_sha256:
      nomad: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
    ```
@@ -531,13 +559,13 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    the record would hold them, writing nothing:
 
    ```sh
-   wherry operator receiver apply nomad-1 -f nomad-1 --dry-run
+   wherry operator apply --receiver receivers/nomad-1 --dry-run
    ```
 
 3. Add the receiver:
 
    ```sh
-   wherry operator receiver apply nomad-1 -f nomad-1
+   wherry operator apply --receiver receivers/nomad-1
    ```
 
 4. Deliver the bundle, `bundles/receivers/nomad-1.bundle`, to the receiver
@@ -588,7 +616,7 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
    profile container: credential "nomad-token" has no source in the receiver's configuration
    ```
 
-7. Check that `wherry operator receiver show nomad-1` reports
+7. Check that `wherry operator show --receiver nomad-1` reports
    `status: live`, which it does once the receiver's first advertisement is
    verified against its key topic. On a host of an entitled tenant,
    `wherry host receivers` shows the same status with each profile `ready=true`.
@@ -608,16 +636,16 @@ configuration, with a `plugin_sha256` pin for each plugin type, as
    plugin profile as the record would hold them, writing nothing:
 
    ```sh
-   wherry operator receiver apply nomad-1 -f nomad-1 --dry-run
+   wherry operator apply --receiver receivers/nomad-1 --dry-run
    ```
 
 2. Compare the output with what the receiver runs now, which
-   `wherry operator receiver show nomad-1` prints in the same format.
+   `wherry operator show --receiver nomad-1` prints in the same format.
 
 3. Record the configuration:
 
    ```sh
-   wherry operator receiver apply nomad-1 -f nomad-1
+   wherry operator apply --receiver receivers/nomad-1
    ```
 
 4. At its next configuration check, within 15 seconds, the receiver stops
@@ -627,12 +655,12 @@ configuration, with a `plugin_sha256` pin for each plugin type, as
    `wherry host receivers` shows it `live` with the new profiles.
 
 The password stays as it is. When the configuration's `broker` differs from
-the address in `bundles/receivers/nomad-1.bundle`, `receiver apply` rewrites
+the address in `bundles/receivers/nomad-1.bundle`, `apply --receiver` rewrites
 the bundle with the new address and the same password; deliver it to the
 receiver host before the old address stops working. Without the bundle in
-`bundles/receivers/`, `receiver apply` records nothing and fails;
-`receiver apply nomad-1 --force` writes a new bundle with a new password. Planned changes go
-through `receiver apply`, which drains with no window.
+`bundles/receivers/`, `apply --receiver` records nothing and fails;
+`apply --receiver receivers/nomad-1 --force` writes a new bundle with a new password. Planned changes go
+through `apply --receiver`, which drains with no window.
 
 To apply a change at once, restart the receiver through its platform, as
 with `kubectl rollout restart`, `nomad alloc restart` or
@@ -644,19 +672,138 @@ task adopts its job. When the new configuration renames a run's profile or
 changes its agent, the adopting receiver stops and purges the run's job and
 dispatches the run again.
 
+## Approve a host's credential request
+
+A host changes its Kafka password by request: it generates the password,
+keeps it, and sends a signed request holding its salted form to
+`wherry.requests`, which you approve. `wherry host init` files one when it
+installs a new bundle, and `wherry host rotate --scram` files one when the
+host's user runs it.
+
+Prerequisites: the operator's working directory.
+
+1. List the requests:
+
+   ```sh
+   wherry operator list requests
+   ```
+
+   Each line names the request ID, its tenant and host, and its state
+   ([`list requests`](commands.md#wherry-operator-list)).
+
+2. Approve a request, or every pending one, or reject one:
+
+   ```sh
+   wherry operator approve <id>
+   wherry operator approve --all
+   wherry operator reject <id>
+   ```
+
+   `approve` prints `approved <id>` for each request it approves.
+
+3. The host uses the new password from its next command, which prints
+   `credential <id> approved; now in use`. Nothing needs to be handed over.
+   A running `wherry host mcp` keeps its old password and is restarted by
+   the host's user after the approval.
+
+Run `approve` or `reject` often enough that undecided requests do not pile
+up: a request stays in `wherry.requests` until a pass decides it, and a
+request no pass decided within 7 days is recorded `expired` by the next
+`approve`.
+After `wherry host rotate --key` the host's pending request is not pending
+until the host's user sends it again under the new key with
+`wherry host rotate --scram`.
+
+When a pass does not finish an approval, it exits non-zero after the other
+requests. What to do depends on what it printed:
+
+| Output | Meaning | Next step |
+| --- | --- | --- |
+| an error, then `approval of <id> is still open; the upsert may still be applied, at any time and over a later approve or revoke of this host; run approve again, or, if the host is in doubt, revoke it` | The credential update timed out, lost its connection or was interrupted. The broker may still apply it, at any time ([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)). | Run `approve` again before anything else for that host: the next pass sets the same password and records the decision. If the host is in doubt, revoke its password. |
+| an error alone | The update was refused, or applied without its decision being recorded. The approval stays open. | Fix the cause and run `approve` again. An approval no pass can finish is closed by [`revoke`](#revoke-a-host-s-password). |
+| an error, then `run revoke for this host again` | The decision record was refused: a `revoke` or `remove --host` of the host ran from another copy of the operator directory meanwhile ([The operator lock](security.md#the-operator-lock)). | Run `revoke` for the host again, or `remove --host` again for a host being removed. |
+
+`reject` of a request whose approval has begun fails with `approval of <id>
+has begun; run approve to finish it`: run `approve`, or close the approval with
+`revoke`. A host that connects with its requested password while an approval
+is under way prints `approval of <id> is in progress`; run `approve` to finish
+it. Never interrupt an `approve` ([Concurrent operator commands](#concurrent-operator-commands)).
+A pass that stops for any reason, the machine's included, leaves its approval
+open; the next `approve` finishes it, so run that before anything else for
+the host.
+
+## Revoke a host's password
+
+`revoke` gives a live host a new random password and a new enrolment, and
+writes its bundle. Use it to replace a lost bundle, to change the broker
+address in a host's bundle, to end a password that may be known, to close an
+approval no pass can finish, and to enrol a host that has no credential ID.
+To keep a host out for good, [remove it](#revoke-a-host-or-receiver).
+
+Prerequisites: the broker settings in [Prepare Kafka](#prepare-kafka), with
+`connections.max.reauth.ms` bounded, and the operator's working directory.
+
+1. Revoke the host's password:
+
+   ```sh
+   wherry operator revoke --tenant acme --host laptop
+   ```
+
+   It records the reset, sets a random password, checks that every broker the
+   cluster metadata lists accepts it, waits `connections.max.reauth.ms` for the
+   sessions opened with the old password to end, checks again, and writes the
+   bundle ([`revoke`](commands.md#wherry-operator-revoke)). On success it
+   prints:
+
+   ```
+   wrote bundles/hosts/acme/laptop.bundle; hand it to the host, where wherry host init laptop.bundle installs it
+   a session opened with an old password during the wait can last up to <duration> more
+   ```
+
+   The second line bounds a session that opened during the wait.
+
+2. Hand the bundle to the host's user over a channel you trust. The host is
+   offline until its user runs `wherry host init laptop.bundle`, which files a
+   credential request at once.
+
+3. Approve that request, as in
+   [Approve a host's credential request](#approve-a-host-s-credential-request).
+
+When `revoke` fails, it records no enrolment and writes no bundle:
+
+| Output | Meaning | Next step |
+| --- | --- | --- |
+| `the password revoke set is refused after its wait: an upsert from an earlier command was applied after it, and an old password may work; run revoke again` | An upsert an earlier `approve` or `revoke` of the host sent was applied over this one's, and the password it carries may log in. | Run `revoke` again. |
+| `probe incomplete: <error>` | A broker still refused the new password after 2 minutes, or could not be reached. | Check the broker connection, then run `revoke` again. |
+| `connections.max.reauth.ms is unbounded, so revoke cannot complete` | A broker sets no bound on sessions; nothing was changed. | Set `connections.max.reauth.ms` on the brokers ([Prepare Kafka](#prepare-kafka)), then run `revoke` again. |
+
+A `revoke` that stops at any step, interrupted or on an error, leaves the host
+with no credential ID and perhaps a password that no longer works: run it
+again, which starts over with a new password. When the stopped run's upsert
+reaches the broker after the re-run's, the re-run fails with the first line
+above, or its bundle does not log in; run `revoke` once more. A host whose
+commands fail with `neither the bundle password nor the requested one is
+accepted; ask the operator to revoke and re-enrol this host` needs the same:
+revoke its password and hand over the new bundle.
+
+`revoke` does not change the host key. For a host key that may be
+compromised, remove the host instead.
+
 ## Revoke a host or receiver
 
 Prerequisites: the broker settings in [Prepare Kafka](#prepare-kafka), and
-the operator's working directory. Other operator commands can run
+the operator's working directory. `remove --host` holds the
+[operator lock](#concurrent-operator-commands), so an `approve`, `reject`,
+`revoke` or other removal waits for it. Commands that take no lock can run
 meanwhile: the revocation deletes again, after its membership end record,
-any credential or ACL a [concurrent command](#concurrent-operator-commands)
-restored.
+any credential or ACL one of them restored. A host's removal closes, void, an
+approval an `approve` left unfinished, and does not wait for one.
 
 1. Run the revocation:
 
    ```sh
-   wherry operator tenant host remove alice laptop
-   wherry operator receiver remove nomad-1
+   wherry operator remove --tenant alice --host laptop
+   wherry operator remove --receiver nomad-1
    ```
 
    The command prints one line per
@@ -664,7 +811,7 @@ restored.
    `step=<n> complete=<bool> name=<name>`. The wait in step 5 is usually the
    longest, so before it the command prints
    `step=5 started name=wait until=<time>`, the UTC time the wait ends;
-   `--wait DURATION` lengthens it, must be positive, and is
+   `--timeout <duration>` lengthens it, must be positive, and is
    refused below the broker-derived minimum. Once the six steps are
    complete, the command deletes the principal's bundle from `bundles/`:
    its password can never log in again.
@@ -677,8 +824,12 @@ restored.
    stale command can restore wherry-managed grants, which the next pass
    deletes again. A run that failed before step 2 may have left the
    principal's grants, and the run again deletes them. Step 3 already retries for up to 2 minutes while a
-   broker still authorises the principal. The bundle stays until a run
+   broker still authorises the principal. When the random password of an
+   interrupted run reaches the broker after the next run's, that run's step 3
+   fails; run the command once more. The bundle stays until a run
    completes; a run that finds the principal already ended deletes it.
+   Until a host's removal completes, `add --host` of it fails with `host is
+   being removed; run remove --host again`.
 
 3. For a receiver, rotate at its source each credential of the runs it
    opened and, when it held its pool's key as key custodian, of every run
@@ -717,7 +868,7 @@ deletes them again.
    has acknowledged the suspension; after that no new start opens:
 
    ```sh
-   wherry operator pool suspend build
+   wherry operator suspend --pool acme-agents
    ```
 
 2. Revoke the suspect receiver, as in
@@ -725,7 +876,7 @@ deletes them again.
    the hard stop for a receiver:
 
    ```sh
-   wherry operator receiver remove nomad-1
+   wherry operator remove --receiver nomad-1
    ```
 
 3. When the revoked receiver was the pool's key custodian, wait for a new
@@ -739,7 +890,7 @@ deletes them again.
    `custodian: published pool <pool> key <id> (<reason>)` log lines:
 
    ```sh
-   wherry operator pool rotate-key build --suspect-key <kid> --suspect-key <kid>
+   wherry operator rotate --pool acme-agents --suspect-key <kid> --suspect-key <kid>
    ```
 
    The command refuses a pool that is not suspended. It waits up to 5
@@ -758,7 +909,7 @@ deletes them again.
 5. Rotate each listed credential at its issuer, as in
    [Rotate a pool's credential](security.md#rotate-a-pool-s-credential).
 
-6. Tenants cancel the listed runs with `wherry cancel RUN_ID`. A run
+6. Tenants cancel the listed runs with `wherry cancel <run-id>`. A run
    cancelled while the pool is suspended ends `TASK_STATE_CANCELED` when a
    receiver claims it after the resume, without opening its envelope. A run
    to run again is resubmitted with `wherry submit` once the pool resumes,
@@ -767,7 +918,7 @@ deletes them again.
 7. Resume the pool, last:
 
    ```sh
-   wherry operator pool resume build
+   wherry operator resume --pool acme-agents
    ```
 
 A drain of the key custodian while the pool is suspended keeps its keys to
@@ -834,6 +985,16 @@ than this release knows, a later release wrote it and the error says to
 `wherry.operator`, and the deployment needs a reset: `wherry.operator` is
 append-only and read from offset 0, so no record on it can be passed over.
 
+A record that decodes but that no reader can apply stops every reader the
+same way and needs the same reset. An `approve` and a `revoke` or removal of
+the same host run from two copies of the operator directory at once, which
+the [operator lock](security.md#the-operator-lock) does not see, can leave
+one:
+
+```
+credential record at offset <n> is for an approval that was not open: two operator directories wrote to this deployment at once; reset the deployment
+```
+
 No `wherry` command reads state while this holds, so the reset works on the
 platform and on Kafka directly.
 
@@ -844,11 +1005,11 @@ platform and on Kafka directly.
    their deadlines.
 3. As the super user, delete what `wherry operator` created: every topic whose
    name starts with `wherry.`, including `wherry.operator`, as
-   [Kafka resources](design.md#kafka-resources) lists them; the share groups
-   and consumer groups on those topics; every ACL and SCRAM credential of a
+   [Kafka resources](design.md#kafka-resources) lists them; the groups whose
+   names start with `p-`; every ACL and SCRAM credential of a
    principal named `wherry.rcv.<receiver>` or `wherry.tnt.<tenant>.<host>`;
    and the client quotas set on the `wherry.tnt.` principals. Keep the super
-   user, `wherry.operator` and its ACLs.
+   user, the `wherry.operator` principal and its ACLs.
 4. Run [`wherry operator init`](#set-up-wherry-operator) again, which
    creates `wherry.operator`, then set the deployment
    up again from [Create a pool](#create-a-pool), applying the kept files in
@@ -861,15 +1022,17 @@ Run one operator command at a time.
 
 To onboard a tenant:
 
-1. Run `wherry operator tenant add acme`.
-2. Run `wherry operator tenant pool add acme build`.
-3. Run `wherry operator tenant storage acme` when a pool has storage.
-4. Run `wherry operator tenant host add acme laptop`.
+1. Run `wherry operator add --tenant acme`.
+2. Run `wherry operator allow --tenant acme --pool acme-agents`.
+3. Run `wherry operator storage --tenant acme` when a pool has storage.
+4. Run `wherry operator add --tenant acme --host laptop`.
 5. Deliver the bundle over a channel you trust.
 6. Run `wherry host init laptop.bundle` on the host.
+7. Approve the request `host init` filed: find its ID with
+   `wherry operator list requests`, then run `wherry operator approve <id>`.
 
 Collect results before removing an entitlement.
-`wherry operator tenant pool remove acme build` withdraws the hosts' pool access.
+`wherry operator deny --tenant acme --pool acme-agents` withdraws the hosts' pool access.
 Hosts lose access to those runs through `status`, `result` and `logs`.
 They also lose the ability to cancel them.
 A command whose state load overlaps removal can fail while reading receiver keys.
@@ -877,9 +1040,9 @@ Run the next command with fresh state.
 
 To offboard:
 
-1. Remove one host with `wherry operator tenant host remove acme laptop`.
+1. Remove one host with `wherry operator remove --tenant acme --host laptop`.
    This waits for the broker-derived revocation minimum.
-2. To remove the whole tenant, run `wherry operator tenant remove acme`.
+2. To remove the whole tenant, run `wherry operator remove --tenant acme`.
    This ends all entitlements before revoking the hosts.
    Host revocations include the broker-derived wait.
    The command removes the tenant's bundle directory after successful removal.

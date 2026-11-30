@@ -22,29 +22,64 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// operatorUsage is each operator command's usage, under "" the operator's.
+// operatorUsage is each operator verb's usage, under "" the operator's. A verb with several forms lists them with |.
 var operatorUsage = map[string]string{
-	"":                    "usage: wherry operator <init|pool apply|tenant add|tenant list|tenant storage|tenant pool add|tenant pool remove|tenant host add|tenant host refresh|tenant host remove|tenant remove|pool suspend|pool resume|pool rotate-key|receiver apply|receiver show|receiver remove|check|view> [--dir DIR]",
-	"init":                "usage: wherry operator init [--dir DIR] [--broker ADDR] [--super-user NAME --super-user-password @FILE|@-] [--super-user-mechanism SCRAM-SHA-512|SCRAM-SHA-256] [--ca-cert PEM|@FILE|@-]",
-	"pool apply":          "usage: wherry operator pool apply NAME [-f PATH] [--dry-run]",
-	"tenant add":          "usage: wherry operator tenant add TENANT",
-	"tenant list":         "usage: wherry operator tenant list",
-	"tenant storage":      "usage: wherry operator tenant storage TENANT [-]",
-	"tenant remove":       "usage: wherry operator tenant remove TENANT",
-	"tenant pool add":     "usage: wherry operator tenant pool add TENANT POOL",
-	"tenant pool remove":  "usage: wherry operator tenant pool remove TENANT POOL",
-	"pool suspend":        "usage: wherry operator pool suspend POOL",
-	"pool resume":         "usage: wherry operator pool resume POOL",
-	"pool rotate-key":     "usage: wherry operator pool rotate-key POOL [--suspect-key KID]...",
-	"receiver apply":      "usage: wherry operator receiver apply NAME [-f PATH] [--dry-run] | NAME --force",
-	"receiver show":       "usage: wherry operator receiver show ID",
-	"receiver remove":     "usage: wherry operator receiver remove RECEIVER [--wait DURATION]",
-	"tenant host add":     "usage: wherry operator tenant host add TENANT HOST [--force]",
-	"tenant host refresh": "usage: wherry operator tenant host refresh TENANT HOST",
-	"tenant host remove":  "usage: wherry operator tenant host remove TENANT HOST [--wait DURATION]",
-	"check":               "usage: wherry operator check",
-	"view":                "usage: wherry operator view [--dir DIR] [--window 24h] [--port N] [--external-url URL]",
+	"":        "usage: wherry operator <init|check|view|list|show|apply|add|remove|allow|deny|suspend|resume|rotate|approve|reject|revoke|storage> [--dir <dir>]",
+	"init":    "usage: wherry operator init [--dir <dir>] [--broker <addr>] [--super-user <name> --super-user-password @<file>|@-] [--super-user-mechanism SCRAM-SHA-512|SCRAM-SHA-256] [--ca-cert <pem>|@<file>|@-]",
+	"check":   "usage: wherry operator check",
+	"view":    "usage: wherry operator view [--dir <dir>] [--window 24h] [--port <n>] [--external-url <url>]",
+	"list":    "usage: wherry operator list tenants|pools|receivers|requests | list hosts [--tenant <tenant>]",
+	"show":    "usage: wherry operator show --receiver <receiver>",
+	"apply":   "usage: wherry operator apply --pool <file> [--dry-run] | apply --receiver <file> [--dry-run] | apply --receiver <file> --force",
+	"add":     "usage: wherry operator add --tenant <tenant> | add --tenant <tenant> --host <host>",
+	"remove":  "usage: wherry operator remove --tenant <tenant> | remove --tenant <tenant> --host <host> [--timeout <duration>] | remove --receiver <receiver> [--timeout <duration>]",
+	"allow":   "usage: wherry operator allow --tenant <tenant> --pool <pool>",
+	"deny":    "usage: wherry operator deny --tenant <tenant> --pool <pool>",
+	"suspend": "usage: wherry operator suspend --pool <pool>",
+	"resume":  "usage: wherry operator resume --pool <pool>",
+	"rotate":  "usage: wherry operator rotate --pool <pool> [--suspect-key <kid>]... | rotate --tenant <tenant> --host <host> --storage",
+	"approve": "usage: wherry operator approve <id>|--all",
+	"reject":  "usage: wherry operator reject <id>",
+	"revoke":  "usage: wherry operator revoke --tenant <tenant> --host <host>",
+	"storage": "usage: wherry operator storage --tenant <tenant> [-]",
 }
+
+// operatorForm is one form of a verb: the resource flags it takes, sorted, the other options allowed beside --dir, and
+// the one of them the form needs, which says what a verb spanning several things acts on.
+type operatorForm struct {
+	resources []string
+	options   []string
+	required  string
+}
+
+// operatorForms are each verb's forms. A verb's resource flags are matched against them as a set, so a missing, extra
+// or mixed resource flag fits no form and is the verb's usage error; an option outside the matched form is refused by
+// name. list takes --tenant for hosts alone, which operatorArgs checks against the kind.
+var operatorForms = map[string][]operatorForm{
+	"init":    {{options: []string{"broker", "super-user", "super-user-password", "super-user-mechanism", "ca-cert"}}},
+	"check":   {{}},
+	"view":    {{options: []string{"window", "port", "external-url"}}},
+	"list":    {{}, {resources: []string{"tenant"}}},
+	"show":    {{resources: []string{"receiver"}}},
+	"apply":   {{resources: []string{"pool"}, options: []string{"dry-run"}}, {resources: []string{"receiver"}, options: []string{"dry-run", "force"}}},
+	"add":     {{resources: []string{"tenant"}}, {resources: []string{"host", "tenant"}}},
+	"remove":  {{resources: []string{"tenant"}}, {resources: []string{"host", "tenant"}, options: []string{"timeout"}}, {resources: []string{"receiver"}, options: []string{"timeout"}}},
+	"allow":   {{resources: []string{"pool", "tenant"}}},
+	"deny":    {{resources: []string{"pool", "tenant"}}},
+	"suspend": {{resources: []string{"pool"}}},
+	"resume":  {{resources: []string{"pool"}}},
+	"rotate":  {{resources: []string{"pool"}, options: []string{"suspect-key"}}, {resources: []string{"host", "tenant"}, options: []string{"storage"}, required: "storage"}},
+	"approve": {{options: []string{"all"}}},
+	"reject":  {{}},
+	"revoke":  {{resources: []string{"host", "tenant"}}},
+	"storage": {{resources: []string{"tenant"}}},
+}
+
+// operatorResources are the resource flags, each naming one object of its kind.
+var operatorResources = []string{"host", "pool", "receiver", "tenant"}
+
+// listKinds are what list takes positionally.
+var listKinds = []string{"tenants", "pools", "receivers", "hosts", "requests"}
 
 func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	// Each command's first dial is inside it, so a broker certificate the connection does not trust is explained here,
@@ -53,11 +88,15 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	ca := operator.CASetting{File: "operator.yaml"}
 	defer func() { err = operator.ExplainUnknownAuthority(err, ca) }()
 	pos, options, err := operatorArgs(args)
-	if len(pos) > 0 && operatorUsage[operatorCommand(pos)] == "" {
+	if len(pos) > 0 && operatorUsage[pos[0]] == "" {
 		return errors.New("unknown operator command")
 	}
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(stderr, cmp.Or(operatorUsage[operatorCommand(pos)], operatorUsage[""]))
+		if len(pos) > 0 {
+			fmt.Fprintln(stderr, operatorUsage[pos[0]])
+		} else {
+			fmt.Fprintln(stderr, operatorUsage[""])
+		}
 	}
 	if err != nil {
 		return err
@@ -65,16 +104,21 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	if len(pos) == 0 {
 		return errors.New(operatorUsage[""])
 	}
-	if _, ok := operatorUsage[operatorCommand(pos)]; !ok {
-		return errors.New("unknown operator command")
+	command := pos[0]
+	switch {
+	case command == "list" && len(pos) == 2 && slices.Contains(listKinds, pos[1]):
+	case command == "approve" && len(pos) == 2 && options["all"] == "":
+	case command == "reject" && len(pos) == 2:
+	case command == "approve" && len(pos) == 1 && options["all"] != "":
+	case command == "storage" && (len(pos) == 1 || (len(pos) == 2 && pos[1] == "-")):
+	case command != "list" && command != "storage" && len(pos) == 1:
+	default:
+		return errors.New(operatorUsage[command])
 	}
 	dir := cmp.Or(options["dir"], ".")
 	ca.File = filepath.Join(dir, ca.File)
 	ctx := context.Background()
-	if pos[0] == "init" {
-		if len(pos) != 1 {
-			return errors.New(operatorUsage["init"])
-		}
+	if command == "init" {
 		return operatorInit(ctx, dir, options, stderr)
 	}
 	service, config, err := operatorService(dir)
@@ -88,76 +132,88 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			fmt.Fprintln(stderr, "wherry: tracing:", err)
 		}
 	}()
-	command := operatorCommand(pos)
+	pool, receiver, tenant, host := options["pool"], options["receiver"], options["tenant"], options["host"]
+	// One operator pass, revoke or removal at a time; a receiver's removal orders against none of them.
+	if command == "approve" || command == "reject" || command == "revoke" || command == "remove" && receiver == "" {
+		release, err := lockOperator(filepath.Join(dir, "operator.lock"), command, args, stderr)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	switch command {
-	case "pool apply":
-		if len(pos) != 3 {
-			return errors.New(operatorUsage[command])
-		}
+	case "apply":
 		_, dryRun := options["dry-run"]
-		path, directory, err := objectFile(ctx, dir, "pools", pos[2], options, dryRun, stderr, poolFields, promptPool)
-		if err != nil {
-			return err
-		}
-		terms, err := readPoolConfig(path, directory)
-		if err != nil {
-			return err
-		}
-		return service.PoolApply(ctx, pos[2], terms, dryRun)
-	case "receiver apply":
-		_, force := options["force"]
-		_, dryRun := options["dry-run"]
-		if len(pos) != 3 {
-			return errors.New(operatorUsage[command])
-		}
-		var path string
-		var directory bool
-		var config operator.ReceiverConfig
-		if !force {
-			path, directory, err = objectFile(ctx, dir, "receivers", pos[2], options, dryRun, stderr, receiverFields, func(q *questions) (any, error) {
-				state, err := service.LoadState(q.ctx)
-				if err != nil {
-					return nil, err
-				}
-				return promptReceiver(q, pos[2], state, service.Broker)
-			})
+		if pool != "" {
+			path, directory, err := objectFile(ctx, dir, "pools", pool, dryRun, stderr, poolFields, promptPool)
 			if err != nil {
 				return err
 			}
+			config, err := readPoolConfig(path, directory)
+			if err != nil {
+				return err
+			}
+			return service.PoolApply(ctx, config.Name, config.Terms, dryRun)
+		}
+		_, force := options["force"]
+		prompt := func(q *questions, name string) (any, error) {
+			state, err := service.LoadState(q.ctx)
+			if err != nil {
+				return nil, err
+			}
+			return promptReceiver(q, name, state, service.Broker)
+		}
+		if force {
+			prompt = nil
+		}
+		path, directory, err := objectFile(ctx, dir, "receivers", receiver, dryRun, stderr, receiverFields, prompt)
+		if err != nil {
+			return err
+		}
+		var config operator.ReceiverConfig
+		if force {
+			head, err := readReceiverHead(path, directory)
+			if err != nil {
+				return err
+			}
+			config.Receiver, config.Broker = head.Name, head.Broker
+		} else {
 			config, err = readReceiverConfig(path, directory)
 			if err != nil {
 				return err
 			}
 		}
+		receiver = config.Receiver
 		state, err := service.LoadState(ctx)
 		if err != nil {
 			return err
 		}
-		current, exists := state.Receivers[pos[2]]
-		bundle, err := bundlePath(dir, "receivers", false, pos[2])
+		current, exists := state.Receivers[receiver]
+		bundle, err := bundlePath(dir, "receivers", false, receiver)
 		if err != nil {
 			return err
 		}
 		if force {
-			if !exists || options["f"] != "" || dryRun {
-				return errors.New("usage: wherry operator receiver apply NAME --force: --force gives an existing receiver a new password and bundle only")
+			if !exists || dryRun {
+				return errors.New("usage: wherry operator apply --receiver <file> --force: --force gives an existing receiver a new password and bundle only")
 			}
-			broker := service.Broker
-			if current, err := operator.ReadBundle(bundle); err == nil {
-				broker = current.Broker
+			broker := config.Broker
+			if broker == "" {
+				if currentBundle, readErr := operator.ReadBundle(bundle); readErr == nil {
+					broker = currentBundle.Broker
+				} else {
+					broker = service.Broker
+				}
 			}
-			if kept, err := readReceiverConfig(filepath.Join(dir, "receivers", pos[2]+".yaml"), false); err == nil && kept.Broker != "" {
-				broker = kept.Broker
-			}
-			if _, err := bundlePath(dir, "receivers", true, pos[2]); err != nil {
+			if _, err := bundlePath(dir, "receivers", true, receiver); err != nil {
 				return err
 			}
-			if err := service.ReceiverReissue(ctx, pos[2], broker, bundle); err != nil {
+			if err := service.ReceiverReissue(ctx, receiver, broker, bundle); err != nil {
 				return err
 			}
 			return receiverBundleNext(stdout, "wrote", bundle, "start")
 		}
-		config.Receiver, config.Broker = pos[2], cmp.Or(config.Broker, service.Broker)
+		config.Broker = cmp.Or(config.Broker, service.Broker)
 		if exists && config.Pool != "" && config.Pool != current.Pool {
 			return errors.New("receiver cannot move pool")
 		}
@@ -173,14 +229,14 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := receiverLocalFile(ctx, dir, pos[2], path, directory, dryRun, stderr, config); err != nil {
+		if err := receiverLocalFile(ctx, dir, receiver, path, directory, dryRun, stderr, config); err != nil {
 			return err
 		}
 		if dryRun {
 			return showReceiver(stdout, recorded, nil)
 		}
 		// The bundle directories are made, or hardened to 0700, only once both configurations have passed their checks.
-		if _, err := bundlePath(dir, "receivers", true, pos[2]); err != nil {
+		if _, err := bundlePath(dir, "receivers", true, receiver); err != nil {
 			return err
 		}
 		if exists {
@@ -195,7 +251,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			}
 			// A kept bundle of another principal would be rewritten as this receiver's and handed to it; refused before
 			// the record changes, as a host refresh refuses one.
-			if principal := operator.ReceiverPrincipal(pos[2]); kept.Principal != principal {
+			if principal := operator.ReceiverPrincipal(receiver); kept.Principal != principal {
 				return fmt.Errorf("%s is the bundle of %s, not of %s", bundle, kept.Principal, principal)
 			}
 			if _, err := service.ReceiverUpdate(ctx, config, false); err != nil {
@@ -211,167 +267,143 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			return err
 		}
 		return receiverBundleNext(stdout, "wrote", bundle, "start")
-
-	case "receiver show":
-		if len(pos) != 3 {
-			return errors.New(operatorUsage[command])
-		}
+	case "show":
 		state, err := service.LoadState(ctx)
 		if err != nil {
 			return err
 		}
-		config, ok := state.Receivers[pos[2]]
+		config, ok := state.Receivers[receiver]
 		if !ok {
 			return errors.New("no receiver by that name")
 		}
-		liveness, err := readReceiverLiveness(ctx, service, state, pos[2])
+		liveness, err := readReceiverLiveness(ctx, service, state, receiver)
 		if err != nil {
 			return err
 		}
 		return showReceiver(stdout, config, liveness)
-	case "tenant add":
-		if len(pos) != 3 {
-			return errors.New(operatorUsage[command])
+	case "add":
+		if host == "" {
+			return service.TenantAdd(ctx, tenant)
 		}
-		return service.TenantAdd(ctx, pos[2])
-	case "tenant storage":
+		bundle, err := bundlePath(dir, "hosts", true, tenant, host)
+		if err != nil {
+			return err
+		}
+		if err := service.HostAdd(ctx, tenant, host, bundle); err != nil {
+			return err
+		}
+		return hostBundleNext(stdout, "wrote", bundle)
+	case "storage":
 		// A trailing - takes the pair from standard input.
-		if len(pos) != 3 && !(len(pos) == 4 && pos[3] == "-") {
-			return errors.New(operatorUsage[command])
-		}
-		return tenantStorage(ctx, service, dir, pos[2], len(pos) == 4, stdout, stderr)
-	case "tenant list":
-		if len(pos) != 2 {
-			return errors.New(operatorUsage[command])
+		return tenantStorage(ctx, service, dir, tenant, len(pos) == 2, stdout, stderr)
+	case "list":
+		if pos[1] == "requests" {
+			return service.ListRequests(ctx, time.Now(), stdout)
 		}
 		state, err := service.LoadState(ctx)
 		if err != nil {
 			return err
 		}
-		for _, tenant := range slices.Sorted(maps.Keys(state.Tenants)) {
-			if state.Tenants[tenant] {
-				continue
-			}
-			fmt.Fprintln(stdout, tenant)
-			for _, pool := range slices.Sorted(maps.Keys(state.Entitlements[tenant])) {
-				fmt.Fprintf(stdout, "  pool %s\n", pool)
-			}
-			for _, principal := range slices.Sorted(maps.Keys(state.Hosts)) {
-				host := state.Hosts[principal]
-				if host.Tenant == tenant && !state.Ended[principal] && !state.Revoking[principal] {
-					fmt.Fprintf(stdout, "  host %s\n", host.Name)
-				}
-			}
-		}
-		return nil
-	case "tenant pool add", "tenant pool remove":
-		if len(pos) != 5 {
-			return errors.New(operatorUsage[command])
-		}
+		return listState(stdout, state, pos[1], tenant)
+	case "allow", "deny":
 		state, err := service.LoadState(ctx)
 		if err != nil {
 			return err
 		}
-		entitled := state.Entitlements[pos[3]][pos[4]]
-		if pos[2] == "add" {
-			err = service.TenantPoolAdd(ctx, pos[3], pos[4])
+		entitled := state.Entitlements[tenant][pool]
+		if command == "allow" {
+			err = service.TenantPoolAdd(ctx, tenant, pool)
 			if err == nil && entitled {
 				fmt.Fprintln(stdout, "already entitled")
 			}
 		} else {
-			err = service.TenantPoolRemove(ctx, pos[3], pos[4])
+			err = service.TenantPoolRemove(ctx, tenant, pool)
 			if err == nil && !entitled {
 				fmt.Fprintln(stdout, "not entitled")
 			}
 		}
 		return err
-	case "tenant remove":
-		if len(pos) != 3 {
-			return errors.New(operatorUsage[command])
-		}
-		if !wire.ValidName(pos[2]) {
-			return errors.New("invalid tenant name")
-		}
-		if err := service.TenantRemove(ctx, pos[2]); err != nil {
-			return err
-		}
-		if err := os.RemoveAll(filepath.Join(dir, "bundles", "hosts", pos[2])); err != nil {
-			return err
-		}
-		fmt.Fprintln(stdout, "done")
-		return nil
-	case "pool suspend", "pool resume":
-		if len(pos) != 3 {
-			return errors.New(operatorUsage[command])
-		}
-		outcome, err := service.PoolSuspendAcknowledged(ctx, pos[2], pos[1] == "suspend", stderr)
+	case "suspend", "resume":
+		outcome, err := service.PoolSuspendAcknowledged(ctx, pool, command == "suspend", stderr)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, outcome)
 		return nil
-	case "pool rotate-key":
-		if len(pos) != 3 {
-			return errors.New(operatorUsage[command])
+	case "rotate":
+		if host != "" {
+			// The bundle must already be kept, so no directory is made.
+			bundle, err := bundlePath(dir, "hosts", false, tenant, host)
+			if err != nil {
+				return err
+			}
+			changed, err := service.HostRefresh(ctx, tenant, host, bundle)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				fmt.Fprintf(stdout, "%s is current\n", bundle)
+				return nil
+			}
+			return hostBundleNext(stdout, "refreshed", bundle)
 		}
 		var suspects []string
 		if options["suspect-key"] != "" {
 			suspects = strings.Split(options["suspect-key"], "\n")
 		}
-		report, err := service.PoolRotateKey(ctx, pos[2], suspects, stderr)
+		report, err := service.PoolRotateKey(ctx, pool, suspects, stderr)
 		if err != nil {
 			return err
 		}
-		writeRotateReport(stdout, pos[2], report, time.Now())
+		writeRotateReport(stdout, pool, report, time.Now())
 		return nil
-	case "tenant host add":
-		if len(pos) != 5 {
-			return errors.New(operatorUsage[command])
+	case "approve":
+		_, all := options["all"]
+		id := ""
+		if !all {
+			id = pos[1]
 		}
-		bundle, err := bundlePath(dir, "hosts", true, pos[3], pos[4])
+		return service.ApproveRequests(ctx, id, all, time.Now(), stdout)
+	case "reject":
+		return service.RejectRequest(ctx, pos[1], stdout)
+	case "revoke":
+		bundle, err := bundlePath(dir, "hosts", false, tenant, host)
 		if err != nil {
 			return err
 		}
-		_, force := options["force"]
-		if err := service.HostAdd(ctx, pos[3], pos[4], bundle, force); err != nil {
-			return err
-		}
-		return hostBundleNext(stdout, "wrote", bundle)
-	case "tenant host refresh":
-		if len(pos) != 5 {
-			return errors.New(operatorUsage[command])
-		}
-		// The bundle must already be kept, so no directory is made.
-		bundle, err := bundlePath(dir, "hosts", false, pos[3], pos[4])
+		wait, err := service.RevokeHostSCRAM(ctx, tenant, host, bundle)
 		if err != nil {
 			return err
 		}
-		changed, err := service.HostRefresh(ctx, pos[3], pos[4], bundle)
-		if err != nil {
+		if err := hostBundleNext(stdout, "wrote", bundle); err != nil {
 			return err
 		}
-		if !changed {
-			fmt.Fprintf(stdout, "%s is current\n", bundle)
+		fmt.Fprintf(stdout, "a session opened with an old password during the wait can last up to %s more\n", wait)
+		return nil
+	case "remove":
+		if host == "" && receiver == "" {
+			if !wire.ValidName(tenant) {
+				return errors.New("invalid tenant name")
+			}
+			if err := service.TenantRemove(ctx, tenant); err != nil {
+				return err
+			}
+			if err := os.RemoveAll(filepath.Join(dir, "bundles", "hosts", tenant)); err != nil {
+				return err
+			}
+			fmt.Fprintln(stdout, "done")
 			return nil
 		}
-		return hostBundleNext(stdout, "refreshed", bundle)
-	case "tenant host remove", "receiver remove":
-		if pos[0] == "tenant" && (len(pos) != 5) {
-			return errors.New(operatorUsage[command])
-		}
-		if pos[0] == "receiver" && len(pos) != 3 {
-			return errors.New(operatorUsage[command])
-		}
-		wait, err := time.ParseDuration(cmp.Or(options["wait"], "0s"))
+		timeout, err := time.ParseDuration(cmp.Or(options["timeout"], "0s"))
 		if err != nil {
 			return err
 		}
-		if _, given := options["wait"]; given && wait <= 0 {
-			return errors.New("--wait must be positive; omit it to compute the safe wait from the broker's timeouts")
+		if _, given := options["timeout"]; given && timeout <= 0 {
+			return errors.New("--timeout must be positive; omit it to compute the safe wait from the broker's timeouts")
 		}
-		topic := operator.ReceiverTopic(pos[2])
-		if pos[0] == "tenant" {
-			topic = operator.HostTopic(pos[3], pos[4])
+		topic := operator.ReceiverTopic(receiver)
+		if host != "" {
+			topic = operator.HostTopic(tenant, host)
 		}
 		probe := revocationProbe(service, topic)
 		// Each step is printed as it ends, and step 5 as it starts, so the wait shows as a wait and not a hang.
@@ -388,12 +420,12 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		}
 		var result operator.RevocationResult
 		var bundle string
-		if pos[0] == "tenant" {
-			result = service.RevokeHost(ctx, pos[3], pos[4], wait, probe, progress)
-			bundle, err = bundlePath(dir, "hosts", false, pos[3], pos[4])
+		if host != "" {
+			result = service.RevokeHost(ctx, tenant, host, timeout, probe, progress)
+			bundle, err = bundlePath(dir, "hosts", false, tenant, host)
 		} else {
-			result = service.RevokeReceiver(ctx, pos[2], wait, probe, progress)
-			bundle, err = bundlePath(dir, "receivers", false, pos[2])
+			result = service.RevokeReceiver(ctx, receiver, timeout, probe, progress)
+			bundle, err = bundlePath(dir, "receivers", false, receiver)
 		}
 		if !result.Complete {
 			return errors.New("revocation incomplete")
@@ -408,11 +440,15 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		}
 		return nil
 	case "check":
-		if len(pos) != 1 {
-			return errors.New(operatorUsage[command])
-		}
 		if err := service.Check(ctx); err != nil {
 			return err
+		}
+		state, err := service.LoadState(ctx)
+		if err != nil {
+			return err
+		}
+		for _, line := range operator.CredentialReport(state) {
+			fmt.Fprintln(stdout, line)
 		}
 		// What removal left is reported only once every check passes; leftovers are no failure.
 		leftovers, err := service.Leftovers(ctx)
@@ -421,13 +457,57 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		}
 		return writeLeftovers(stdout, leftovers)
 	case "view":
-		if len(pos) != 1 {
-			return errors.New(operatorUsage[command])
-		}
 		return operatorView(ctx, service, options, stdout, stderr)
 	default:
 		return errors.New("unknown operator command")
 	}
+}
+
+// listState prints the live objects of kind in state: tenants as each tenant's name over its entitled pools and live
+// hosts, hosts as each tenant's name over its live hosts, of tenant alone when given, and pools and receivers as one
+// name per line. A revoking host or receiver is not live.
+func listState(out io.Writer, state operator.State, kind, tenant string) error {
+	tenants := slices.Sorted(maps.Keys(state.Tenants))
+	if tenant != "" {
+		if ended, ok := state.Tenants[tenant]; !ok || ended {
+			return errors.New("no tenant by that name")
+		}
+		tenants = []string{tenant}
+	}
+	hosts := func(tenant string) {
+		for _, principal := range slices.Sorted(maps.Keys(state.Hosts)) {
+			host := state.Hosts[principal]
+			if host.Tenant == tenant && !state.Ended[principal] && !state.Revoking[principal] {
+				fmt.Fprintf(out, "  host %s\n", host.Name)
+			}
+		}
+	}
+	switch kind {
+	case "tenants", "hosts":
+		for _, tenant := range tenants {
+			if state.Tenants[tenant] {
+				continue
+			}
+			fmt.Fprintln(out, tenant)
+			if kind == "tenants" {
+				for _, pool := range slices.Sorted(maps.Keys(state.Entitlements[tenant])) {
+					fmt.Fprintf(out, "  pool %s\n", pool)
+				}
+			}
+			hosts(tenant)
+		}
+	case "pools":
+		for _, pool := range slices.Sorted(maps.Keys(state.Pools)) {
+			fmt.Fprintln(out, pool)
+		}
+	case "receivers":
+		for _, receiver := range slices.Sorted(maps.Keys(state.Receivers)) {
+			if principal := operator.ReceiverPrincipal(receiver); !state.Ended[principal] && !state.Revoking[principal] {
+				fmt.Fprintln(out, receiver)
+			}
+		}
+	}
+	return nil
 }
 
 // hostBundleNext prints that a host bundle was written or refreshed, as did, and the host init that installs it.
@@ -580,15 +660,39 @@ func integral(value any) any {
 func operatorArgs(args []string) ([]string, map[string]string, error) {
 	flags := flag.NewFlagSet("operator", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	for _, name := range []string{"f", "wait", "sha256", "dir", "broker", "super-user", "super-user-password", "super-user-mechanism", "ca-cert", "window", "port", "external-url"} {
+	for _, name := range []string{"file", "timeout", "dir", "broker", "super-user", "super-user-password", "super-user-mechanism", "ca-cert", "window", "port", "external-url"} {
 		flags.String(name, "", "")
 	}
 	var suspects []string
-	flags.Func("suspect-key", "", func(value string) error { suspects = append(suspects, value); return nil })
+	flags.Func("suspect-key", "", func(value string) error {
+		if value == "" {
+			return errors.New("a key id is required")
+		}
+		suspects = append(suspects, value)
+		return nil
+	})
 	flags.Bool("dry-run", false, "")
 	flags.Bool("force", false, "")
+	flags.Bool("storage", false, "")
+	flags.Bool("all", false, "")
+	// A resource flag names one object, so one given twice or empty fits no form.
+	resources := map[string]string{}
+	malformed := false
+	for _, name := range operatorResources {
+		flags.Func(name, "", func(value string) error {
+			if _, repeated := resources[name]; repeated || value == "" {
+				malformed = true
+			}
+			resources[name] = value
+			return nil
+		})
+	}
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
+		// A resource flag given last with no value is empty like one given as --name=, not the flag package's error.
+		if name, missing := strings.CutPrefix(err.Error(), "flag needs an argument: -"); missing && slices.Contains(operatorResources, name) && len(positional) > 0 && operatorUsage[positional[0]] != "" {
+			err = errors.New(operatorUsage[positional[0]])
+		}
 		return positional, nil, err
 	}
 	options := map[string]string{}
@@ -605,29 +709,29 @@ func operatorArgs(args []string) ([]string, map[string]string, error) {
 	if len(suspects) > 0 {
 		options["suspect-key"] = strings.Join(suspects, "\n")
 	}
-	command := operatorCommand(positional)
-	allowed := map[string]map[string]bool{
-		"init":           {"broker": true, "super-user": true, "super-user-password": true, "super-user-mechanism": true, "ca-cert": true},
-		"pool apply":     {"f": true, "dry-run": true},
-		"receiver apply": {"f": true, "dry-run": true, "force": true},
-		"receiver show":  {},
-		"tenant add":     {}, "tenant list": {}, "tenant storage": {}, "tenant remove": {}, "tenant pool add": {}, "tenant pool remove": {},
-		"pool suspend":        {},
-		"pool resume":         {},
-		"pool rotate-key":     {"suspect-key": true},
-		"tenant host add":     {"force": true},
-		"tenant host refresh": {},
-		"tenant host remove":  {"wait": true},
-		"receiver remove":     {"wait": true},
-		"check":               {},
-		"view":                {"window": true, "port": true, "external-url": true},
-	}[command]
-	if allowed != nil {
-		for _, name := range slices.Sorted(maps.Keys(options)) {
-			if !allowed[name] && name != "dir" {
-				return nil, nil, fmt.Errorf("unknown option --%s", name)
-			}
+	if len(positional) == 0 {
+		return positional, options, nil
+	}
+	verb := positional[0]
+	forms, known := operatorForms[verb]
+	if !known {
+		return positional, options, nil
+	}
+	given := slices.Sorted(maps.Keys(resources))
+	at := slices.IndexFunc(forms, func(form operatorForm) bool { return slices.Equal(form.resources, given) })
+	if malformed || at < 0 || (verb == "list" && len(given) > 0 && (len(positional) < 2 || positional[1] != "hosts")) {
+		return positional, nil, errors.New(operatorUsage[verb])
+	}
+	for _, name := range slices.Sorted(maps.Keys(options)) {
+		if !slices.Contains(forms[at].options, name) && !slices.Contains(given, name) && name != "dir" {
+			return nil, nil, fmt.Errorf("unknown option --%s", name)
 		}
+	}
+	if required := forms[at].required; required != "" && options[required] == "" {
+		return positional, nil, errors.New(operatorUsage[verb])
+	}
+	for name, value := range resources {
+		options[name] = value
 	}
 	return positional, options, nil
 }
@@ -641,6 +745,16 @@ func readYAML(path string, value any) error {
 		return err
 	}
 	return operator.DecodeYAML(encoded, value)
+}
+
+func validateObjectName(path, name string) error {
+	if name == "" {
+		return fmt.Errorf("%s: name is required", path)
+	}
+	if !wire.ValidName(name) {
+		return fmt.Errorf("%s: %q is not a valid name", path, name)
+	}
+	return nil
 }
 
 // receiverPlugin and receiverProfile are a plugin's and a profile's entries in a receiver config, in either form. A nil
@@ -669,6 +783,9 @@ func readReceiverConfig(path string, directory bool) (operator.ReceiverConfig, e
 		if err := readYAML(path, &file); err != nil {
 			return operator.ReceiverConfig{}, err
 		}
+		if err := validateObjectName(path, file.Name); err != nil {
+			return operator.ReceiverConfig{}, err
+		}
 		var plugins []plugin
 		for kind, value := range file.Plugins {
 			where := fmt.Sprintf("%s: plugins.%s", path, kind)
@@ -689,6 +806,9 @@ func readReceiverConfig(path string, directory bool) (operator.ReceiverConfig, e
 		receiverHead `yaml:",inline"`
 	}
 	if err := readYAML(filepath.Join(path, "receiver.yaml"), &receiver); err != nil {
+		return operator.ReceiverConfig{}, err
+	}
+	if err := validateObjectName(filepath.Join(path, "receiver.yaml"), receiver.Name); err != nil {
 		return operator.ReceiverConfig{}, err
 	}
 	kinds, err := os.ReadDir(filepath.Join(path, "plugins"))
@@ -727,6 +847,23 @@ func readReceiverConfig(path string, directory bool) (operator.ReceiverConfig, e
 		plugins = append(plugins, plugin{dir, kind.Name(), settings.Labels, settings.Config, profiles})
 	}
 	return receiverConfig(receiver.receiverHead, plugins)
+}
+
+// readReceiverHead reads a receiver file's head alone: apply --receiver PATH --force takes its name and broker and
+// applies nothing else.
+func readReceiverHead(path string, directory bool) (receiverHead, error) {
+	headPath := path
+	if directory {
+		headPath = filepath.Join(path, "receiver.yaml")
+	}
+	var file struct {
+		receiverHead `yaml:",inline"`
+		Plugins      map[string]any `yaml:"plugins"`
+	}
+	if err := readYAML(headPath, &file); err != nil {
+		return receiverHead{}, err
+	}
+	return file.receiverHead, validateObjectName(headPath, file.Name)
 }
 
 // plugin is a decoded plugin entry with the place it was read from, which errors name.
@@ -771,6 +908,7 @@ func readEntries[T any](dir string) ([]entry[T], error) {
 // receiverHead is a receiver config's pool, plugin pins and the broker address its bundle names, empty for the
 // operator's.
 type receiverHead struct {
+	Name         string            `yaml:"name"`
 	Pool         string            `yaml:"pool"`
 	PluginSHA256 map[string]string `yaml:"plugin_sha256"`
 	Broker       string            `yaml:"broker"`
@@ -778,7 +916,7 @@ type receiverHead struct {
 
 // receiverConfig merges plugin defaults into profiles in recorded order.
 func receiverConfig(head receiverHead, plugins []plugin) (operator.ReceiverConfig, error) {
-	config := operator.ReceiverConfig{Pool: head.Pool, PluginSHA256: head.PluginSHA256, Broker: head.Broker}
+	config := operator.ReceiverConfig{Receiver: head.Name, Pool: head.Pool, PluginSHA256: head.PluginSHA256, Broker: head.Broker}
 	if config.PluginSHA256 == nil {
 		config.PluginSHA256 = map[string]string{}
 	}
@@ -904,41 +1042,53 @@ func nullable(labels map[string]*string) map[string]any {
 	return values
 }
 
-func readPoolConfig(path string, directory bool) (operator.Terms, error) {
-	var terms operator.Terms
+type poolConfig struct {
+	Name           string `yaml:"name"`
+	operator.Terms `yaml:",inline"`
+}
+
+func readPoolConfig(path string, directory bool) (poolConfig, error) {
+	var config poolConfig
 	if !directory {
-		return terms, readYAML(path, &terms)
+		if err := readYAML(path, &config); err != nil {
+			return config, err
+		}
+		return config, validateObjectName(path, config.Name)
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return terms, err
+		return config, err
 	}
 	for _, entry := range entries {
 		if name := entry.Name(); !strings.HasPrefix(name, ".") && name != "pool.yaml" && name != "agents" {
-			return terms, fmt.Errorf("%s does not belong in a pool config directory", filepath.Join(path, name))
+			return config, fmt.Errorf("%s does not belong in a pool config directory", filepath.Join(path, name))
 		}
 	}
-	if err := readYAML(filepath.Join(path, "pool.yaml"), &terms); err != nil {
-		return terms, err
+	head := filepath.Join(path, "pool.yaml")
+	if err := readYAML(head, &config); err != nil {
+		return config, err
 	}
-	if len(terms.Agents) > 0 {
-		return terms, fmt.Errorf("%s: agents belong in %s", filepath.Join(path, "pool.yaml"), filepath.Join(path, "agents"))
+	if err := validateObjectName(head, config.Name); err != nil {
+		return config, err
+	}
+	if len(config.Agents) > 0 {
+		return config, fmt.Errorf("%s: agents belong in %s", head, filepath.Join(path, "agents"))
 	}
 	files, err := yamlFiles(filepath.Join(path, "agents"))
 	if err != nil {
-		return terms, err
+		return config, err
 	}
 	if len(files) == 0 {
-		return terms, fmt.Errorf("%s holds no agents", filepath.Join(path, "agents"))
+		return config, fmt.Errorf("%s holds no agents", filepath.Join(path, "agents"))
 	}
 	for _, file := range files {
 		var agent operator.AgentTerms
 		if err := readYAML(file, &agent); err != nil {
-			return terms, fmt.Errorf("%s: %w", file, err)
+			return config, fmt.Errorf("%s: %w", file, err)
 		}
-		terms.Agents = append(terms.Agents, agent)
+		config.Agents = append(config.Agents, agent)
 	}
-	return terms, nil
+	return config, nil
 }
 
 // yamlFiles lists dir's files in lexical order and rejects anything other
@@ -979,15 +1129,4 @@ var operatorKafka = func(broker, user, password string, roots *x509.CertPool) (*
 		return nil, fmt.Errorf("broker %w", err)
 	}
 	return kgo.NewClient(append(opts, kgo.FetchIsolationLevel(kgo.ReadCommitted()))...)
-}
-
-func operatorCommand(pos []string) string {
-	if len(pos) > 0 && (pos[0] == "init" || pos[0] == "check" || pos[0] == "view") {
-		return pos[0]
-	}
-	length := 2
-	if len(pos) >= 2 && pos[0] == "tenant" && (pos[1] == "pool" || pos[1] == "host") {
-		length = 3
-	}
-	return strings.Join(pos[:min(len(pos), length)], " ")
 }

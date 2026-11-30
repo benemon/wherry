@@ -74,7 +74,7 @@ func writeTree(t *testing.T, files map[string]string) string {
 func labTree(t *testing.T, replace map[string]string, remove ...string) string {
 	t.Helper()
 	files := map[string]string{
-		"receiver.yaml":                               "{}\n",
+		"receiver.yaml":                               "name: receiver-a\n",
 		"plugins/nomad/plugin.yaml":                   labPlugin,
 		"plugins/nomad/profiles/10-nomad-podman.yaml": labPodman,
 		"plugins/nomad/profiles/20-nomad-exec.yaml":   labExec,
@@ -101,7 +101,7 @@ func item(document, prefix string) string {
 }
 
 func TestReceiverConfigDirectoryMatchesSingleFile(t *testing.T) {
-	single := writeTree(t, map[string]string{"receiver.yaml": "plugins:\n  nomad:\n" + indent(labPlugin, "    ") + "    profiles:\n" +
+	single := writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nplugins:\n  nomad:\n" + indent(labPlugin, "    ") + "    profiles:\n" +
 		item(labPodman, "      ") + item(labExec, "      ")})
 	want, err := readReceiverConfig(filepath.Join(single, "receiver.yaml"), false)
 	if err != nil {
@@ -137,8 +137,8 @@ func TestReceiverConfigExampleParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want.Receiver, want.Pool, want.PluginSHA256 = "nomad-1", "build", map[string]string{"nomad": fakeSHA256}
-	if err := operator.ValidateConfig(want, terms); err != nil {
+	want.Receiver, want.Pool, want.PluginSHA256 = "nomad-1", "acme-agents", map[string]string{"nomad": fakeSHA256}
+	if err := operator.ValidateConfig(want, terms.Terms); err != nil {
 		t.Fatal(err)
 	}
 	documented(t, "configuration-receiver.md", "example-receiver.yaml", "example-receiver/receiver.yaml", "example-receiver/plugins/nomad/plugin.yaml",
@@ -174,7 +174,7 @@ func TestReceiverConfigKeepsProfileOrderWithinAPlugin(t *testing.T) {
 	if err != nil || config.Profiles[0].Name != "nomad-exec" || config.Profiles[1].Name != "nomad-podman" {
 		t.Fatalf("profiles %+v, %v; want nomad-exec first, as its file sorts first", config.Profiles, err)
 	}
-	file := writeTree(t, map[string]string{"receiver.yaml": "plugins:\n  nomad:\n    profiles:\n" + item(labExec, "      ") + item(labPodman, "      ")})
+	file := writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nplugins:\n  nomad:\n    profiles:\n" + item(labExec, "      ") + item(labPodman, "      ")})
 	config, err = readReceiverConfig(filepath.Join(file, "receiver.yaml"), false)
 	if err != nil || config.Profiles[0].Name != "nomad-exec" || config.Profiles[1].Name != "nomad-podman" {
 		t.Fatalf("profiles %+v, %v; want list order", config.Profiles, err)
@@ -184,7 +184,7 @@ func TestReceiverConfigKeepsProfileOrderWithinAPlugin(t *testing.T) {
 // Plugins are visited sorted by type, whatever order the file lists them in, so host and receiver compute one match.
 func TestReceiverConfigVisitsPluginsSortedByType(t *testing.T) {
 	other := strings.Replace(labPodman, "name: nomad-podman", "name: zeta-first", 1)
-	file := writeTree(t, map[string]string{"receiver.yaml": "plugins:\n  zeta:\n    profiles:\n" + item(other, "      ") +
+	file := writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nplugins:\n  zeta:\n    profiles:\n" + item(other, "      ") +
 		"  alpha:\n    profiles:\n" + item(labExec, "      ") + "  mid:\n    profiles:\n" + item(labPodman, "      ")})
 	for range 10 {
 		config, err := readReceiverConfig(filepath.Join(file, "receiver.yaml"), false)
@@ -222,7 +222,7 @@ const basePlugin = `plugins:
 // readBase reads basePlugin, with replace applied to it, holding profiles.
 func readBase(t *testing.T, replace map[string]string, profiles ...string) (operator.ReceiverConfig, error) {
 	t.Helper()
-	document := basePlugin
+	document := "name: receiver-a\n" + basePlugin
 	for old, new := range replace {
 		document = strings.Replace(document, old, new, 1)
 	}
@@ -367,7 +367,7 @@ func TestReceiverConfigRefusesAProfileNameTwiceAcrossPlugins(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `profile name "nomad-exec" is repeated`) {
 		t.Fatalf("readReceiverConfig = %v, want the repeated name refused", err)
 	}
-	file := writeTree(t, map[string]string{"receiver.yaml": "plugins:\n  nomad:\n    profiles:\n" + item(labExec, "      ") +
+	file := writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nplugins:\n  nomad:\n    profiles:\n" + item(labExec, "      ") +
 		"  other:\n    profiles:\n" + item(labExec, "      ")})
 	if _, err := readReceiverConfig(filepath.Join(file, "receiver.yaml"), false); err == nil || !strings.Contains(err.Error(), `profile name "nomad-exec" is repeated`) {
 		t.Fatalf("single file: readReceiverConfig = %v, want the repeated name refused", err)
@@ -448,22 +448,25 @@ func TestReceiverConfigFileRefusesIdentity(t *testing.T) {
 
 func TestOperatorArgsParseAsFlags(t *testing.T) {
 	for _, args := range [][]string{
-		{"pool", "apply", "p", "-f=x", "--dry-run"},
-		{"pool", "apply", "p", "-f", "x", "-dry-run=true"},
-		{"pool", "apply", "-f", "y", "p", "--f", "x", "--dry-run"},
+		{"apply", "--pool=p.yaml", "--dry-run"},
+		{"apply", "--pool", "p.yaml", "-dry-run=true"},
+		{"apply", "--dry-run", "--pool", "p.yaml"},
 	} {
 		positional, options, err := operatorArgs(args)
-		if err != nil || !slices.Equal(positional, []string{"pool", "apply", "p"}) || !maps.Equal(options, map[string]string{"f": "x", "dry-run": "true"}) {
-			t.Errorf("operatorArgs(%q) = %q, %v, %v; want pool apply p with -f x and --dry-run", args, positional, options, err)
+		if err != nil || !slices.Equal(positional, []string{"apply"}) || !maps.Equal(options, map[string]string{"dry-run": "true", "pool": "p.yaml"}) {
+			t.Errorf("operatorArgs(%q) = %q, %v, %v; want apply --pool p.yaml with --dry-run", args, positional, options, err)
 		}
 	}
-	if _, options, err := operatorArgs([]string{"receiver", "apply", "r", "--force=false"}); err != nil || len(options) != 0 {
-		t.Errorf("operatorArgs with --force=false = %v, %v; want no options", options, err)
+	if _, _, err := operatorArgs([]string{"apply", "--pool", "p.yaml", "--file", "x"}); err == nil || !strings.Contains(err.Error(), "--file") {
+		t.Fatalf("apply --file = %v, want the removed option refused", err)
+	}
+	if _, options, err := operatorArgs([]string{"apply", "--receiver", "r", "--force=false"}); err != nil || !maps.Equal(options, map[string]string{"receiver": "r"}) {
+		t.Errorf("operatorArgs with --force=false = %v, %v; want the resource alone", options, err)
 	}
 }
 
 func TestReceiverDefaults(t *testing.T) {
-	config, err := readReceiverConfig(labTree(t, map[string]string{"receiver.yaml": "{}\n"}), true)
+	config, err := readReceiverConfig(labTree(t, map[string]string{"receiver.yaml": "name: receiver-a\n"}), true)
 	if err != nil || config.Profiles[0].Replicas != 0 {
 		t.Fatalf("replicas %d, %v; want stored zero when omitted", config.Profiles[0].Replicas, err)
 	}
@@ -483,9 +486,9 @@ func TestReceiverRejectsCapacity(t *testing.T) {
 		for _, n := range []string{"0", "1", "3"} {
 			t.Run(n+fmt.Sprint(directory), func(t *testing.T) {
 				head := "capacity: " + n + "\n"
-				path := labTree(t, map[string]string{"receiver.yaml": head})
+				path := labTree(t, map[string]string{"receiver.yaml": head + "name: receiver-a\n"})
 				if !directory {
-					path = filepath.Join(writeTree(t, map[string]string{"receiver.yaml": head + "plugins:\n  nomad:\n" + indent(labPlugin, "    ") + "    profiles:\n" + item(labPodman, "      ")}), "receiver.yaml")
+					path = filepath.Join(writeTree(t, map[string]string{"receiver.yaml": head + "name: receiver-a\n" + "plugins:\n  nomad:\n" + indent(labPlugin, "    ") + "    profiles:\n" + item(labPodman, "      ")}), "receiver.yaml")
 				}
 				if _, err := readReceiverConfig(path, directory); err == nil || !strings.Contains(err.Error(), "invalid or unknown field at line 1") {
 					t.Fatalf("capacity %s: %v", n, err)
@@ -505,7 +508,7 @@ func TestReceiverRejectsCapacity(t *testing.T) {
 						return nil, nil, false
 					})
 				}
-				err := runOperator([]string{"receiver", "apply", "receiver-a", "-f", path}, io.Discard, io.Discard)
+				err := runOperator([]string{"apply", "--receiver", path}, io.Discard, io.Discard)
 				if got := reads.Load(); got != 0 {
 					t.Fatalf("wherry.operator metadata/offset/fetch reads = %d, want 0", got)
 				}
@@ -531,7 +534,7 @@ func TestProfileReplicasConfigurations(t *testing.T) {
 					}
 					path := labTree(t, map[string]string{"plugins/nomad/profiles/10-nomad-podman.yaml": first})
 					if !directory {
-						path = filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "plugins:\n  nomad:\n" + indent(labPlugin, "    ") + "    profiles:\n" + item(first, "      ") + item(labExec, "      ")}), "receiver.yaml")
+						path = filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\nplugins:\n  nomad:\n" + indent(labPlugin, "    ") + "    profiles:\n" + item(first, "      ") + item(labExec, "      ")}), "receiver.yaml")
 					}
 					config, err := readReceiverConfig(path, directory)
 					if err != nil {

@@ -39,9 +39,12 @@ cluster to receivers on infrastructure you control. Platform plugins start the a
 Nomad, Kubernetes, OpenShift or hosts under systemd, and labels on each receiver's profiles let a task choose the
 capabilities it needs. [Placement](concepts.md#placement) explains how a task reaches a receiver.
 
-Moving work between machines also means crossing trust boundaries, and wherry makes those boundaries explicit.
-Operators define pools and which tenants may use them. Hosts and receivers sign the tasks, statuses, transcripts and results they share. A task's credentials travel with it only
-in encrypted form, and the pool's key custodian checks each claim before it releases the key to that attempt. [Security](security.md) describes the trust model.
+Moving work between machines also means crossing trust boundaries.
+Operators define pools and which tenants may use them. Hosts and receivers
+sign the tasks, statuses, transcripts and results they share. A task's
+credentials travel with it only in encrypted form, and the pool's key
+custodian checks each claim before it releases the key to that attempt.
+[Security](security.md) describes the trust model.
 
 Once submitted, a run has a lifecycle of its own. You can leave the session that started it, come back to its status
 and transcript, and collect its result later. When a receiver stops, Kafka offers the task again, and a later

@@ -174,7 +174,7 @@ func TestTracedRoundTrip(t *testing.T) {
 		func() error { return service.PoolApply(ctx, "pool-a", terms, false) },
 		func() error { return service.TenantAdd(ctx, "tenant-a") },
 		func() error { return service.TenantPoolAdd(ctx, "tenant-a", "pool-a") },
-		func() error { return service.HostAdd(ctx, "tenant-a", "host-a", hostBundle, false) },
+		func() error { return service.HostAdd(ctx, "tenant-a", "host-a", hostBundle) },
 		func() error { return service.ReceiverAdd(ctx, config, service.Broker, receiverBundle) },
 	} {
 		if err := step(); err != nil {
@@ -193,7 +193,7 @@ func TestTracedRoundTrip(t *testing.T) {
 	plugins := &plugins{dir: pluginDir, credentials: map[string]credential.Source{"fake-token": {Env: "WHERRY_TRACED_PLATFORM"}}, logger: log.New(io.Discard, "", 0), running: map[string]*pluginsdk.Process{}}
 	defer plugins.close()
 	logs := &syncBuffer{}
-	r, err := receiver.New(receiverBundled, testRoots(t, bucket.ca), filepath.Join(dir, "receiver-state"), false, 0, plugins.profile, log.New(logs, "receiver: ", 0), prometheus.NewRegistry())
+	r, err := receiver.New(receiverBundled, testRoots(t, bucket.ca), filepath.Join(dir, "receiver-state"), 0, plugins.profile, log.New(logs, "receiver: ", 0), prometheus.NewRegistry())
 	if err != nil {
 		t.Fatal(err)
 	}

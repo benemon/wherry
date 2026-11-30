@@ -186,7 +186,7 @@ func TestDevUpWritesTheStandardHostPaths(t *testing.T) {
 			if loaded, err := busclient.LoadConfig(config); err != nil || loaded.StateDir != instance.env("host", "state") {
 				t.Errorf("state_dir %q, %v; want the instance's %s", loaded.StateDir, err, instance.env("host", "state"))
 			}
-			for _, want := range []string{"submit: wherry submit --prompt \"...\"\n", "claude: claude mcp add wherry-default -- wherry host mcp\n"} {
+			for _, want := range []string{"submit: wherry host submit --prompt \"...\"\n", "claude: claude mcp add wherry-default -- wherry host mcp\n"} {
 				if !strings.Contains(ready, want) {
 					t.Errorf("ready output\n%s\nlacks %q", ready, want)
 				}

@@ -526,11 +526,11 @@ func (r *Receiver) admit(ctx context.Context, record *kgo.Record, profile Named)
 	}
 	if declared.Git != nil {
 		if host := declared.Git.VCSHost(); !slices.Contains(terms.VCS, host) {
-			return rejectAs(rejectionReasonVCS, "git remote host "+host+" is not in pool "+r.config.Pool+"'s vcs hosts")
+			return rejectAs(rejectionReasonVCS, vcsHostRejection(host, r.config.Pool))
 		}
 	}
 	if len(declared.S3Inputs) > 0 && terms.Storage == nil {
-		return rejectAs(rejectionReasonStorage, "pool "+r.config.Pool+" has no storage for S3 inputs")
+		return rejectAs(rejectionReasonStorage, storageRejection(r.config.Pool))
 	}
 	inputs, rejection := deliverables(history, declared.Git)
 	if rejection != "" {
@@ -672,6 +672,14 @@ type runSubmission struct {
 	// submitted is the broker's LogAppendTime for the task record.
 	submitted time.Time
 }
+
+// vcsHostRejection is the status text of a task whose git remote host is not among pool's VCS hosts.
+func vcsHostRejection(host, pool string) string {
+	return "git remote host " + host + " is not in pool " + pool + "'s vcs hosts"
+}
+
+// storageRejection is the status text of a task with S3 inputs in a pool without storage.
+func storageRejection(pool string) string { return "pool " + pool + " has no storage for S3 inputs" }
 
 // inadmissible is the rejection reason of a submission that carries no envelope or whose bounds fail at its append time
 // under terms, and empty for one that is admissible.

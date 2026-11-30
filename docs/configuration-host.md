@@ -27,7 +27,7 @@ The host's paths are the same on every OS, macOS included:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `bundle` | path | required; `host init BUNDLE` writes the [default bundle path](#a-configuration-away-from-the-default-path) when the configuration names none | Read the host's bundle from this file; `host init BUNDLE` copies the bundle here. |
+| `bundle` | path | required; `host init <bundle>` writes the [default bundle path](#a-configuration-away-from-the-default-path) when the configuration names none | Read the host's bundle from this file; `host init <bundle>` copies the bundle here. |
 | `host_key` | path | `host.key` in the configuration directory, or `<path>.host.key` beside a configuration [away from the default path](#a-configuration-away-from-the-default-path) | Read the host's private Ed25519 JWK. |
 | `state_dir` | path | the host state directory, or `<path>.state/` beside a configuration [away from the default path](#a-configuration-away-from-the-default-path) | Store local run records here. |
 | `ca_cert` | string | none | Trust this CA's PEM, or several concatenated, beside the machine's trust store for the host's Kafka and S3 connections; `host init --ca-cert` writes it ([Broker and S3 trust](security.md#broker-and-s3-trust)). |
@@ -49,14 +49,14 @@ it, named from its whole path, nothing stripped:
 
 | File | Default configuration | Configuration at `<path>` |
 | --- | --- | --- |
-| the bundle, where `host init BUNDLE` copies it when the configuration names none | `bundle.yaml` in the configuration directory, always | `<path>.bundle.yaml` |
+| the bundle, where `host init <bundle>` copies it when the configuration names none | `bundle.yaml` in the configuration directory, always | `<path>.bundle.yaml` |
 | the host key file | `host.key` in the configuration directory | `<path>.host.key` |
 | the state directory | the state directory | `<path>.state/` |
 
 `--config-file /work/a.yaml` and `--config-file /work/b.yaml` are two hosts
 with two keys. `/work/a` and `/work/a.yaml` are distinct too. Explicit
 `bundle`, `host_key` and `state_dir` values are kept wherever the
-configuration is. `host init BUNDLE` copies the bundle to the `bundle` a
+configuration is. `host init <bundle>` copies the bundle to the `bundle` a
 configuration away from the default path names, and to `<path>.bundle.yaml`
 only when it names none. The default configuration's copy is always
 `bundle.yaml` in the configuration directory. `host init` makes the
@@ -173,7 +173,7 @@ git:
     host_key: ~/.config/wherry/known_hosts/gitlab
 input_roots: [~/src, ~/notes]
 storage:
-  build:
+  acme-agents:
     access_key: s3-access-key
     secret_key: s3-secret-key
 # Write the host's spans to wherry.traces.<tenant>; off without it.
@@ -184,7 +184,7 @@ tracing: true
 [pool terms example](configuration-operator.md#pool-terms-example) take: two files, a password
 manager's command for `openai-api-key`, and the submitting process's
 `GITHUB_TOKEN` for `github-token`, which `git` also gives every task cloning
-under `https://github.com/acme/`. `storage` gives pool `build`'s bucket the S3
+under `https://github.com/acme/`. `storage` gives pool `acme-agents`'s bucket the S3
 access key from a file and the secret key from the password manager, in place
 of the pair the bundle carries; another pool with storage uses the bundle's
 pair, or takes an entry of its own. Each distinct source resolves once at
@@ -220,8 +220,8 @@ every run of that agent, with no request. Only the
 [catalog's variables](credential-variables.md) are read this way: the model
 providers' keys, the cloud credentials models.dev lists, such as
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AZURE_API_KEY` and
-`GOOGLE_APPLICATION_CREDENTIALS`, and `GITHUB_TOKEN`. Note `GITHUB_TOKEN`.
-It is a catalog variable through models.dev's
+`GOOGLE_APPLICATION_CREDENTIALS`, and `GITHUB_TOKEN`. `GITHUB_TOKEN` is a
+catalog variable through models.dev's
 `github-copilot`, so a pool whose terms give an agent's credential that
 target, as the [example](#client-configuration-example)'s `github-token`
 has, gets the token from every submitting process that has it set; the
@@ -235,8 +235,8 @@ leaves a configured source in force.
 
 `wherry host init` reports one line per entitled agent, ready or not, from
 the sources above, and asks no question for a credential whose target is a
-catalog variable; `wherry host receivers` marks each credential's source
-and status. Neither runs a `command` source, which they report
+catalog variable; `wherry host receivers` prints each credential's
+target and status. Neither runs a `command` source, which they report
 `unchecked`. A submit resolves each distinct source once, and a
 resubmission after a lost pool key resolves afresh: a variable unset by then
 leaves its optional credential out, where a configured source that fails is
@@ -259,7 +259,7 @@ or `command` source is the fallback, and wins over the variable.
 
 | Harness | How a variable reaches its MCP server, per the linked documentation |
 | --- | --- |
-| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/mcp) | Set the `env` map of the server's entry in `.mcp.json`, or pass `--env VAR=value` to `claude mcp add`. |
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code/mcp) | Set the `env` map of the server's entry in `.mcp.json`, or pass `--env <variable>=value` to `claude mcp add`. |
 | [Codex](https://developers.openai.com/codex/config-reference) | List the parent variables to add to the baseline environment in `env_vars` of the server's `[mcp_servers.<name>]` table in `~/.codex/config.toml`, for example `env_vars = ["CODEX_API_KEY"]`, or set literal values in its `env` table. |
 | [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | Forward the variable in the `env` map of the server's `mcpServers` entry in `settings.json` with a `$VAR` value, for example `"GEMINI_API_KEY": "$GEMINI_API_KEY"`, since sensitive variables are removed from the environment its servers inherit. |
 | [Cursor](https://cursor.com/docs/mcp) | Set the `env` map of the server's `mcpServers` entry in `.cursor/mcp.json`. |
@@ -286,7 +286,8 @@ of nothing else is refused. A `storage` block holds both keys or is refused.
 | `broker` | string | required | Kafka bootstrap address, `host:port` |
 | `principal` | string | required | SCRAM-SHA-512 user name |
 | `password` | string | required | SCRAM password |
-| `storage` | mapping | none | the tenant's S3 `access_key` and `secret_key`, plain strings, written when [`tenant storage`](commands.md#wherry-operator-tenant-storage-tenant) recorded them; used for every pool with storage that `storage` in the configuration does not map |
+| `enrolment` | string | none | the host's enrolment ID, new at each `add --host` and `revoke`; host bundles only |
+| `storage` | mapping | none | the tenant's S3 `access_key` and `secret_key`, plain strings, written when [`storage`](commands.md#wherry-operator-storage) recorded them; used for every pool with storage that `storage` in the configuration does not map |
 
 The Kafka platform owns and renews its CA. The host trusts it through the
 machine's trust store plus the configuration's `ca_cert`; a bundle carries
@@ -301,7 +302,7 @@ key ([Upgrade](upgrade.md#broker-trust)).
 | `WHERRY_CONFIG` | host commands | the [client configuration](#client-configuration) path in place of `config.yaml` in the configuration directory; `--config-file` takes precedence |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | host commands | when set, the parents of the host's `wherry/` configuration and state directories in place of `~/.config` and `~/.local/state` |
 
- `wherry operator`'s connection is
+`wherry operator`'s connection is
 [`operator.yaml`](configuration-operator.md#operator-working-directory).
 
 Go's TLS stack reads its own `SSL_CERT_FILE` and `SSL_CERT_DIR`, no wherry

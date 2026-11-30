@@ -37,7 +37,7 @@ git:
     host_key: ~/.config/wherry/known_hosts/gitlab
 input_roots: [~/src, ~/notes]
 storage:
-  build:
+  acme-agents:
     access_key: s3-access-key
     secret_key: s3-secret-key
 # Write the host's spans to wherry.traces.<tenant>; off without it.

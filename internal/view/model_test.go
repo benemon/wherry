@@ -540,6 +540,76 @@ func TestBoundsApplyWhileReadingAndReport(t *testing.T) {
 	}
 }
 
+// At a full runs cap, a record of each kind that makes a run, for a run evicted and older than every kept run, is
+// dropped and counted once under runs: the run is not made again, the kept runs stay, and nothing is held or refused.
+func TestLateRecordDoesNotRemakeEvictedRun(t *testing.T) {
+	f := newFixture(t)
+	t0 := f.now.Add(-30 * time.Minute)
+	var runs []string
+	for i := range 7 {
+		runs = append(runs, f.echo(t0.Add(time.Duration(i)*time.Minute), receiverA, tenantA, hostA, poolA, "run-"+string(rune('a'+i))))
+	}
+	caps := testCaps()
+	caps.Runs = 2
+	v := f.view(time.Hour, caps)
+	before := v.Snapshot(0)
+	if before.RunsTotal != 2 || !hasRun(before, runs[5]) || !hasRun(before, runs[6]) {
+		t.Fatalf("runs kept after the rebuild: %d %v; want the newest two", before.RunsTotal, before.Runs)
+	}
+	late := func(i int) time.Time { return t0.Add(time.Duration(i)*time.Minute + time.Second) }
+	f.startFailure(late(0), receiverA, tenantA, poolA, runs[0], 1, "dispatch")
+	f.openRequest(late(1), receiverA, poolA, runs[1], 1)
+	f.echoWith(late(2), receiverA, tenantA, hostA, poolA, "run-c", hashOf("late"))
+	f.result(late(3), receiverA, tenantA, poolA, runs[3], 1, wire.TaskStateCompleted, wire.ResultMetadata{}, "reply")
+	f.status(late(4), st{receiver: receiverA, tenant: tenantA, pool: poolA, run: runs[4], kind: "claimed", state: wire.TaskStateWorking})
+	f.tick(v)
+	s := v.Snapshot(0)
+	if s.RunsTotal != 2 || !hasRun(s, runs[5]) || !hasRun(s, runs[6]) {
+		t.Errorf("runs kept: %d %v; want the newest two", s.RunsTotal, s.Runs)
+	}
+	runsHits := func(s Snapshot) int64 {
+		for _, hit := range s.Bounds {
+			if hit.Name == capRuns {
+				return hit.Hits
+			}
+		}
+		return 0
+	}
+	if n := runsHits(s) - runsHits(before); n != 5 {
+		t.Errorf("runs hits grew by %d; want one per record", n)
+	}
+	if s.Counts["pending"] != 0 || s.Counts["refused"] != before.Counts["refused"] {
+		t.Errorf("counts %v; want nothing pending or refused", s.Counts)
+	}
+}
+
+// At a full runs cap, a record of a new run at the oldest kept run's last activity does not make it; one later does,
+// and the oldest kept run is evicted.
+func TestRunsCapKeepsNewestRuns(t *testing.T) {
+	f := newFixture(t)
+	t0 := f.now.Add(-30 * time.Minute)
+	oldest := f.echo(t0, receiverA, tenantA, hostA, poolA, "oldest")
+	newer := f.echo(t0.Add(time.Minute), receiverA, tenantA, hostA, poolA, "newer")
+	caps := testCaps()
+	caps.Runs = 2
+	v := f.view(time.Hour, caps)
+	tie := f.echo(t0, receiverA, tenantA, hostA, poolA, "tie")
+	f.tick(v)
+	if s := v.Snapshot(0); s.RunsTotal != 2 || !hasRun(s, oldest) || !hasRun(s, newer) || hasRun(s, tie) {
+		t.Errorf("runs kept after a tie: %d %v; want the two kept", s.RunsTotal, s.Runs)
+	}
+	between := f.echo(t0.Add(30*time.Second), receiverA, tenantA, hostA, poolA, "between")
+	f.tick(v)
+	if s := v.Snapshot(0); s.RunsTotal != 2 || !hasRun(s, newer) || !hasRun(s, between) || hasRun(s, oldest) {
+		t.Errorf("runs kept after a run between the kept two: %d %v; want it made and the oldest gone", s.RunsTotal, s.Runs)
+	}
+	newest := f.echo(t0.Add(2*time.Minute), receiverA, tenantA, hostA, poolA, "newest")
+	f.tick(v)
+	if s := v.Snapshot(0); s.RunsTotal != 2 || !hasRun(s, newer) || !hasRun(s, newest) {
+		t.Errorf("runs kept after a newer run: %d %v; want the newest two", s.RunsTotal, s.Runs)
+	}
+}
+
 // A 24 h model at the assessment's volume: about 58,000 events records of about 1 KB with their feed copies, 1,440
 // runs, read on kfake within 10 s and within the heap bound. Run with WHERRY_VIEW_SCALE=1; it produces about 150 MB.
 func TestScaleWindowOnKfake(t *testing.T) {

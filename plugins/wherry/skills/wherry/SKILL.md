@@ -80,8 +80,8 @@ command, `wherry result <id>`. Where your harness runs shell
 commands in the background and tells you when they finish, start that command
 in the background now, before anything else. The command:
 
-- blocks until the run ends, or for 2 hours 10 minutes (`--timeout` changes
-  that);
+- blocks until the run ends, or until its `task_ended_by` plus 10 minutes 30
+  seconds (`--timeout` changes that);
 - writes the outputs and prints a line for each, then the agent's reply,
   last;
 - exits 0 for `TASK_STATE_COMPLETED`, 2 failed, 3 canceled, 4 rejected,
@@ -100,7 +100,9 @@ remote, pushed or already there, and takes no `ref`; `submit` otherwise returns
 `ssh` remote's host key, come from the `git` entry of the user's wherry
 configuration whose `url` is the longest prefix of the remote; a remote under no
 entry clones anonymously, and an `ssh` one then returns `INVALID_ARGUMENT`. Its
-commits come back as the output `changes.bundle`, which you `git fetch`; set
+commits come back as the output `changes.bundle`, which you `git fetch`.
+With `remote` `.`, `result` fetches it into `wherry/<run>` and reports the
+branch in `fetched_ref`, or the reason in `not_fetched`; set
 `changes` to `patch` for `changes.patch`, which you apply with `git am`, or to
 `none` for no changes file. A run that commits nothing returns none and
 completes all the same. The remote's host must be one of the pool's VCS hosts, or
@@ -120,31 +122,36 @@ Pick the route by what this host can reach:
   and leave `changes.bundle` in its output directory. Ask for that output and
   `git fetch` it. No credential is involved.
 
-To build on a finished run's commits, submit with `continue` set to its run
-id, without `git`, once `result` has collected its `changes.bundle`. The new run
-clones the same repository, continues from that bundle and returns its own
-`changes.bundle`, holding every round's commits; the base bundle travels
-through the pool's bucket, so it needs a pool with storage and a host storage
-credential, or `submit` returns `INVALID_ARGUMENT`. No input or output may then be named
+To build on a finished git run's commits, submit with `continue` set to its
+run id, without `git`, once `result` has collected its `changes.bundle`. The
+new run clones the same repository, continues from that bundle and returns
+its own `changes.bundle`, holding every round's commits. The base bundle
+travels through the pool's bucket, so a git continuation needs a pool with
+storage and a host storage credential, or `submit` returns
+`INVALID_ARGUMENT`. A continued run without git receives the earlier run's
+collected outputs as `previous/<name>`. No caller input may be named under
+`previous/`. No input or output of a git continuation may be named
 `base.bundle` or `changes.bundle`.
 
 Get commits back with `changes` or a bundle output and push from this host.
 The agent's credentials, such as `github-token` as `GH_TOKEN`, serve the
-agent's own tools during the run; the clone and a push use only the matched
-`git` entry's credential, not the agent's.
+agent's own tools during the run. The clone and a push use only the matched
+`git` entry's credential.
 
-To send files, add `inputs`: `{path}` for each regular file beneath one of the wherry
-MCP server's input roots (the directory it runs in, unless the user's wherry
-configuration lists `input_roots`), which the agent finds under their base
-names in its input directory. Inputs travel inside the task's broker record up
-to the broker's record limit and the smallest matching plugin profile's limit. When
-they would exceed either and the chosen pool has storage and the host a
-storage credential for that pool, wherry automatically carries them through S3; otherwise
-submit refuses before publishing and names the limit.
+To send files, add `inputs`: `{path}` for each regular file or directory
+beneath one of the wherry MCP server's input roots (the directory it runs in,
+unless the user's wherry configuration lists `input_roots`). The agent finds
+a file under its base name. A directory's files arrive as
+`<directory>/<relative path>`. Entries whose name starts with `.` are skipped
+and counted in `skipped_hidden`. Inputs travel inside the task's broker record
+up to the broker's record limit and the smallest matching plugin profile's
+limit. When they would exceed either and the chosen pool has storage and the
+host a storage credential for that pool, wherry automatically carries them
+through S3; otherwise submit refuses before publishing and names the limit.
 The server refuses any other path, and the host's state directory, host key,
-bundle and every file a credential source names, including the storage keys' files. To give the agent a credential,
-add `credentials`: `{name, file}` or `{name, env}` with `name` a credential in
-the user's wherry configuration and `file` the name it gets in
+bundle and every file a credential source names, including the storage keys'
+files. To give the agent a credential, add `credentials`: `{name, file}` or
+`{name, env}` with `name` a credential in the user's wherry configuration and `file` the name it gets in
 `WHERRY_CREDENTIALS_DIR`, or `env` the environment variable it gets; you never
 see the value. Two credentials cannot share a target, nor can one take the
 target of an agent's own credential. Every credential of the agent this host
@@ -197,7 +204,8 @@ seconds and returns one of:
 - `TASK_STATE_SUBMITTED` with the `message`
   `not started by task_started_by (<time>): no receiver claimed the task; now: <reason>` and
   no `retry_after`: no receiver took the run before its `task_started_by` and
-  none will. The reason is as of the call, not when the bound passed. Check
+  none will. The reason is from the time of the call. It may differ from the
+  reason when the bound passed. Check
   `receivers` for a live one that fits, then `submit` again.
 - `retry_after` with the current `state`: the run has not finished. Its
   `message`, when it has one, is the step the agent last reported. While no
@@ -299,7 +307,7 @@ up; the message starts with the step that failed,
 and the MCP server's log holds the cause.
 
 For a short run, use `wherry submit --wait` to submit and collect in one
-command, which exits with `wherry result`'s exit codes, with `--outputs-dir DIR` when needed. In MCP, set submit's `wait` to
+command, which exits with `wherry result`'s exit codes, with `--outputs-dir <dir>` when needed. In MCP, set submit's `wait` to
 `true` only when the run is expected to finish within 45 seconds. Read its
 nested `result`, or its sanitised `error` after publish; `command` collects
 later. For longer runs submit first and call `result` separately.

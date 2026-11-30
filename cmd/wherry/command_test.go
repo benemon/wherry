@@ -156,7 +156,7 @@ func newBusStorage(t *testing.T, storage *s3Store) *bus {
 		t.Fatal(err)
 	}
 	b.hostBundle = filepath.Join(t.TempDir(), "host.yaml")
-	if err := b.service.HostAdd(ctx, "tenant-a", "host-a", b.hostBundle, false); err != nil {
+	if err := b.service.HostAdd(ctx, "tenant-a", "host-a", b.hostBundle); err != nil {
 		t.Fatal(err)
 	}
 	receiverBundle := filepath.Join(t.TempDir(), "receiver.yaml")
@@ -430,19 +430,33 @@ func TestReceiversJSONOutputShape(t *testing.T) {
 		!strings.Contains(stdout.String(), `{"name":"github-token","env":"GH_TOKEN","description":"GitHub token for gh","optional":true,"configured":false,"status":"missing"}`) {
 		t.Fatalf("receivers JSON %s, want each credential's description, source and status", stdout.String())
 	}
+	// The shared fixture has no credential delivered as a file.
+	optional := false
+	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude", Credentials: []operator.AgentCredential{
+		{TaskCredential: wire.TaskCredential{Name: "model", Env: "MODEL_API_KEY"}},
+		{TaskCredential: wire.TaskCredential{Name: "github-token", Env: "GH_TOKEN"}, Description: "GitHub token for gh", Required: &optional},
+		{TaskCredential: wire.TaskCredential{Name: "deploy-key", File: "id_ed25519"}},
+	}}}, DefaultAgent: "claude", DeliveryLimit: 3, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50,
+		VCS: []string{"git.example.test"}}
+	if err := b.service.PoolApply(b.ctx, "pool-a", terms, false); err != nil {
+		t.Fatal(err)
+	}
 	stdout.Reset()
 	if err := runReceivers(b.ctx, b.client, nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), "  profile=lab plugin=nomad agent=claude ready=true labels=runtime=exec replicas=1 in_flight=0 inline_limit=49152") {
-		t.Fatalf("receivers output %q does not carry the profile, its plugin and its inline limit", stdout.String())
+	lines := strings.Split(stdout.String(), "\n")
+	profile := slices.Index(lines, "  profile=lab plugin=nomad agent=claude ready=true labels=runtime=exec replicas=1 in_flight=0 inline_limit=49152")
+	if profile < 0 || len(lines) < profile+4 {
+		t.Fatalf("receivers output %q has no profile line without credentials= followed by its credentials", stdout.String())
 	}
-	// The agent's credentials by name and target, with whether this host has a source for each.
-	if output := stdout.String(); !strings.Contains(output, " credentials=model:env=MODEL_API_KEY,github-token:env=GH_TOKEN(missing,optional)\n") {
-		t.Fatalf("receivers output %q, want the agent's credentials with their targets, marked configured or missing", output)
+	want := []string{
+		"    credential=model target=env:MODEL_API_KEY status=ready",
+		`    credential=github-token target=env:GH_TOKEN status=missing optional=true description="GitHub token for gh"`,
+		"    credential=deploy-key target=file:id_ed25519 status=missing",
 	}
-	if output := stdout.String(); !strings.Contains(output, "\n    credential=github-token description=\"GitHub token for gh\"\n") || strings.Contains(output, "credential=model ") {
-		t.Fatalf("receivers output %q, want the description of each credential that has one", output)
+	if got := lines[profile+1 : profile+4]; !slices.Equal(got, want) {
+		t.Fatalf("credential lines\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -1055,10 +1069,10 @@ func TestUsageErrors(t *testing.T) {
 		}, "timeout must be positive"},
 		{"receiver without run", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "--bundle-file", "x"}, stderr, stderr)
-		}, "usage: wherry receiver run"},
+		}, "usage: wherry receiver <run|rotate --key>"},
 		{"receiver with another verb", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "start", "--bundle-file", "x"}, stderr, stderr)
-		}, "usage: wherry receiver run"},
+		}, "usage: wherry receiver <run|rotate --key>"},
 		{"removed enrol", func(stderr *bytes.Buffer) error {
 			return run([]string{"enrol", "list"}, stderr, stderr)
 		}, "unknown command \"enrol\""},
@@ -1087,8 +1101,20 @@ func TestUsageErrors(t *testing.T) {
 			return run([]string{"cleanup"}, stderr, stderr)
 		}, "unknown command \"cleanup\""},
 		{"removed host key", func(stderr *bytes.Buffer) error {
-			return run([]string{"host", "key"}, stderr, stderr)
-		}, "usage: wherry host key rotate"},
+			return run([]string{"host", "key", "rotate"}, stderr, stderr)
+		}, "unknown host command \"key\""},
+		{"host rotate without --key", func(stderr *bytes.Buffer) error {
+			return run([]string{"host", "rotate"}, stderr, stderr)
+		}, "usage: wherry host rotate --key|--scram [--config-file <file>]"},
+		{"receiver rotate without --key", func(stderr *bytes.Buffer) error {
+			return run([]string{"receiver", "rotate"}, stderr, stderr)
+		}, "usage: wherry receiver rotate --key [--config-file <file>]"},
+		{"receiver rotate with an extra argument", func(stderr *bytes.Buffer) error {
+			return run([]string{"receiver", "rotate", "--key", "extra"}, stderr, stderr)
+		}, "usage: wherry receiver rotate --key [--config-file <file>]"},
+		{"receiver run with the removed rotation flag", func(stderr *bytes.Buffer) error {
+			return run([]string{"receiver", "run", "--rotate-key"}, stderr, stderr)
+		}, "flag provided but not defined: -rotate-key"},
 		{"removed host cleanup", func(stderr *bytes.Buffer) error {
 			return run([]string{"host", "cleanup", "run-a"}, stderr, stderr)
 		}, "unknown host command \"cleanup\""},
@@ -1126,8 +1152,8 @@ func TestKeyAndInit(t *testing.T) {
 	if again, err := trust.LoadSigningKeyFile(keyPath); err != nil || !again.Equal(key) {
 		t.Fatal("second init replaced the host key")
 	}
-	if err := run([]string{"host", "key", "rotate", "--config-file", config, "extra"}, &stdout, &stderr); err == nil || err.Error() != "usage: wherry host key rotate [--config-file FILE]" {
-		t.Fatalf("got %v, want key rotate usage error", err)
+	if err := run([]string{"host", "rotate", "--key", "--config-file", config, "extra"}, &stdout, &stderr); err == nil || err.Error() != "usage: wherry host rotate --key|--scram [--config-file <file>]" {
+		t.Fatalf("got %v, want host rotate usage error", err)
 	}
 }
 
@@ -1262,7 +1288,7 @@ func TestOutputSuffixes(t *testing.T) {
 		"big.bin:required":    "outputs are always required; drop :required",
 		"big.bin:s3:required": "outputs are always required; drop :required",
 		"big.bin:required:s3": "outputs are always required; drop :required",
-		"big.bin:needed":      `want NAME, not "big.bin:needed"`,
+		"big.bin:needed":      `want <name>, not "big.bin:needed"`,
 		"big.bin:s3:s3":       "outputs move to S3 by size; drop :s3",
 	} {
 		flags := flag.NewFlagSet("submit", flag.ContinueOnError)

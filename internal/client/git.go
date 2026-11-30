@@ -289,7 +289,7 @@ func (g *hostGit) defaultHead(remote string) (string, error) {
 			return oid, nil
 		}
 	}
-	return "", errors.New("the remote's HEAD names no commit: name a branch, tag or commit with @REF")
+	return "", errors.New("the remote's HEAD names no commit: name a branch, tag or commit with @<ref>")
 }
 
 // checkVersion refuses a git older than 2.45, whose GIT_NO_LAZY_FETCH keeps a partial clone from fetching objects into

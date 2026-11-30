@@ -19,10 +19,10 @@ The defaults are `10m` and `2h`.
 | `logs` | `id`, `offset`, `limit` | `id`, `attempt`, `total`, `next_offset`, `lines`, `redacted`, `skipped` |
 
 - `submit` returns `command`, the shell command that waits for
-  the run and prints its reply, `wherry result ID`, with
+  the run and prints its reply, `wherry result <id>`, with
   `--config-file` and the server's absolute configuration path when the
   server was started with one or with `WHERRY_CONFIG` set.
-- `submit` requires `prompt`: the text, or `@FILE` for the contents of a
+- `submit` requires `prompt`: the text, or `@<file>` for the contents of a
   file read as an input is, beneath the input roots and never one of the
   host's own files; an empty prompt, however given, fails with `prompt is
   empty`. The server's standard input carries the MCP protocol, so `@-` is
@@ -58,7 +58,7 @@ The defaults are `10m` and `2h`.
   `previous/`; a `{path}` input that is a file is delivered under its base
   name, and one that is a directory delivers every file beneath it as
   `<name>/<relative path>`, `<name>` the directory's name as given, a link's
-  own and not its target's, as `--input DIR` does: entries named with a
+  own and not its target's, as `--input <dir>` does: entries named with a
   leading dot are skipped and counted in `skipped_hidden`, and a symbolic
   link, device, socket or FIFO beneath it, or a directory with no file left,
   refuses the submission naming it.
@@ -80,7 +80,7 @@ The defaults are `10m` and `2h`.
   the host resolves is delivered at the target the pool's terms give it,
   required or optional, named or not; `receivers` lists each credential with
   its `description`, `optional`, `configured`, `source`, `variable` and
-  `status`, so read it to see what a run will get. `submit` returns
+  `status`, so read it to see what a run gets. `submit` returns
   `unsupplied`, the placed agent's optional credentials the host could not
   resolve; the run goes without them. A name that is not one of the placed
   agent's credentials, or one the host cannot resolve, fails with
@@ -93,13 +93,13 @@ The defaults are `10m` and `2h`.
   state is `TASK_STATE_SUBMITTED` until a receiver reports one. For a run
   this host submitted whose `task_started_by` passed with no status from a
   receiver, `message` is
-  `not started by task_started_by (<RFC 3339 time>): no receiver claimed the task; now: <reason>`.
+  `not started by task_started_by (<time>): no receiver claimed the task; now: <reason>`.
   Before then, while no receiver has reported a status, `message` is the
   run's [waiting reason](commands.md#why-a-run-waits), such as
   `queued: claude on nomad-1 1/1 in use`, recomputed from the receivers' live
   advertisements at each call. After `cancel`, and until a receiver reports
   a status, `message` adds
-  `cancel requested <RFC 3339 time>; applies when a receiver claims the task`,
+  `cancel requested <time>; applies when a receiver claims the task`,
   the notes joined by `; `. `updated` is
   the RFC 3339 time of the latest status. While the run has none, it is this
   host's submission of the run when its record holds one, else the Kafka

@@ -1,3 +1,4 @@
+name: pool-nomad
 agents:
   - name: claude
     credentials:

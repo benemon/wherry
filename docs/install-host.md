@@ -10,12 +10,22 @@ On your laptop:
 
 - The `wherry` CLI, as [Install the wherry CLI](install-cli.md) shows.
 - The bundle from the hand-off on [Set up the operator](install-operator.md#_4-add-your-laptop).
-  It carries the broker's CA, so you need no CA file.
+- Your laptop trusts the broker's certificate through its trust store, or you
+  have its CA in `ca.pem` for step 2.
 - A Claude Code OAuth token, which `claude setup-token` prints.
 
 ## 1. Set the token where submits run
 
-The pool's agent `claude-code` takes its credential `claude-code-oauth-token` from `CLAUDE_CODE_OAUTH_TOKEN`.
+Each credential has three parts:
+
+| Part | What it is | Set by | In this guide |
+| --- | --- | --- | --- |
+| name | what the pool's terms list, and what the host's `config.yaml` keys a source by | the pool's terms | `claude-code-oauth-token` |
+| target | the environment variable or file the agent reads | the pool's terms | the variable `CLAUDE_CODE_OAUTH_TOKEN` |
+| source | where this host gets the value: an environment variable, a file or a command | the host's `config.yaml` | the variable `CLAUDE_CODE_OAUTH_TOKEN` where submits run |
+
+The pool's agent `claude-code` has the credential named `claude-code-oauth-token`.
+Its target is the variable `CLAUDE_CODE_OAUTH_TOKEN`.
 That variable is a [catalog variable](credential-variables.md).
 The host reads it from the process that submits, so the configuration needs no entry for it.
 
@@ -36,6 +46,8 @@ Forward the variable by name in the server's entry in the harness's MCP configur
 ```sh
 cd ~
 wherry host init laptop.bundle
+# With a private CA outside the trust store:
+# wherry host init --ca-cert @ca.pem laptop.bundle
 rm laptop.bundle
 ```
 
@@ -50,17 +62,18 @@ Summary always appears.
 After Summary, it prints one ready line per agent of each pool your tenant is entitled to:
 
 ```
+request <id> sent
 Summary  1 of 1
-Host key <key ID> registered
+Host key <key-id> registered
 Wrote /home/me/.config/wherry/config.yaml
-pool build agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN
+pool acme-agents agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN
 ```
 
 The ready line names each credential's source.
 When the variable is unset in the shell that runs `host init`, the line reads:
 
 ```
-pool build agent claude-code: not ready; set CLAUDE_CODE_OAUTH_TOKEN where submits run (https://code.claude.com/docs/en/authentication); or add to /home/me/.config/wherry/config.yaml: credentials: {claude-code-oauth-token: {command: [your-secret-tool, get, NAME]}}
+pool acme-agents agent claude-code: not ready; set CLAUDE_CODE_OAUTH_TOKEN where submits run (https://code.claude.com/docs/en/authentication); or add to /home/me/.config/wherry/config.yaml: credentials: {claude-code-oauth-token: {command: [your-secret-tool, get, <name>]}}
 ```
 
 Set the variable as step 1 shows and run `wherry host init` again.
@@ -111,26 +124,47 @@ Run `wherry host init` again to see the ready line for the source: `from command
 never runs, or `from file` for a file.
 [Credential sources](security.md#credential-sources) sets out the rules for each kind of source.
 
-## 3. See the receiver
+## 3. Approve the host's credential
+
+On the operator machine, in `wherry-prod/`, list the requests:
+
+```sh
+wherry operator list requests
+```
+
+It prints a line for your laptop's request:
+
+```text
+request=<id> tenant=acme host=laptop kind=scram-sha-512 state=pending
+```
+
+Approve the request by its ID within 7 days:
+
+```sh
+wherry operator approve <id>
+```
+
+## 4. See the receiver
 
 ```sh
 wherry host receivers
 ```
 
-```
-receiver=nomad-1 pool=build capacity=1 in_flight=0 advertisement_age=4s status=live
-  profile=container plugin=nomad agent=claude-code ready=true labels=isolation=container replicas=1 in_flight=0 inline_limit=45056 credentials=claude-code-oauth-token:env=CLAUDE_CODE_OAUTH_TOKEN
-    credential=claude-code-oauth-token description="Claude Code"
+```text
+receiver=nomad-1 pool=acme-agents capacity=1 in_flight=0 advertisement_age=4s status=live
+  profile=container plugin=nomad agent=claude-code ready=true labels=isolation=container replicas=1 in_flight=0 inline_limit=45056
+    credential=claude-code-oauth-token target=env:CLAUDE_CODE_OAUTH_TOKEN status=ready description="Claude Code"
 ```
 
 This output is the Nomad receiver's.
 The receiver name, plugin and profile follow your receiver page.
-A credential with no mark after its target is ready.
-`missing` after it means this shell has no `CLAUDE_CODE_OAUTH_TOKEN` and the configuration names no source.
+Each credential line gives the credential's name, its target and its status.
+`status=ready` means this host has a value for the credential.
+`status=missing` means this shell has no `CLAUDE_CODE_OAUTH_TOKEN` and the configuration names no source.
 
 ## Check that it worked
 
-- `wherry host init` prints `pool build agent claude-code: ready`.
+- `wherry host init` prints `pool acme-agents agent claude-code: ready`.
 - `wherry host receivers` shows your receiver as `live` and its profile as `ready=true`.
 
 Next, [run a first task](install-first-task.md).

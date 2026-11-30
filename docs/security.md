@@ -23,11 +23,10 @@ the agent's credentials or of another task credential. Only the agent's run
 can read its credentials, and the platform's boundary enforces it, as each
 [plugin](plugins.md)'s README states.
 
-`wherry host receivers` lists each agent's credential names with their
-targets, marking those this host has no source for, such as
-`credentials=openai-api-key:env=OPENAI_API_KEY,github-token:env=GH_TOKEN(missing,optional)`,
-and each credential's description on its own line. It runs no `command`
-source: one is marked `unchecked`.
+`wherry host receivers` prints each of an agent's credentials on its own line,
+with its name, its target and whether this host has a source for it, such as
+`credential=github-token target=env:GH_TOKEN status=missing optional=true`.
+It runs no `command` source: one shows `status=unchecked`.
 
 A host takes each credential of the placed agent from the first source it
 has: the source its [client configuration](configuration-host.md#client-configuration)
@@ -42,7 +41,7 @@ A required credential is delivered to every run of the agent. An optional
 credential is delivered to every run whose host resolves it, whether or not
 the task names it. `submit` names the optional credentials it could not
 resolve as `unsupplied`, and the prompt names them as not supplied.
-`--credential NAME` or, through MCP, a `credentials` entry with a name
+`--credential <name>` or, through MCP, a `credentials` entry with a name
 alone, names an optional credential the task cannot go without. A
 credential every run needs belongs in the pool's terms as required.
 `wherry submit` refuses a task before publishing in these cases:
@@ -50,9 +49,9 @@ credential every run needs belongs in the pool's terms as required.
 | Case | Refusal |
 | --- | --- |
 | The host has no source for a required credential of the placed agent, for a named optional one, or for a task credential | `auth required: credential <name> is not in this host's configuration` |
-| The catalog variable of such a credential is unset in the process that submits | `auth required: credential <name> has no source: <VAR> is unset in the process that submits, and this host's configuration names no source for it` |
+| The catalog variable of such a credential is unset in the process that submits | `auth required: credential <name> has no source: <variable> is unset in the process that submits, and this host's configuration names no source for it` |
 | A configured source fails | `resolve credential <name>: <cause>`; the host never falls back to the credential's variable |
-| The placed agent's name is a catalog entry reading several variables, as `google` is, and none of the agent's credentials on those variables resolves | `auth required: agent <agent> needs one of its model credentials <names>: set one of <VARS> in the process that submits, or name a source for one in this host's configuration` |
+| The placed agent's name is a catalog entry reading several variables, as `google` is, and none of the agent's credentials on those variables resolves | `auth required: agent <agent> needs one of its model credentials <names>: set one of <variables> in the process that submits, or name a source for one in this host's configuration` |
 
 ::: warning A set catalog variable reaches every run of its agent
 An optional credential whose variable is set where submits run reaches
@@ -191,10 +190,10 @@ admission: a malformed first task can win its run and then fail at open with
 
 - **Size.** An envelope is at most 64 KiB, and the signed task with its
   envelope must fit the pool's record limit; `submit` measures the actual
-  record. `pool apply` sizes the pool against a task with a maximum
+  record. `apply --pool` sizes the pool against a task with a maximum
   envelope ([Size a pool against the broker](operations-operator.md#size-a-pool-against-the-broker)).
 - **Time on the broker.** The pool's tasks and events topics keep records for
-  `start_by_limit` plus six hours plus a day, or longer after `pool apply`
+  `start_by_limit` plus six hours plus a day, or longer after `apply --pool`
   shortens `start_by_limit`, since it never lowers their retention, and roll a segment every hour,
   so retention deletes a record within about an hour of that bound; an
   envelope's exposure is that retention plus the broker's deletion lag.
@@ -214,9 +213,9 @@ admission: a malformed first task can win its run and then fail at open with
   `start_by_limit` plus six hours and ten minutes must not exceed 7 days.
   The host signs with its static storage credential, so the 7-day ceiling
   and those deadlines are the only bounds on a link or a policy.
-- **Accepted residual: the policy.** The policy is scoped to the run's output
-  prefix, not to named objects, so a receiver that holds it, compromised or
-  not, can create any number of objects of up to 5 GiB under that prefix, or
+- **Accepted residual: the policy.** The policy covers the run's whole output
+  prefix. A receiver that holds it, including a compromised receiver, can
+  create any number of objects of up to 5 GiB under that prefix, or
   overwrite the run's own outputs, until `task_ended_by` plus 10 minutes. It
   cannot read, list or delete, nor reach another run's prefix. The host
   downloads only what the result lists, at the key of its name, and only
@@ -291,9 +290,9 @@ pool whose terms list the agent's credentials.
    credential as `missing`.
 
 3. Submit the task. Give each task credential its target with
-   `--credential NAME:file=FILE` or `--credential NAME:env=VAR`, and name
+   `--credential <name>:file=<file>` or `--credential <name>:env=<variable>`, and name
    each optional agent credential the task cannot go without with
-   `--credential NAME`; one the host resolves is sent either way. `submit`
+   `--credential <name>`; one the host resolves is sent either way. `submit`
    resolves each source once and refuses the task, naming the credential,
    when one fails.
 
@@ -321,7 +320,7 @@ provider account that issues and revokes API keys, such as per-project or
 per-workspace keys.
 
 1. Choose a credential name for the pool alone, such as
-   `build-anthropic-api-key` for pool `build`.
+   `acme-agents-anthropic-api-key` for pool `acme-agents`.
 
 2. For each tenant entitled to the pool, issue a key at the model provider
    for the pool's agents, scoped to the models and limits the pool's runs
@@ -332,8 +331,8 @@ per-workspace keys.
 
    ```yaml
    credentials:
-     build-anthropic-api-key:
-       command: [op, read, "op://wherry/build-anthropic/credential"]
+     acme-agents-anthropic-api-key:
+       command: [op, read, "op://wherry/acme-agents-anthropic/credential"]
    ```
 
 4. Name the credential in the pool's terms, at the target the agent reads
@@ -344,11 +343,11 @@ per-workspace keys.
    agents:
      - name: claude
        credentials:
-         - {name: build-anthropic-api-key, env: ANTHROPIC_API_KEY}
+         - {name: acme-agents-anthropic-api-key, env: ANTHROPIC_API_KEY}
    ```
 
    ```sh
-   wherry operator pool apply build
+   wherry operator apply --pool pools/acme-agents.yaml
    ```
 
    The credential is required unless the entry sets `required: false`, so
@@ -359,8 +358,8 @@ per-workspace keys.
    submits run. A host keeps it from the pool's runs by removing its source
    and unsetting its variable. Leaving it out of a task does not withhold it.
 
-5. On each host, run `wherry host receivers` and check that the agent lists
-   `build-anthropic-api-key` without `missing`.
+5. On each host, run `wherry host receivers` and check that the line for
+   `credential=acme-agents-anthropic-api-key` does not read `status=missing`.
 
 ### Rotate a pool's credential
 
@@ -489,7 +488,7 @@ start with `https://` or `ssh://` or repeats another, a `credential` with no
 source in `credentials`, and a `host_key` that is not a readable file.
 
 The storage keys are the tenant's pair the bundle carries as `storage`,
-recorded by [`tenant storage`](commands.md#wherry-operator-tenant-storage-tenant),
+recorded by [`storage`](commands.md#wherry-operator-storage),
 for every pool with storage, unless the configuration's `storage` maps the
 pool to credentials of its own, which win. Mapped keys resolve through
 their credentials' sources whenever the host uploads, presigns, downloads or
@@ -529,6 +528,7 @@ On Strimzi, the User Operator must ignore the principals wherry creates, as
 | Cluster | `Alter` | creating and deleting SCRAM credentials; creating, describing and deleting ACLs |
 | Cluster | `AlterConfigs` | client quotas; reading broker settings |
 | Topic, prefix `wherry.` | `Create`, `AlterConfigs`, `Read`, `Write` | the operator, receiver, pool, tenant and host topics |
+| Topic `wherry.requests` | `Delete` | deleting decided [credential requests](#host-credential-rotation) |
 | Group, prefix `p-` | `AlterConfigs`, `Describe` | share-group settings; share-group state for the [operator view](operator-view.md) |
 
 Kafka implies `Describe` by `Read`, `Write` and `Alter`, and
@@ -537,7 +537,9 @@ Kafka implies `Describe` by `Read`, `Write` and `Alter`, and
 so on the cluster and the topics `init` grants neither. On the pool groups
 `AlterConfigs` implies `DescribeConfigs` alone, and describing a share
 group's state needs `Describe`, so `init` grants it there. `operator check`
-reports any of these grants that is missing. On an install set up before the
+reports any of these grants that is missing. An install set up before host
+credential rotation must be [reset](operations-operator.md#reset-a-deployment)
+before this release can read its records. On an install set up before the
 group `Describe` it reports `missing DESCRIBE ACL on p- for wherry.operator`;
 a re-run of `init` grants it, and creates the trace topics, as
 [Upgrade](upgrade.md#trace-topics-and-the-operator-s-group-grant) describes.
@@ -555,17 +557,20 @@ rotates with a re-run of `init`.
 ### The operator working directory
 
 The operator's [working directory](configuration-operator.md#operator-working-directory)
-holds `operator.password`, every bundle `tenant host add` and `receiver apply`
-write, and each tenant's S3 key pair that `tenant storage` recorded, in
+holds `operator.password`, every bundle `add --host`, `revoke` and receiver
+application writes, and each tenant's S3 key pair that `storage` recorded, in
 `storage/<tenant>.yaml`. A leaked directory therefore exposes the Kafka
 password of every principal wherry made and the storage keys of every
 tenant. Keep it on the operator's machine, readable by the operator alone:
 `bundles/` and `storage/` are mode 0700 and each password, bundle and keys
-file mode 0600. `init` adds `operator.password`, `bundles/` and `storage/`
+file mode 0600. `init` adds `operator.password`, `operator.lock`, `bundles/` and `storage/`
 to the directory's `.gitignore`, so the pool and receiver files can be kept
 in git without them. Hand each bundle to its host or receiver over a channel
 you trust. A host bundle holds the host's Kafka password and its tenant's
-storage pair.
+storage pair. That password logs in until the operator approves the host's
+first [credential request](#host-credential-rotation), which `host init` files
+at once, and the bundle stays in `bundles/hosts/` after that, holding a password
+that no longer works.
 
 ### Broker and S3 trust
 
@@ -596,11 +601,9 @@ file. With one set, it says the certificate is signed neither by the
 machine's trust store nor by the CA in `ca_cert` in that file, and asks for
 no key already set. Go's x509 error ends the message.
 
-Go's own `SSL_CERT_FILE` and `SSL_CERT_DIR`, no wherry setting, reach every
-Go program the shell that sets them starts: with either set, Go on macOS and
-Windows skips the platform verifier and trusts the named files alone, and on
-Linux the file stands in for the default bundle files while the default
-directories are still read unless `SSL_CERT_DIR` is set.
+`SSL_CERT_FILE` and `SSL_CERT_DIR` are Go's own variables; wherry has no
+equivalent setting. [`x509.SystemCertPool`](https://pkg.go.dev/crypto/x509#SystemCertPool)
+documents their platform behavior, including Linux's bundle files.
 
 ### Install a private CA
 
@@ -610,16 +613,118 @@ wherry alone as `ca_cert`. A renewal means the new certificate the same way
 while the brokers still present a chain the old one signs; no bundle and no
 password changes.
 
-- The machine's trust store, for every program on it. macOS: add it to the
-  System keychain and trust it for SSL, through Keychain Access or with
-  `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain broker-ca.pem`.
-  RHEL and its derivatives: copy it to `/etc/pki/ca-trust/source/anchors/`
-  and run `sudo update-ca-trust`.
+- The machine's trust store, for every program on it. Follow the platform's
+  instructions for [macOS](https://support.apple.com/guide/keychain-access/change-trust-settings-kyca11871/mac)
+  or [RHEL](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/securing_networks/using-shared-system-certificates_securing-networks).
 - `ca_cert`, for wherry's Kafka and S3 connections alone: `wherry host init
   BUNDLE --ca-cert @broker-ca.pem` on a host and `wherry operator init
   --ca-cert @broker-ca.pem` on the operator's machine write it; a receiver's
   local configuration holds it as a block scalar. On OpenShift, the CA goes
   in the receiver's local configuration as `ca_cert`.
+
+## Host credential rotation
+
+A host chooses its own Kafka password and the operator approves it, so after
+enrolment no Kafka password passes through anyone. The enrolment bundle, from
+`add --host` or `revoke`, does carry one.
+[`host rotate --scram`](commands.md#wherry-host-rotate)
+generates the password on the host and writes a request, signed with the host
+key, to `wherry.requests`; the request carries the salt and the salted
+password, which is what Kafka stores for a SCRAM credential.
+[`operator approve`](commands.md#wherry-operator-approve) sets it as the
+host's credential. Receivers use `apply --receiver <file> --force`.
+
+Request and approval exist for scale: hosts start their own rotations, the
+operator approves them in bulk with `approve --all`, and no bundle is written
+or handed over for a rotation.
+
+### The requests topic
+
+Every live host can write to `wherry.requests`; only `wherry.operator` reads
+it, and `operator init` grants it `Delete` there. A request's salted password
+is enough to log in as the host once the request is approved, so treat the
+topic as holding passwords:
+
+- A request stays in `wherry.requests` until an `approve` or `reject` runs:
+  the topic has `retention.ms=-1`, so nothing ages out on its own. Run a pass
+  often enough that undecided requests do not pile up
+  ([Approve a host's credential request](operations-operator.md#approve-a-host-s-credential-request)).
+- A pass moves the topic's log start up to the oldest request still undecided
+  or under approval (`DeleteRecords`). Records below the new log start can no
+  longer be fetched. Their bytes stay on the brokers' disks until the first
+  request produced more than a day after the segment began rolls the segment,
+  and the next retention check deletes the segment. On a quiet topic nothing
+  bounds that time. Whoever reads a broker's disk reads them.
+- A live host can write any record there, with any ID and any Kafka key, as
+  often as its quota allows. A pass approves only a request signed with the
+  current key of the host it names, and drops every other record, so a copy
+  under another host's ID does not stop the real one; it approves a request
+  only within 7 days of its first copy under that key, and only while the
+  request names the host's current credential ID, so a copy replayed after its
+  decision or after a `revoke` is never approved.
+- A bundle's password, from `add --host` or `revoke`, works until the
+  operator approves the host's first request, which `host init` files at once.
+  The kept bundle stays in `bundles/hosts/`
+  ([The operator working directory](#the-operator-working-directory)).
+
+A host key that may be compromised lets its holder sign requests as the host,
+and `revoke` does not change the host key:
+[remove the host](operations-operator.md#revoke-a-host-or-receiver) with
+`remove --host` and enrol it again under a new name.
+
+### The operator lock
+
+The lock on `operator.lock`
+([Concurrent operator commands](operations-operator.md#concurrent-operator-commands))
+is the only thing that keeps an approval apart from a `revoke` or removal of
+the same host: Kafka has no conditional update of a SCRAM credential. The
+lock reaches the processes of one machine that open the same directory. It
+does not reach a clone of the operator directory, a synced copy of it, or
+another machine, and on a network mount only where the file system carries
+[`flock`](https://man7.org/linux/man-pages/man2/flock.2.html) between clients,
+as Linux NFS does. Run these commands from one
+directory on one machine.
+
+### An upsert the broker makes later
+
+Kafka's update of a SCRAM credential, an upsert, has no compare-and-set and no
+timeout. An upsert that any `approve` or `revoke` of a host sent can be made
+by the broker later, over whatever a later command set, whether the command
+stopped, timed out or returned without an error; Kafka documents no bound on
+how late, and nothing in wherry waits for one. An `approve` that reports an
+upsert error says the upsert may still be applied. A command that exits zero
+is no sign that none is left. These are accepted limits:
+
+- `revoke` waits `connections.max.reauth.ms` between its upsert and its last
+  login check. A late upsert applied in that time makes the last check fail,
+  and `revoke` stops saying an old password may work. One applied later is not
+  seen.
+- Applied after `revoke` has finished, a late upsert restores the password it
+  carries, the host's requested one or an earlier `revoke`'s, and the bundle
+  `revoke` wrote does not log in, until `revoke` is run again. A host in use
+  shows this at its next connection, which fails; a host not enrolled again
+  shows nothing. To keep a host out, remove it with `remove --host`, do not
+  only revoke it: after a removal a restored login has no ACLs.
+- A session opened with an old password during `revoke`'s wait can outlast
+  `revoke` by at most `connections.max.reauth.ms`, which `revoke` prints beside
+  its bundle line.
+- A late upsert applied over a later approval, or a stopped `revoke`'s own over
+  its re-run's, leaves the host holding a password the broker does not have.
+  The host is locked out until `revoke` and re-enrolment.
+- A late upsert applied after `remove --host` can leave a SCRAM credential for
+  the removed principal, which can be one the host holds the password of: its
+  login succeeds, it has no ACLs, and the next operator command that converges
+  deletes the credential.
+
+A host command logs in on its bundle's broker alone and does not retry
+another broker's refusal of a password that broker has not applied yet
+([Rotate the Kafka password](operations-hosts.md#rotate-the-kafka-password)).
+
+"Every broker" in `revoke`'s and removal's login checks is every broker the
+cluster metadata lists. A fenced broker is not listed, as
+[KIP-631](https://cwiki.apache.org/confluence/display/KAFKA/KIP-631%3A+The+Quorum-based+Kafka+Controller)
+describes, so it is not asked, and keeps the credentials it had: a password
+it still accepts works there after `revoke`, as after a removal.
 
 ## Trace topics
 

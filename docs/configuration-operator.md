@@ -5,20 +5,21 @@
 ### Where wherry keeps your installation files
 
 One directory per installation holds what `wherry operator` keeps. Every
-operator command takes `--dir DIR`, the current directory by default.
+operator command takes `--dir <dir>`, the current directory by default.
 
 ```
 <dir>/
   operator.yaml              written by operator init: how commands connect as wherry.operator
   operator.password          written by operator init, mode 0600
-  pools/<pool>.yaml          pool terms, kept; pool apply reads them
-  receivers/<receiver>.yaml  receiver configurations, kept; receiver apply reads them
+  operator.lock              held by approve, reject, revoke and remove --host/--tenant
+  pools/<pool>.yaml          kept pool name and terms, applied by path
+  receivers/<receiver>.yaml  kept receiver name and configuration, applied by path
   bundles/                   mode 0700
     hosts/<tenant>/          mode 0700
       <host>.bundle          mode 0600
     receivers/<receiver>.bundle  mode 0600
-  storage/<tenant>.yaml      the tenant's S3 key pair, written by tenant storage, mode 0600 in a directory mode 0700
-  .gitignore                 operator init appends operator.password, bundles/ and storage/
+  storage/<tenant>.yaml      the tenant's S3 key pair, written by storage, mode 0600 in a directory mode 0700
+  .gitignore                 operator init appends operator.password, operator.lock, bundles/ and storage/
 ```
 
 In `operator.yaml`, unknown and duplicate fields are errors, a decode error
@@ -26,7 +27,7 @@ names only its line numbers, and no `~` is expanded:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `broker` | string | required | Kafka bootstrap address, `host:port`; host bundles name it, and receiver bundles unless the receiver's file names another |
+| `broker` | string | required | Kafka bootstrap address, `host:port`; host bundles name it, and receiver bundles unless the receiver's file names another. On a cluster of several brokers, use a DNS name that resolves to every broker: a host connects through this one address, and [Go's network dialer](https://pkg.go.dev/net#Dial) tries each resolved address in turn when one is unreachable |
 | `password_file` | string | required | `wherry.operator`'s password file, `operator.password`; a relative path is in the working directory |
 | `ca_cert` | string | none | PEM of a CA, or several concatenated, the operator's Kafka connection trusts beside the machine's trust store; `operator init --ca-cert` writes it ([Broker and S3 trust](security.md#broker-and-s3-trust)) |
 | `tracing` | bool | `false` | write a span per operator command to the trace topics through the operator's Kafka connection ([Tracing](tracing.md)) |
@@ -44,15 +45,17 @@ every tenant's S3 key pair, in `storage/` and each host bundle
 
 ### Which file supplies the terms
 
-The YAML file `pool apply` reads: `-f PATH`, or `pools/<pool>.yaml` in the
-operator's [working directory](#operator-working-directory). Unknown fields
-are errors.
-When `-f` names a directory, `pool.yaml` holds every field except `agents`, and
+`wherry operator apply --pool <file>` reads a YAML file or directory. `<file>` is
+relative to the current directory, whatever `--dir` gives. These pages keep each
+pool's file as `pools/<name>.yaml` in the
+[working directory](#operator-working-directory). Unknown fields are errors.
+When `<file>` names a directory, `pool.yaml` holds every field except `agents`, and
 `agents/*.yaml` each hold one agent in file-name order. Hidden entries are
 ignored. Any other entry and a directory with no agent files are errors.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `name` | string | required | Name the pool. The file's path plays no part in the name. |
 | `agents` | list | required | Declare each agent's name, credentials and optional model restrictions. Agent names must be unique. An agent named by a [catalog id](#catalog-agents) gets its model credentials from the credential catalog. |
 | `default_agent` | string | the only agent, if there is one | Select the agent for a task that names none. |
 | `start_by_limit` | duration | `72h` | Bound how far after submission a run may start. |
@@ -98,7 +101,7 @@ agent: `HOME`, `WHERRY_INPUT_DIR`, `WHERRY_OUTPUT_DIR`,
 `WHERRY_CREDENTIALS_DIR`, `WHERRY_MODEL` and the variables of
 `pluginsdk.AgentEnvironment`. `file` is a [file
 name](a2a-extension-v1.md#submission). An agent's credentials have unique
-names, and no two share a target. `pool apply` refuses terms that break a
+names, and no two share a target. `apply --pool` refuses terms that break a
 rule, naming the agent and credential.
 
 `submit` refuses a task when its host has no source for a required
@@ -108,7 +111,7 @@ the credential's target is a [variable the catalog reads](credential-variables.m
 from that variable in the process that submits; otherwise the run goes
 without it, and its [prompt](configuration-receiver.md#agent-contract) names it as not
 supplied. A task names an optional credential it cannot go without with
-`--credential NAME`, and the submit then fails without a value for it. Make
+`--credential <name>`, and the submit then fails without a value for it. Make
 a credential every run needs required, the default. Every plugin profile of the agent delivers the agent's credentials, each at
 its target.
 
@@ -143,9 +146,9 @@ broker bounds it between
 `group.share.max.record.lock.duration.ms`. Every delivery counts against
 `delivery_limit`, including a release after a start failure's
 [in-place retries](a2a-extension-v1.md#in-place-retries). A task reaches
-only members with a ready profile of its signature, so `delivery_limit` counts
-attempts, not hops between members, and is sized by the attempts one task may
-burn, never by the number of members. A member that failed to start a task
+only members with a ready profile of its signature. `delivery_limit` counts
+attempts and is sized by the attempts one task may burn. The number of members
+does not set it. A member that failed to start a task
 may be handed it again, even when a peer with the same signature could have
 started it. A profile that goes unready between a claim's subscription and
 its fetch has its task released. Only one replica per profile polls at a time,
@@ -155,18 +158,18 @@ A `replicas` value of 0 or an absent field means one replica. From attempt
 `delivery budget exhausted` where it would release it, except in the cases
 the [extension](a2a-extension-v1.md#delivery-budget) lists.
 
-[`pool apply`](commands.md#wherry-operator-pool-apply-pool) changes an existing
+[`apply --pool`](commands.md#wherry-operator-apply) changes an existing
 pool's terms. A lowered `delivery_limit` applies to a task in flight at its
 next release.
 
 **Signatures.** A profile's signature is its agent plus all its labels;
 nothing in the pool terms takes part. Each signature has its own task topic,
-which `receiver apply` creates before the record that names it; `pool apply`
+which `apply --receiver` creates before the record that names it; `apply --pool`
 recreates a recorded profile's topic that was deleted. No terms change creates
 or changes a signature.
 
-**Changing a profile's labels or agent** moves its signature: `receiver
-apply` creates the new topic before the record, and the receiver restarts on
+**Changing a profile's labels or agent** moves its signature: `apply
+--receiver` creates the new topic before the record, and the receiver restarts on
 the new record and subscribes to it. Tasks queued on the old topic wait there
 unless another member shares the old signature, and their hosts report them
 unclaimed at `task_started_by`; the receiver ends its held runs before it
@@ -194,7 +197,7 @@ under the MIT licence, whose notice is kept with the files.
 An id can name an agent when it follows the [name](commands.md#names)
 grammar (`wafer.ai` does not) and every credential it derives is one these
 terms accept: a variable name no plugin sets, and a derived name of at most
-32 characters. `pool apply` expands each agent whose name is such an id,
+32 characters. `apply --pool` expands each agent whose name is such an id,
 each agent on its own, before it checks the terms:
 
 - An entry reading one variable derives one required credential.
@@ -215,17 +218,18 @@ credential's name or target is refused naming it, and the uniqueness rules
 above hold across both. An agent whose name is not such an id keeps the
 list as written. The recorded terms change only when the operator applies
 them again, so a catalog change in a new wherry release reaches a pool at
-its next `pool apply`.
+the next time its file is applied.
 
 ### Pool terms example
 
-Terms for pool `build` that set every field except a credential's `file`, as one file for
-`pool apply build -f build.yaml`. `claude-code` and `codex` are catalog
+Terms for pool `acme-agents` that set every field except a credential's `file`, as one file for
+`apply --pool pools/acme-agents.yaml`. `claude-code` and `codex` are catalog
 agents, so they list no model credential:
 
 ```yaml
+name: acme-agents
 agents:
-  # claude-code is a credential catalog id: pool apply adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
+  # claude-code is a credential catalog id: `apply --pool` adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
   - name: claude-code
     credentials:
       # A credential outside the catalog, beside the derived one; a run gets it when the host resolves it.
@@ -238,7 +242,7 @@ agents:
     credentials:
       - {name: model-api-key, env: MODEL_API_KEY}
   # Without models, a task names no model and the profile's command picks one.
-  # codex is a catalog id: pool apply adds codex-api-key (CODEX_API_KEY), required.
+  # codex is a catalog id: `apply --pool` adds codex-api-key (CODEX_API_KEY), required.
   - name: codex
 default_agent: claude-code
 start_by_limit: 72h
@@ -259,10 +263,10 @@ storage:
   bucket: wherry
 ```
 
-The same terms as a directory for `pool apply build -f build`:
+The same terms as a directory for `apply --pool pools/acme-agents`:
 
 ```
-build/
+pools/acme-agents/
   pool.yaml
   agents/
     claude-code.yaml
@@ -273,6 +277,7 @@ build/
 `pool.yaml`:
 
 ```yaml
+name: acme-agents
 default_agent: claude-code
 start_by_limit: 72h
 # The attempts one task may make, start failures included, plus a margin for the releases of a profile going unready.
@@ -295,7 +300,7 @@ storage:
 `agents/claude-code.yaml`:
 
 ```yaml
-# claude-code is a credential catalog id: pool apply adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
+# claude-code is a credential catalog id: `apply --pool` adds claude-code-oauth-token (CLAUDE_CODE_OAUTH_TOKEN), required.
 name: claude-code
 credentials:
   # A credential outside the catalog, beside the derived one; a run gets it when the host resolves it.
@@ -318,7 +323,7 @@ credentials:
 
 ```yaml
 # Without models, a task names no model and the profile's command picks one.
-# codex is a catalog id: pool apply adds codex-api-key (CODEX_API_KEY), required.
+# codex is a catalog id: `apply --pool` adds codex-api-key (CODEX_API_KEY), required.
 name: codex
 ```
 
@@ -339,12 +344,12 @@ the tenants entitled to the pool, from a receiver that batches at most
 2 MiB (2097152 bytes), the `max.message.bytes` wherry sets on every tenant
 feed and transcript topic. The Kafka cluster must allow a topic
 `max.message.bytes` of 2 MiB.
-`pool apply` records the lowest record limit of the pool's task topics, or
+`apply --pool` records the lowest record limit of the pool's task topics, or
 with none yet the brokers' and the host's batch limit, in the pool's terms,
 and [`submit`](commands.md#wherry-host-submit) measures each submission against it. A pool file
 does not set it.
 
-`pool apply`, `tenant pool add` and `check` compare five record-batch sizes
+`apply --pool`, `allow` and `check` compare five record-batch sizes
 against the record limits. wherry's tests build and sign each record to pin
 its size. The smallest task a host submits with a maximum envelope and its
 submit wrap, an 89326-byte batch, goes against the task topics' limit. Four
@@ -366,7 +371,7 @@ An input file travels base64-encoded inside the signed record, which is itself
 base64url-encoded, so an inline input takes about 16/9 of its size in the
 submission record.
 
-`pool apply` and `tenant pool add` check against the broker at the time.
+`apply --pool` and `allow` check against the broker at the time.
 Receivers apply the limits from their view of `wherry.operator`, which they
 read every 15 seconds, so a changed limit takes effect within that
 window.
@@ -381,22 +386,22 @@ second and `10` percent.
 
 ## Tenants and entitlements
 
-Create a tenant with `wherry operator tenant add TENANT`.
-Entitle it to a pool with `wherry operator tenant pool add TENANT POOL`.
+Create a tenant with `wherry operator add --tenant <tenant>`.
+Entitle it to a pool with `wherry operator allow --tenant <tenant> --pool <pool>`.
 Host creation and entitlement changes require an existing live tenant.
 The tenant records live on `wherry.operator`.
 There is no tenant configuration file.
 
-Remove an entitlement with `wherry operator tenant pool remove TENANT POOL`.
+Remove an entitlement with `wherry operator deny --tenant <tenant> --pool <pool>`.
 You can add the entitlement again.
-Remove the tenant with `wherry operator tenant remove TENANT`.
+Remove the tenant with `wherry operator remove --tenant <tenant>`.
 An ended tenant name cannot be reused.
 See [Tenant onboarding and offboarding](operations-operator.md#tenant-onboarding-and-offboarding).
 
 ## How pool limits interact
 
 `start_by_limit` sets the minimum retention for pool topics.
-`pool apply` raises retention when needed.
+`apply --pool` raises retention when needed.
 It never lowers retention.
 For a pool with storage, `start_by_limit` plus six hours and ten minutes must fit within seven days.
 Seven days is the maximum lifetime of an S3 SigV4 presigned URL, and the ten minutes are the grace after `task_ended_by` in which a run's S3 outputs may still upload.

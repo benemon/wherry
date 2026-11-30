@@ -25,6 +25,7 @@ import (
 	"github.com/benemon/wherry/internal/operator"
 	"github.com/benemon/wherry/internal/wire"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/twmb/franz-go/pkg/kerr"
 )
 
 // waitBound is the waiting budget, less submission time for submit.
@@ -49,7 +50,7 @@ func runMCP(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: wherry host mcp [--config-file FILE]")
+		return errors.New("usage: wherry host mcp [--config-file <file>]")
 	}
 	config, err := loadConfig(*configFile)
 	if err != nil {
@@ -151,6 +152,9 @@ func toolFailure(err error) error {
 		return invalidArgument(err.Error())
 	case errors.Is(err, context.Canceled):
 		return &toolError{Code: "CANCELLED", Message: "the request was cancelled"}
+	case errors.Is(err, kerr.SaslAuthenticationFailed):
+		// The server logs in with the password its bundle held when it started, and a promotion does not reach it.
+		return &toolError{Code: "UNAVAILABLE", Message: "the broker refused this host's password; if an operator approved a new credential for this host, restart this MCP server, which reads the bundle when it starts"}
 	case errors.Is(err, operator.ErrNewerRecord):
 		return &toolError{Code: "VERSION_SKEW", Message: "this wherry is older than the release that wrote the pool's records; upgrade wherry and restart this MCP server"}
 	}
@@ -204,7 +208,7 @@ type outputInput struct {
 
 type submitInput struct {
 	Wait        bool               `json:"wait,omitempty" jsonschema:"collect the result within one result call's wait; only worth setting for runs expected to finish within it, otherwise call result"`
-	Prompt      string             `json:"prompt,omitempty" jsonschema:"the task for the remote agent: its text, or @FILE for the contents of a local file read as an input is; required"`
+	Prompt      string             `json:"prompt,omitempty" jsonschema:"the task for the remote agent: its text, or @<file> for the contents of a local file read as an input is; required"`
 	Agent       string             `json:"agent,omitempty" jsonschema:"agent to run, as the pool's terms name it; default: the pool's default agent"`
 	Model       string             `json:"model,omitempty" jsonschema:"model the agent runs, one of its models as receivers lists them; default: the agent's default model"`
 	Selector    []wire.Requirement `json:"selector,omitempty" jsonschema:"labels the profile must carry, each {key, operator, values}; operator is In or NotIn (with values), Exists or DoesNotExist (without); keys are arbitrary operator labels such as gpu or example.com/segment"`

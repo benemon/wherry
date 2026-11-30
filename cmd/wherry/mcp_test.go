@@ -26,6 +26,7 @@ import (
 	"github.com/benemon/wherry/internal/signed"
 	"github.com/benemon/wherry/internal/wire"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/twmb/franz-go/pkg/kerr"
 )
 
 // mcpSession connects an MCP client to newMCPServer over in-memory transports; progress counts notifications received.
@@ -1034,7 +1035,7 @@ func TestMCPPrompt(t *testing.T) {
 	}{
 		"the bundle":      {map[string]any{"prompt": "@bundle.yaml"}, "inputs must be readable regular files beneath one of the MCP server's input roots, outside the wherry configuration"},
 		"outside":         {map[string]any{"prompt": "@" + outside}, "inputs must be readable regular files beneath one of the MCP server's input roots, outside the wherry configuration"},
-		"standard input":  {map[string]any{"prompt": "@-"}, "prompt @- cannot read standard input here; give the text or @FILE"},
+		"standard input":  {map[string]any{"prompt": "@-"}, "prompt @- cannot read standard input here; give the text or @<file>"},
 		"an empty file":   {map[string]any{"prompt": "@empty.md"}, "prompt is empty"},
 		"an empty prompt": {map[string]any{"prompt": ""}, "prompt is required"},
 		"no prompt":       {map[string]any{}, "prompt is required"},
@@ -1157,6 +1158,14 @@ func TestWaitCommand(t *testing.T) {
 	}
 }
 
+// A host whose credential an operator approved fails at its next re-authentication; the tool error says to restart.
+func TestToolFailureAfterAnApprovalSaysToRestart(t *testing.T) {
+	failure := toolFailure(fmt.Errorf("list receivers: %w", kerr.SaslAuthenticationFailed)).(*toolError)
+	if !strings.Contains(failure.Message, "restart this MCP server") {
+		t.Fatalf("a refused re-authentication reads %q; want it to say to restart", failure.Message)
+	}
+}
+
 func TestToolFailureCodes(t *testing.T) {
 	for err, want := range map[error]string{
 		fmt.Errorf("load: %w", operator.ErrNewerRecord): "VERSION_SKEW",
@@ -1172,11 +1181,11 @@ func TestToolFailureCodes(t *testing.T) {
 
 // newerRecord is DecodeRecord's error for a record one version above this release's.
 func newerRecord(t *testing.T) error {
-	encoded, err := operator.EncodeRecord(operator.Record{Kind: "host", Tenant: "tenant-a", Host: "host-a"})
+	encoded, err := operator.EncodeRecord(operator.Record{Kind: "resetting", Tenant: "tenant-a", Host: "host-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = operator.DecodeRecord(bytes.Replace(encoded, []byte(`"v":1`), []byte(fmt.Sprintf(`"v":%d`, operator.RecordVersion+1)), 1))
+	_, err = operator.DecodeRecord(bytes.Replace(encoded, []byte(`"v":2`), []byte(fmt.Sprintf(`"v":%d`, operator.RecordVersion+1)), 1))
 	return fmt.Errorf("load: %w", err)
 }
 

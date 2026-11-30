@@ -3,13 +3,25 @@
 ## Enrol a host
 
 1. Ask your operator to create your tenant and entitle it to a pool.
-2. Ask for a host bundle from `wherry operator tenant host add TENANT HOST`.
+2. Ask for a host bundle from `wherry operator add --tenant <tenant> --host <host>`.
    Your machine trusts the broker's certificate through its trust store, or through `ca_cert`, which
    `host init --ca-cert` writes ([Broker and S3 trust](security.md#broker-and-s3-trust)).
-3. Run `wherry host init HOST.bundle`.
-4. Set the catalog variables its agent lines name where submits run, and
+3. Run `wherry host init <host>.bundle`. It files a request for a Kafka
+   password of the host's own and prints `request <id> sent`.
+4. Ask your operator to approve the request. Until then the host logs in with
+   the bundle's password; the first command after the approval prints
+   `credential <id> approved; now in use`.
+5. Set the catalog variables its agent lines name where submits run, and
    configure a source for each credential it asks about.
-5. Run `wherry host receivers` to check your access.
+6. Run `wherry host receivers` to check your access.
+
+A bundle the operator rewrote with `rotate --storage` is of the same
+enrolment: `wherry host init` takes its broker address and storage keys, keeps
+the host's own password and any pending request, and files nothing. A bundle
+from `wherry operator revoke` is a new enrolment: `host init` installs it
+whole, drops any pending request and files a new one. When `host init` stops
+after installing a new bundle and before filing, run `wherry host rotate
+--scram`.
 
 [Set up a host](install-host.md) gives a complete example.
 
@@ -20,8 +32,9 @@ A pool's key custodian rotates the pool key itself, daily
 ([Rotation](concepts.md#rotation)); a suspected pool key calls for
 [Respond to a compromised receiver or pool key](operations-operator.md#respond-to-a-compromised-receiver-or-pool-key).
 Readers keep verifying the feed and transcript records the old key signed
-before the rotation. For a key that may be compromised, revoke the host or
-receiver instead.
+before the rotation. For a key that may be compromised, remove the host or
+receiver instead
+([Revoke a host or receiver](operations-operator.md#revoke-a-host-or-receiver)).
 
 For a host:
 
@@ -31,7 +44,7 @@ For a host:
 3. Run the rotation:
 
    ```sh
-   wherry host key rotate
+   wherry host rotate --key
    ```
 
    It prints `old_key_id=<id> new_key_id=<id>`. It refuses while a run the
@@ -47,6 +60,59 @@ it current and removes the `.next` file when the topic still names the old
 key. Leave the `.next` file in place; removing it by hand after the
 rotation was published loses the key.
 
+## Rotate the Kafka password
+
+A host's Kafka password is one it generates and keeps; the operator approves
+each new one, and no password passes between you.
+
+1. Run the rotation:
+
+   ```sh
+   wherry host rotate --scram
+   ```
+
+   It writes the new password and the signed request to `scram.next` beside
+   the bundle and sends the request, printing `request <id> sent`. Run it
+   again while the request is pending and it sends the same request, printing
+   `request <id> is pending; sent again`.
+
+2. Ask your operator to approve the request.
+
+3. Your next command after the approval writes the password into the bundle,
+   removes `scram.next` and prints `credential <id> approved; now in use`. A
+   rejected or expired request is removed the same way, printing `rejected` or
+   `expired`; run the rotation again for a new one.
+
+4. Restart any running `wherry host mcp`. It logs in with the password its
+   bundle held when it started, so after the approval it fails at its next
+   re-authentication, with a tool error saying to restart it.
+
+After `wherry host rotate --key`, the pending request is signed with the old
+key and the operator cannot approve it: run `wherry host rotate --scram` to
+send it again under the new key.
+
+Leave `scram.next` and `scram.lock` in place. `scram.next` holds the requested
+password until the bundle does, and `scram.lock` keeps two wherry processes of
+the host from changing the files at once. A command that stops at any point
+leaves the files for the next one to go on from: a request that was written
+and not sent is sent by the next `wherry host rotate --scram`.
+
+A command logs in on the bundle's broker alone. Brokers apply an approved
+password in turn, so right after an approval another broker can still refuse
+the password the host now uses, and the command fails on that broker: the
+client does not retry it
+([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)).
+Run the command again once that broker has applied the password.
+
+| Message | Meaning | Next step |
+| --- | --- | --- |
+| `no credential ID is recorded for this host; ask the operator to revoke and re-enrol it` | The host was enrolled before host credential rotation. | Ask the operator to run `wherry operator revoke` for the host, then run `wherry host init` with the new bundle. |
+| `approval of <id> is in progress` | The command connected with the requested password while the operator's approval is under way. | Nothing: the command goes on, and a later one uses the password once the approval is recorded. |
+| an MCP tool error, `the broker refused this host's password; if an operator approved a new credential for this host, restart this MCP server, which reads the bundle when it starts` | `wherry host mcp` still has the password from before the approval. | Restart `wherry host mcp`. |
+| `neither the bundle password nor the requested one is accepted; ask the operator to revoke and re-enrol this host` | The broker holds a password the host does not have. | Ask the operator to revoke the host's password, then run `wherry host init` with the new bundle. |
+| `could not read wherry.operator within 30s; nothing was changed` | The broker did not answer in time. | Run the command again. |
+| `broker <id> at <host:port> refused this host's password; a broker refuses a credential an operator has just approved until it has applied it: run the command again` | That broker has not yet applied the password the operator just approved. | Run the command again. |
+
 ## Replace a lost key
 
 A host or receiver key cannot be recovered or re-registered.
@@ -56,7 +122,8 @@ A host or receiver key cannot be recovered or re-registered.
 - A receiver whose state directory is lost fails at start with
   `receiver key topic holds another key than the state directory`.
 
-Revoke it, then add a host or receiver under a new name.
+Remove it with `wherry operator remove`, then add a host or receiver under a
+new name.
 
 ## Inputs and outputs
 
@@ -84,7 +151,7 @@ addressing serves, such as Ceph RGW, NooBaa or MinIO.
    encryption, store-managed or KMS. Every run's objects live under
    `wherry/<tenant>/<run>/` in it. Set a quota and a lifecycle rule on it
    ([Tenants](operations-operator.md#add-tenants-and-hosts)): a receiver's upload policy
-   is scoped to a run's output prefix, not to named objects.
+   covers the run's whole output prefix. It is not limited to named objects.
 
 2. Name it in the pool's [terms](configuration-operator.md#pool-terms). The endpoint is
    `https://` and the host, with `:port` when it is not 443, and no path.
@@ -122,13 +189,13 @@ addressing serves, such as Ceph RGW, NooBaa or MinIO.
    ```
 
    Record the pair once with
-   [`wherry operator tenant storage alice`](commands.md#wherry-operator-tenant-storage-tenant),
+   [`wherry operator storage --tenant alice`](commands.md#wherry-operator-storage),
    from its masked prompts or piped in with `-`. It lives in the operator's
    working directory, and every host bundle of the tenant carries it: the
    host's user installs the bundle with `wherry host init`, which asks
    nothing about storage, and the host uses the pair for every entitled
    pool with storage. Hosts added before the pair was recorded get it from
-   `wherry operator tenant host refresh alice HOST` and the redistributed
+   `wherry operator rotate --tenant alice --host <host> --storage` and the redistributed
    bundle. To change the pair, follow
    [Rotate a tenant's storage keys](runbooks.md#rotate-a-tenant-s-storage-keys).
 
@@ -148,7 +215,7 @@ addressing serves, such as Ceph RGW, NooBaa or MinIO.
      s3-secret-key:
        command: [op, read, "op://wherry/s3/secret-key"]
    storage:
-     build:
+     acme-agents:
        access_key: s3-access-key
        secret_key: s3-secret-key
    ```
@@ -193,7 +260,7 @@ wherry submit --prompt "Fix the failing test" \
   --git https://github.com/acme/app.git@main --git-changes patch
 ```
 
-Without `@REF`, the task carries the commit the remote's default branch
+Without `@<ref>`, the task carries the commit the remote's default branch
 holds when `submit` runs. `--git .` sends the repository you are working in:
 its `origin` at the commit checked out, which must be on the remote, pushed
 or already there, or `submit` refuses it naming the branch to push. Both
@@ -228,7 +295,7 @@ credential of the entry's credential name is refused.
 
 The agent runs `git` itself, from its image or host, with the commands the
 prompt gives it; the receiver and the plugin run no git, and the host runs
-it only for `--git .` and a remote without `@REF`. The
+it only for `--git .` and a remote without `@<ref>`. The
 [extension](a2a-extension-v1.md#git-input) defines the remote, ref and path
 rules and the commands. For the agent to follow them:
 
@@ -359,14 +426,14 @@ unreferenced objects in `.git/objects`, which `git gc` removes. The MCP
 `result` tool and `submit` with `wait` report the same in `fetched_ref` and
 `not_fetched`.
 To
-build on a run's commits in a new run, `wherry host submit --continue RUN_ID`
+build on a run's commits in a new run, `wherry host submit --continue <run-id>`
 reuses its repository and continues from the `changes.bundle` that `result`
 collected; each round carries the base bundle through the pool's bucket, so
 the pool needs storage and the host a storage credential for it
 ([`submit`](commands.md#wherry-host-submit)). A continuation of a `--git .`
 run is fetched into its own `wherry/<run>` in the same repository.
 
-A run without a git input continues too: `--continue RUN_ID` delivers the
+A run without a git input continues too: `--continue <run-id>` delivers the
 outputs `result` collected for it as the inputs `previous/<name>`, read from
 where `result` wrote them and checked against the size and SHA-256 it
 recorded, with the run's context. Run `result` first, keep its outputs
@@ -468,12 +535,12 @@ The packaged `plugins/wherry/mcp.json` starts `wherry host mcp` with the default
 configuration path, or the path `WHERRY_CONFIG` names in the harness's
 environment. For a configuration elsewhere, set `WHERRY_CONFIG` there, keep
 it at the default path or link the default path to it, or register a server of your own that runs
-`wherry host mcp --config-file PATH` and disable the packaged one, for example with
-[`claude mcp add wherry -- wherry host mcp --config-file PATH`](https://docs.anthropic.com/en/docs/claude-code/mcp)
+`wherry host mcp --config-file <file>` and disable the packaged one, for example with
+[`claude mcp add wherry -- wherry host mcp --config-file <file>`](https://docs.anthropic.com/en/docs/claude-code/mcp)
 in Claude Code. A plugin update replaces the packaged `mcp.json`, so edits to it
 do not last.
 
-The server sends an input, or reads a `prompt` given as `@FILE`, only from beneath its input
+The server sends an input, or reads a `prompt` given as `@<file>`, only from beneath its input
 roots: the client configuration's `input_roots`, or its working directory
 when that is unset. Every input root is a directory whose files the harness
 can send to remote agents; list only directories meant for that.

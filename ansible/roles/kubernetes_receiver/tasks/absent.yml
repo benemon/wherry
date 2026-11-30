@@ -1,0 +1,137 @@
+---
+- name: Check the arguments wherry_kubernetes_receiver_state=absent needs
+  ansible.builtin.assert:
+    that: wherry_kubernetes_receiver_plugin_version is not none
+    fail_msg: >-
+      wherry_kubernetes_receiver_state=absent needs wherry_kubernetes_receiver_plugin_version, by default
+      wherry_kubernetes_plugin_version.
+    quiet: true
+
+- name: Check the Kubernetes plugin version is pinned
+  ansible.builtin.assert:
+    that: wherry_kubernetes_receiver_plugin_version in __wherry_kubernetes_receiver_plugin_commits
+    fail_msg: "Unsupported Kubernetes plugin version {{ wherry_kubernetes_receiver_plugin_version }}."
+    quiet: true
+
+- name: Create the Kubernetes example directory
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: wherry-kubernetes.
+  register: __wherry_kubernetes_receiver_example_dir
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+
+# The base's generated Secret and ConfigMap names end in a hash of their content, so they are found by the
+# generator's name; every other object is named in receiver.yaml or the overlay's resources, deleted in reverse so the
+# Deployment's pods go first. The plugin's agent pods outlive their runs until its sweep, and a scheduled pod that
+# mounts a claim holds the claim's kubernetes.io/pvc-protection finalizer whatever its phase, so they are deleted before
+# the claims.
+- name: Delete the Kubernetes receiver
+  block:
+    - name: Fetch the pinned Kubernetes examples
+      ansible.builtin.get_url:
+        url: "{{ __wherry_kubernetes_receiver_examples }}/{{ item }}"
+        dest: "{{ __wherry_kubernetes_receiver_example_dir.path }}/{{ item }}"
+        mode: "0600"
+      loop:
+        - kustomization.yaml
+        - receiver.yaml
+      delegate_to: localhost
+      check_mode: false
+      changed_when: false
+
+    - name: Read the receiver's objects
+      ansible.builtin.set_fact:
+        __wherry_kubernetes_receiver_objects: >-
+          {{ ((lookup('ansible.builtin.file', __wherry_kubernetes_receiver_example_dir.path ~ '/receiver.yaml') | from_yaml_all | list) +
+          ((query('ansible.builtin.file', *wherry_kubernetes_receiver_overlay_resources) if wherry_kubernetes_receiver_overlay_resources else []) |
+           map('from_yaml_all') | map('list') | flatten(levels=1))) | reverse | list }}
+
+    - name: Delete the receiver's objects other than its claims
+      kubernetes.core.k8s:
+        kubeconfig: "{{ wherry_kubernetes_receiver_kubeconfig }}"
+        state: absent
+        namespace: "{{ wherry_kubernetes_receiver_namespace }}"
+        wait: true
+        definition: "{{ __wherry_kubernetes_receiver_objects | rejectattr('kind', 'eq', 'PersistentVolumeClaim') | list }}"
+
+    - name: List the plugin's agent pods
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ wherry_kubernetes_receiver_kubeconfig }}"
+        api_version: v1
+        kind: Pod
+        namespace: "{{ wherry_kubernetes_receiver_namespace }}"
+        label_selectors: [wherry.io/pool, wherry.io/run]
+      register: __wherry_kubernetes_receiver_agent_pods
+
+    # The plugin's own test of its objects: a pod named agent-<first 12 hex of the pool's SHA-256>-<run> by its own
+    # labels. Of those, only pods that mount one of the receiver's claims are deleted.
+    - name: Delete the plugin's agent pods that mount the receiver's claims
+      kubernetes.core.k8s:
+        kubeconfig: "{{ wherry_kubernetes_receiver_kubeconfig }}"
+        state: absent
+        api_version: v1
+        kind: Pod
+        namespace: "{{ wherry_kubernetes_receiver_namespace }}"
+        name: "{{ item.metadata.name }}"
+        wait: true
+      loop: "{{ __wherry_kubernetes_receiver_agent_pods.resources }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+      when:
+        - item.metadata.name == 'agent-' ~ (item.metadata.labels['wherry.io/pool'] | hash('sha256'))[:12] ~ '-' ~ item.metadata.labels['wherry.io/run']
+        - >-
+          item.spec.volumes | default([]) | selectattr('persistentVolumeClaim', 'defined') |
+          map(attribute='persistentVolumeClaim.claimName') | intersect(__wherry_kubernetes_receiver_claims) | length > 0
+      vars:
+        __wherry_kubernetes_receiver_claims: >-
+          {{ __wherry_kubernetes_receiver_objects | selectattr('kind', 'eq', 'PersistentVolumeClaim') | map(attribute='metadata.name') | list }}
+
+    - name: Delete the receiver's claims
+      kubernetes.core.k8s:
+        kubeconfig: "{{ wherry_kubernetes_receiver_kubeconfig }}"
+        state: absent
+        namespace: "{{ wherry_kubernetes_receiver_namespace }}"
+        wait: true
+        definition: "{{ __wherry_kubernetes_receiver_objects | selectattr('kind', 'eq', 'PersistentVolumeClaim') | list }}"
+
+    - name: List the receiver's generated Secrets and ConfigMaps
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ wherry_kubernetes_receiver_kubeconfig }}"
+        api_version: v1
+        kind: "{{ item }}"
+        namespace: "{{ wherry_kubernetes_receiver_namespace }}"
+      loop: [Secret, ConfigMap]
+      register: __wherry_kubernetes_receiver_generated
+      no_log: true
+
+    - name: Delete the receiver's generated Secrets and ConfigMaps
+      kubernetes.core.k8s:
+        kubeconfig: "{{ wherry_kubernetes_receiver_kubeconfig }}"
+        state: absent
+        api_version: v1
+        kind: "{{ item.kind }}"
+        namespace: "{{ wherry_kubernetes_receiver_namespace }}"
+        name: "{{ item.metadata.name }}"
+      loop: >-
+        {{ __wherry_kubernetes_receiver_generated.results | map(attribute='resources') | flatten |
+        selectattr('metadata.name', 'match', '(' ~ (__wherry_kubernetes_receiver_generators | map('regex_escape') | join('|')) ~ ')-[a-z0-9]+$') }}
+      loop_control:
+        label: "{{ item.kind }}/{{ item.metadata.name }}"
+      vars:
+        __wherry_kubernetes_receiver_base: >-
+          {{ lookup('ansible.builtin.file', __wherry_kubernetes_receiver_example_dir.path ~ '/kustomization.yaml') | from_yaml }}
+        __wherry_kubernetes_receiver_generators: >-
+          {{ ((__wherry_kubernetes_receiver_base.secretGenerator | default([], true)) +
+              (__wherry_kubernetes_receiver_base.configMapGenerator | default([], true))) |
+          map(attribute='name') }}
+
+  always:
+    - name: Remove the Kubernetes example directory
+      ansible.builtin.file:
+        path: "{{ __wherry_kubernetes_receiver_example_dir.path }}"
+        state: absent
+      delegate_to: localhost
+      check_mode: false
+      changed_when: false

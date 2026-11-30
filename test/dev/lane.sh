@@ -47,7 +47,7 @@ up)
   : "${WHERRY_DEV_MOCK_TOKEN:?}"
   "$wherry" dev up | tee "$work/up.txt"
   grep -q '^ready: instance default (' "$work/up.txt" || fail "no ready line"
-  grep -qx 'submit: wherry submit --prompt "..."' "$work/up.txt" || fail "no submit line without a config"
+  grep -qx 'submit: wherry host submit --prompt "..."' "$work/up.txt" || fail "no submit line without a config"
   if grep -q -e --config-file -e WHERRY_CONFIG "$work/up.txt"; then fail "the ready output names a config"; fi
   if grep -q SSL_CERT_FILE "$work/up.txt"; then fail "the ready output names SSL_CERT_FILE"; fi
   [ -f "$config" ] || fail "no host config at $config"

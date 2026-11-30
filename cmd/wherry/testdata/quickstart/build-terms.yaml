@@ -1,5 +1,0 @@
-agents:
-  - name: claude-code
-default_agent: claude-code
-delivery_limit: 5
-lock_duration: 15s
