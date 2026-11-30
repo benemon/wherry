@@ -63,7 +63,7 @@ test('the page renders every surface under its Content-Security-Policy', async (
   const slots = nomad.locator('progress');
   await expect(slots).toHaveAttribute('value', '2');
   await expect(slots).toHaveAttribute('max', '3');
-  await expect(page.getByText('Live · model v7')).toBeVisible();
+  await expect(page.getByText('Live', { exact: true })).toBeVisible();
 
   // A push drawer, with the map scaled to the space left: no sideways scroll at 1280 px.
   await page.getByRole('button', { name: 'Receiver nomad-1' }).click();
@@ -78,7 +78,8 @@ test('the page renders every surface under its Content-Security-Policy', async (
 
   // A popover with a focus trap.
   await page.getByRole('button', { name: 'Model' }).click();
-  await expect(page.getByText('Recent errors')).toBeVisible();
+  await expect(page.getByText('Limits reached')).toBeVisible();
+  await expect(page.getByText("159: each status arrives on both the pool's events topic and the tenant feed")).toBeVisible();
   await page.keyboard.press('Escape');
 
   // The run list, a run and its transcript.
@@ -99,6 +100,57 @@ test('the page renders every surface under its Content-Security-Policy', async (
   await page.getByRole('button', { name: 'Load trace' }).click();
   await expect(page.getByRole('button', { name: /^task\.claim, receiver/ })).toBeVisible();
 
+  await check();
+});
+
+// Playback steps from event to event, one per beat, on the page's own timers under a paused clock. The fixture's
+// steps after 15:00 are 15:41, 15:46, 16:01, 17:01, 17:11, 17:14, 17:39 and 17:48; its now is 17:51.
+test('playback steps from the scrubbed moment to the next event and back to live', async ({ page, baseURL }) => {
+  const check = await watch(page, baseURL!);
+  await page.clock.install({ time: new Date('2026-11-24T17:51:00Z') });
+  await page.goto('/#t=' + token);
+  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-11-24T18:00:00Z'));
+  const header = page.locator('.euiHeader .euiHealth');
+  const scrubber = page.getByRole('slider', { name: 'Time in the window' });
+  const beat = () => page.clock.runFor(1000);
+  // The range is in minutes from the window's start, 17:51 the day before.
+  const scrubTo = (hhmm: string) => {
+    const [h, m] = hhmm.split(':').map(Number);
+    return scrubber.fill(String(((h + 24) * 60 + m - (17 * 60 + 51)) % 1440 || 1440));
+  };
+
+  await scrubTo('15:00');
+  await expect(header).toHaveText('Paused at 15:00');
+  await page.getByRole('button', { name: 'Play from 15:00' }).click();
+  await expect(header).toHaveText('Playing at 15:41');
+  await beat();
+  await expect(header).toHaveText('Playing at 15:46');
+  await beat();
+  await expect(header).toHaveText('Playing at 16:01');
+
+  await scrubTo('15:30');
+  await expect(header).toHaveText('Paused at 15:30');
+  await beat();
+  await beat();
+  await expect(header).toHaveText('Paused at 15:30');
+
+  await page.getByRole('button', { name: 'Play from 15:30' }).click();
+  await expect(header).toHaveText('Playing at 15:41');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(header).toHaveText('Paused at 15:41');
+  await beat();
+  await beat();
+  await expect(header).toHaveText('Paused at 15:41');
+
+  await page.getByRole('button', { name: 'Play from 15:41' }).click();
+  for (const step of ['15:46', '16:01', '17:01', '17:11', '17:14', '17:39', '17:48']) {
+    await expect(header).toHaveText('Playing at ' + step);
+    await beat();
+  }
+  await expect(header).toHaveText('Live');
+  await expect(scrubber).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Back to live' })).toHaveCount(0);
   await check();
 });
 

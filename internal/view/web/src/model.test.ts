@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bounds, byStateOf, incompleteBefore, lagText, matches, receiverHealth, replay, tally, windowNote } from './model';
-import type { Model, RunDetail } from './types';
+import { bounds, byStateOf, eventSteps, incompleteBefore, lagText, matches, modelRows, playback, receiverHealth, replay, tally, windowNote } from './model';
+import type { Playback } from './model';
+import type { Model, RunDetail, RunSummary } from './types';
 
 const read = <T>(name: string): T => JSON.parse(readFileSync(new URL('../fixtures/' + name, import.meta.url), 'utf8')) as T;
 
@@ -126,5 +127,122 @@ describe('scrubbing', () => {
     expect(byStateOf(pool('nomad')!.by_state, at, false)).toBe(pool('nomad')!.by_state);
     expect(byStateOf(pool('nomad')!.by_state, at.filter((r) => r.pool === 'nomad'), true)).toEqual({ TASK_STATE_WORKING: 3, TASK_STATE_CANCELED: 1, TASK_STATE_REJECTED: 1 });
     expect(replay(model.runs, null)).toBe(model.runs);
+  });
+});
+
+describe('playback', () => {
+  const at = (hhmmss: string) => Date.parse('2026-11-24T' + hhmmss + 'Z');
+  const run = (id: string, admitted: string, last: string, state: string, terminal: boolean): RunSummary =>
+    ({ ...model.runs[0], id, admitted: '2026-11-24T' + admitted + 'Z', first: '2026-11-24T' + admitted + 'Z', last: '2026-11-24T' + last + 'Z', state, terminal });
+  const runs = [
+    run('a', '10:00:10', '10:00:40', 'TASK_STATE_COMPLETED', true),
+    run('b', '10:00:20', '10:05:00', 'TASK_STATE_FAILED', true),
+    run('c', '10:02:00', '10:30:00', 'TASK_STATE_WORKING', false),
+    run('d', '10:03:00', '10:04:30', 'TASK_STATE_CANCELED', true),
+  ];
+
+  it('steps through admissions, terminal ends and failed-ring ends, each minute on its latest event', () => {
+    expect(eventSteps(runs, at('09:00:00'), at('11:00:00'))).toEqual([at('10:00:40'), at('10:02:00'), at('10:03:00'), at('10:04:30'), at('10:05:00'), at('10:20:00')]);
+    // A run admitted and ended in the same minute shows as ended only.
+    expect(replay(runs, at('10:00:40')).find((r) => r.id === 'a')!.terminal).toBe(true);
+  });
+
+  it('keeps to (from, to] and gives an unfinished run no end', () => {
+    expect(eventSteps(runs, at('10:02:00'), at('10:05:00'))).toEqual([at('10:03:00'), at('10:04:30'), at('10:05:00')]);
+    expect(eventSteps(runs.slice(2, 3), at('09:00:00'), at('11:00:00'))).toEqual([at('10:02:00')]);
+  });
+
+  const steps = [at('10:00:40'), at('10:02:00'), at('10:03:00')];
+  const paused: Playback = { t: at('10:01:00'), playing: false };
+
+  it('plays from the first step after the moment shown at once, then one step per beat', () => {
+    const playing = playback(paused, { k: 'play' }, steps);
+    expect(playing).toEqual({ t: at('10:02:00'), playing: true });
+    expect(playback(playing, { k: 'beat' }, steps)).toEqual({ t: at('10:03:00'), playing: true });
+  });
+
+  it('stops on pause, ignores a beat while paused and pauses at a dragged moment', () => {
+    const playing = { t: at('10:02:00'), playing: true };
+    expect(playback(playing, { k: 'pause' }, steps)).toEqual({ t: at('10:02:00'), playing: false });
+    expect(playback({ t: at('10:02:00'), playing: false }, { k: 'beat' }, steps)).toEqual({ t: at('10:02:00'), playing: false });
+    expect(playback(playing, { k: 'drag', t: at('10:00:00') }, steps)).toEqual({ t: at('10:00:00'), playing: false });
+    expect(playback(playing, { k: 'drag', t: null }, steps)).toEqual({ t: null, playing: false });
+    expect(playback(playing, { k: 'live' }, steps)).toEqual({ t: null, playing: false });
+  });
+
+  it('returns to live after the last step, and at once with no step left', () => {
+    expect(playback({ t: at('10:03:00'), playing: true }, { k: 'beat' }, steps)).toEqual({ t: null, playing: false });
+    expect(playback({ t: at('10:03:00'), playing: false }, { k: 'play' }, steps)).toEqual({ t: null, playing: false });
+    expect(playback({ t: now, playing: false }, { k: 'play' }, eventSteps(model.runs, now, now))).toEqual({ t: null, playing: false });
+  });
+});
+
+describe('the Model box', () => {
+  const rows = (m: Model) => Object.fromEntries(modelRows(m, now).map((r) => [r.title, r.lines]));
+
+  it('says what the model holds, in order, and not its version', () => {
+    const got = modelRows(model, now);
+    expect(got.map((r) => r.title)).toEqual(['Covers', 'Started', 'Runs', 'Duplicates skipped', 'Waiting', 'Skipped records', 'Limits reached', 'Errors']);
+    expect(JSON.stringify(got)).not.toMatch(/version|\bv7\b/i);
+    expect(rows(model)).toEqual({
+      Covers: ['the last 24 h, since 17:51 UTC'],
+      Started: ['history read from Kafka 3 h ago'],
+      Runs: ['7, the newest 7 listed (the list was cut to fit the page)'],
+      'Duplicates skipped': ["159: each status arrives on both the pool's events topic and the tenant feed"],
+      Waiting: ['none'],
+      'Skipped records': ["2 records removed after their signer's key was retired"],
+      'Limits reached': ['oldest runs dropped to stay within the history limits × 3', 'a transcript was cut short × 1'],
+      Errors: ['timeout'],
+    });
+  });
+
+  it('reads the runs, the start and the waiting records', () => {
+    const r = rows({ ...model, runs_total: 9, truncated: false, rebuilt: false, counts: { pending: 3 } });
+    expect(r.Runs).toEqual(['9']);
+    expect(r.Started).toEqual(['rebuilding']);
+    expect(r.Waiting).toEqual(['3 records waiting for a key or for their run to appear (each waits up to 10 min)']);
+    expect(r['Duplicates skipped']).toEqual(['none']);
+    expect(r['Skipped records']).toEqual(['none']);
+  });
+
+  it('words every counter, ignores the internal ones and shows an unknown one by its name', () => {
+    const counts = { undecodable: 1, refused: 2, mismatched: 3, expired: 4, transcript_refused: 5, transcript_retracted: 6, retracted: 7, rekeys: 8, transcript_skipped: 9, transcript_evicted: 10, transcript_rebound: 11, duplicates: 12, pending: 13, novel: 14, zero: 0 };
+    expect(rows({ ...model, counts, bounds: [] })['Skipped records']).toEqual([
+      '1 unreadable records',
+      '2 records that failed verification',
+      '3 records for another task or tenant',
+      '4 records dropped after waiting 10 min for a key or their run',
+      '5 transcript parts that failed verification',
+      "6 transcript parts removed after their signer's key was retired",
+      "7 records removed after their signer's key was retired",
+      '14 novel',
+    ]);
+  });
+
+  it('lists each limit once with the hits of its caps summed, and caps only there', () => {
+    const bounds = [
+      { name: 'runs', hits: 1 },
+      { name: 'bytes', hits: 2 },
+      { name: 'run_events', hits: 4 },
+      { name: 'pending', hits: 5 },
+      { name: 'transcript_scans', hits: 6 },
+      { name: 'trace_scans', hits: 7 },
+      { name: 'response_bytes', hits: 8 },
+      { name: 'new_cap', hits: 9 },
+    ];
+    const counts = { runs: 1, bytes: 2, run_events: 4, transcript_scans: 6, trace_scans: 7, response_bytes: 8, new_cap: 9, digests: 0, pending: 0 };
+    const r = rows({ ...model, counts, bounds });
+    expect(r['Limits reached']).toEqual([
+      'oldest runs dropped to stay within the history limits × 3',
+      "one run's history trimmed × 4",
+      'records dropped while too many were waiting for a key or their run × 5',
+      'a response cut to fit the page × 8',
+      'busy: a transcript or trace request was turned away × 13',
+      'new_cap × 9',
+    ]);
+    expect(r['Skipped records']).toEqual(['none']);
+    expect(r.Waiting).toEqual(['none']);
+    expect(rows({ ...model, bounds: [], errors: [] })['Limits reached']).toEqual(['none']);
+    expect(rows({ ...model, bounds: [], errors: [] }).Errors).toEqual(['none']);
   });
 });

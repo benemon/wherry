@@ -326,8 +326,12 @@ carries a warning badge.
 
 The strip above the map shows the window, when the model was last updated and the runs by state. A scrubber runs
 along the window. Dragging it replays the runs as they stood at that moment, recomputed in the page from the runs
-listed, and pauses live updates until `Back to live`. Receiver status, capacity, custodian state and lag have no
-history, so they show as now. When a cap that drops runs cut the window short, the band before the oldest kept run
+listed, and pauses live updates until `Back to live`. Play steps from the moment shown to the next event, a run's
+admission, its end or the end of a failed run's red ring, one step a second, skipping the gaps between; events in the
+same minute are one step. Pause stops, and a drag pauses at the dragged moment. After the last event playback returns
+to live, as a drag to the end does. Receiver status, capacity, custodian state and lag have no history, so they show
+as now. A run between its admission and its end shows as working: its stage changes are not replayed. When a cap that
+drops runs cut the window short, the band before the oldest kept run
 is marked incomplete; a topic that predates the window marks the whole band.
 
 Every other screen is a drawer beside the map.
@@ -346,8 +350,9 @@ The transcript opens at its tail. It pages back on request and follows a working
 sit in line at their times. A line cut at 16 KiB, a binary line, an oversize line and an empty line are each
 marked. An attempt change is a divider. A reset reloads from the tail. Every value is rendered as text, output names,
 messages and lines included. Each line's text sits in a `bdi`, so a bidi control or line break in agent text cannot
-imitate a neighbouring row's prefix. A redaction marker is shown muted. The header's `Model` button lists the model's
-version, counts, bounds hit and recent errors.
+imitate a neighbouring row's prefix. A redaction marker is shown muted. The header's `Model` button says what the model
+holds: the window it covers, when its history was read from Kafka, the runs kept, the duplicates skipped, the records
+waiting for a key or their run, the records skipped and why, the limits reached and recent errors.
 
 The page is built from `internal/view/web` with Elastic's EUI components and embedded in the binary; it loads nothing
 from outside its own origin. `@elastic/eui`, `@elastic/eui-theme-borealis` and `@elastic/eui-theme-common` are used
