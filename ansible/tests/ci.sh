@@ -31,7 +31,7 @@ install_tools() {
 	local archive
 	mkdir -p "$work/bin"
 	python3 -m venv "$work/venv"
-	"$work/venv/bin/pip" install -q ansible-core==2.22.0 'nomadpy[exec]==0.3.0' kubernetes==37.0.3
+	"$work/venv/bin/pip" install -q ansible-core==2.22.0 'nomadpy[exec]==0.4.0' kubernetes==37.0.3
 	"$work/venv/bin/ansible-galaxy" collection install "$src/ansible" -p "$work/collections"
 
 	archive=nomad_2.1.1_linux_amd64.zip

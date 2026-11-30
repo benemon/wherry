@@ -11,7 +11,7 @@ tags: [infrastructure, automation, nomad, kubernetes]
 repository: https://github.com/benemon/wherry
 issues: https://github.com/benemon/wherry/issues
 dependencies:
-  benemon.nomad: "==0.4.0"
+  benemon.nomad: "==0.5.1"
   kubernetes.core: ">=6.2.0"
 build_ignore:
   - .ansible-lint
