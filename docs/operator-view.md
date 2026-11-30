@@ -350,9 +350,22 @@ The transcript opens at its tail. It pages back on request and follows a working
 sit in line at their times. A line cut at 16 KiB, a binary line, an oversize line and an empty line are each
 marked. An attempt change is a divider. A reset reloads from the tail. Every value is rendered as text, output names,
 messages and lines included. Each line's text sits in a `bdi`, so a bidi control or line break in agent text cannot
-imitate a neighbouring row's prefix. A redaction marker is shown muted. The header's `Model` button says what the model
-holds: the window it covers, when its history was read from Kafka, the runs kept, the duplicates skipped, the records
-waiting for a key or their run, the records skipped and why, the limits reached and recent errors.
+imitate a neighbouring row's prefix. A redaction marker is shown muted.
+
+The header's info button opens a panel on the model. While scrubbing it gives Start, End and Duration for the moment
+shown, and Runs as replayed to it unless the run list was cut; the other rows have no history and are left out.
+
+| Row | Shows |
+|---|---|
+| Start | The start of the window. |
+| End | `now` when live; the moment shown while scrubbing. |
+| Duration | From Start to End. |
+| Loaded | When the view finished reading its history from Kafka. |
+| Runs | The runs in the window, and how many the page lists when the list was cut to fit the response. |
+| Records waiting | Records held for a key or for their run to appear, each for up to 10 minutes. |
+| Unreadable, Refused, Mismatched, Expired or Retracted records; Refused transcript chunks; Retracted transcript indexes | Records not applied, by reason, when any were. |
+| Runs dropped, Run histories trimmed, Progress notes dropped, Digests dropped, Waiting records dropped, Topics not followed, Oversized records, Responses cut, Updates cut, Sessions dropped, Transcripts cut, Traces cut, Reads turned away, Cached reads dropped | A [bound](#bounds) reached, with how often, when it was. |
+| Errors | Errors since the view started, counted to 10; the view's log has each one. |
 
 The page is built from `internal/view/web` with Elastic's EUI components and embedded in the binary; it loads nothing
 from outside its own origin. `@elastic/eui`, `@elastic/eui-theme-borealis` and `@elastic/eui-theme-common` are used

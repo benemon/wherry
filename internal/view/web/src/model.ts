@@ -134,29 +134,24 @@ const runDroppingCaps = ['runs', 'events', 'attempts', 'echoes', 'cancels', 'ope
 export interface Bounds {
   cut: boolean;
   cutBy: string[];
-  other: string[];
 }
 
 export function bounds(hits: BoundHit[]): Bounds {
   const cutBy = hits.filter((b) => runDroppingCaps.includes(b.name)).map((b) => b.name);
-  const other = hits.filter((b) => !runDroppingCaps.includes(b.name)).map((b) => b.name);
-  return { cut: cutBy.length > 0, cutBy, other };
+  return { cut: cutBy.length > 0, cutBy };
 }
 
 // windowNote is the banner over the map.
 export function windowNote(m: Model): string {
-  const b = bounds(m.bounds || []);
   const parts: string[] = [];
-  if (b.cut) {
-    parts.push('The window is cut short: runs were dropped under ' + b.cutBy.join(', ') + '. Counts cover the kept runs.');
+  const from = bounds(m.bounds || []).cut ? incompleteBefore(m) : null;
+  if (from !== null) {
+    parts.push('Runs before ' + clock(from) + ' UTC dropped');
   }
   if (m.truncated) {
-    parts.push('Only the newest ' + grouped(m.runs.length) + ' of ' + grouped(m.runs_total) + ' runs are listed: the list was cut to fit the response.');
+    parts.push('Newest ' + grouped(m.runs.length) + ' of ' + grouped(m.runs_total) + ' runs listed');
   }
-  if (b.other.length) {
-    parts.push('Limits hit: ' + b.other.join(', ') + '.');
-  }
-  return parts.join(' ');
+  return parts.join(' · ');
 }
 
 // incompleteBefore is the moment before which the window is incomplete: the oldest kept run when runs were dropped,
@@ -300,34 +295,35 @@ export function playback(state: Playback, event: PlayEvent, steps: number[]): Pl
   }
 }
 
-const skipped: Record<string, string> = {
-  undecodable: 'unreadable records',
-  refused: 'records that failed verification',
-  mismatched: 'records for another task or tenant',
-  expired: 'records dropped after waiting 10 min for a key or their run',
-  transcript_refused: 'transcript parts that failed verification',
-  transcript_retracted: "transcript parts removed after their signer's key was retired",
-  retracted: "records removed after their signer's key was retired",
-};
-
-const limitPhrases: [string[], string][] = [
-  [['runs', 'events', 'attempts', 'echoes', 'cancels', 'opens', 'bytes'], 'oldest runs dropped to stay within the history limits'],
-  [['run_events', 'run_attempts', 'run_echoes', 'run_cancels', 'run_opens', 'run_bytes'], "one run's history trimmed"],
-  [['progress'], 'oldest progress notes dropped'],
-  [['digests'], 'duplicate check full: an old repeat may be counted again'],
-  [['pending'], 'records dropped while too many were waiting for a key or their run'],
-  [['cursors'], 'too many topics to follow'],
-  [['record_bytes'], 'oversized records skipped'],
-  [['response_bytes'], 'a response cut to fit the page'],
-  [['event_bytes'], 'live update cut'],
-  [['sessions'], 'too many open pages'],
-  [['transcript_bytes', 'transcript_records', 'transcript_scan', 'transcript_lines'], 'a transcript was cut short'],
-  [['trace_bytes', 'trace_records', 'trace_spans', 'trace_forest', 'trace_scan', 'trace_links'], 'a trace was cut short'],
-  [['transcript_scans', 'trace_scans'], 'busy: a transcript or trace request was turned away'],
-  [['transcript_runs', 'trace_runs'], 'a cached transcript or trace was dropped (read again when opened)'],
+// The info panel's row for each counter and cap, shown when it is not zero; caps sharing a label are summed.
+const skipped: [string, string][] = [
+  ['undecodable', 'Unreadable records'],
+  ['refused', 'Refused records'],
+  ['mismatched', 'Mismatched records'],
+  ['expired', 'Expired records'],
+  ['retracted', 'Retracted records'],
+  ['transcript_refused', 'Refused transcript chunks'],
+  ['transcript_retracted', 'Retracted transcript indexes'],
 ];
 
-// The counts the Model box reads in rows of their own or not at all.
+const limitPhrases: [string[], string][] = [
+  [['runs', 'events', 'attempts', 'echoes', 'cancels', 'opens', 'bytes'], 'Runs dropped'],
+  [['run_events', 'run_attempts', 'run_echoes', 'run_cancels', 'run_opens', 'run_bytes'], 'Run histories trimmed'],
+  [['progress'], 'Progress notes dropped'],
+  [['digests'], 'Digests dropped'],
+  [['pending'], 'Waiting records dropped'],
+  [['cursors'], 'Topics not followed'],
+  [['record_bytes'], 'Oversized records'],
+  [['response_bytes'], 'Responses cut'],
+  [['event_bytes'], 'Updates cut'],
+  [['sessions'], 'Sessions dropped'],
+  [['transcript_bytes', 'transcript_records', 'transcript_scan', 'transcript_lines'], 'Transcripts cut'],
+  [['trace_bytes', 'trace_records', 'trace_spans', 'trace_forest', 'trace_scan', 'trace_links'], 'Traces cut'],
+  [['transcript_scans', 'trace_scans'], 'Reads turned away'],
+  [['transcript_runs', 'trace_runs'], 'Cached reads dropped'],
+];
+
+// The counts the info panel reads in a row of their own or not at all.
 const ownRow = ['pending', 'duplicates', 'rekeys', 'transcript_skipped', 'transcript_evicted', 'transcript_rebound'];
 
 export interface ModelRow {
@@ -335,34 +331,57 @@ export interface ModelRow {
   lines: string[];
 }
 
-// modelRows are the Model box's rows. Caps share the counts map, so a cap shows only under Limits reached; a name
-// not known here shows as itself rather than not at all.
-export function modelRows(m: Model, now: number): ModelRow[] {
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const day = (ms: number): string => {
+  const d = new Date(ms);
+  return d.getUTCDate() + ' ' + months[d.getUTCMonth()];
+};
+
+const span = (ms: number): string => {
+  const min = Math.round(ms / 60000);
+  const h = Math.floor(min / 60);
+  return h ? h + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : '') : min + ' min';
+};
+
+// modelRows are the info panel's rows. While scrubbing, at is the moment shown and the runs replayed to it, and only
+// the rows that hold at that moment are given: the counts have no history, and a cut list lacks the older runs. Caps
+// share the counts map, so a cap shows only as a cap; a name not known here shows as itself.
+export function modelRows(m: Model, now: number, at: { t: number; runs: number } | null): ModelRow[] {
   const w0 = Date.parse(m.window_start);
+  if (at) {
+    return [
+      { title: 'Start', lines: [day(w0) + ' ' + clock(w0) + ' UTC'] },
+      { title: 'End', lines: [day(at.t) + ' ' + clock(at.t) + ' UTC'] },
+      { title: 'Duration', lines: [span(at.t - w0)] },
+      ...(m.truncated ? [] : [{ title: 'Runs', lines: [grouped(at.runs)] }]),
+    ];
+  }
   const counts = m.counts || {};
   const hits = m.bounds || [];
   const listed = limitPhrases.flatMap(([names]) => names);
   const caps = new Set([...listed, ...hits.map((b) => b.name)]);
   const n = (name: string) => counts[name] || 0;
-  const or = (lines: string[]) => (lines.length ? lines : ['none']);
-  const known = Object.keys(skipped).filter((k) => n(k)).map((k) => grouped(n(k)) + ' ' + skipped[k]);
+  const counted = skipped.map(([name]) => name);
+  const rows = (pairs: [string, number][]): ModelRow[] => pairs.filter(([, v]) => v).map(([title, v]) => ({ title, lines: [grouped(v)] }));
   const other = Object.keys(counts)
-    .filter((k) => n(k) && !(k in skipped) && !ownRow.includes(k) && !caps.has(k))
+    .filter((k) => !counted.includes(k) && !ownRow.includes(k) && !caps.has(k))
     .sort()
-    .map((k) => grouped(n(k)) + ' ' + k);
-  const limits = limitPhrases
-    .map(([names, phrase]): [string, number] => [phrase, hits.filter((b) => names.includes(b.name)).reduce((sum, b) => sum + b.hits, 0)])
-    .filter(([, sum]) => sum)
-    .map(([phrase, sum]) => phrase + ' × ' + grouped(sum));
-  const unlisted = hits.filter((b) => !listed.includes(b.name)).map((b) => b.name + ' × ' + grouped(b.hits));
+    .map((k): [string, number] => [k, n(k)]);
+  const limits = limitPhrases.map(([names, label]): [string, number] => [label, hits.filter((b) => names.includes(b.name)).reduce((sum, b) => sum + b.hits, 0)]);
+  const unlisted = hits.filter((b) => !listed.includes(b.name)).map((b): [string, number] => [b.name, b.hits]);
   return [
-    { title: 'Covers', lines: ['the last ' + Math.round((now - w0) / 3600000) + ' h, since ' + clock(w0) + ' UTC'] },
-    { title: 'Started', lines: [m.rebuilt ? 'history read from Kafka ' + rel(now, m.rebuilt_at) : 'rebuilding'] },
-    { title: 'Runs', lines: [grouped(m.runs_total) + (m.truncated ? ', the newest ' + grouped(m.runs.length) + ' listed (the list was cut to fit the page)' : '')] },
-    { title: 'Duplicates skipped', lines: [n('duplicates') ? grouped(n('duplicates')) + ": each status arrives on both the pool's events topic and the tenant feed" : 'none'] },
-    { title: 'Waiting', lines: [n('pending') ? grouped(n('pending')) + ' records waiting for a key or for their run to appear (each waits up to 10 min)' : 'none'] },
-    { title: 'Skipped records', lines: or([...known, ...other]) },
-    { title: 'Limits reached', lines: or([...limits, ...unlisted]) },
-    { title: 'Errors', lines: or(m.errors || []) },
+    { title: 'Start', lines: [day(w0) + ' ' + clock(w0) + ' UTC'] },
+    { title: 'End', lines: ['now'] },
+    { title: 'Duration', lines: [span(now - w0)] },
+    { title: 'Loaded', lines: [m.rebuilt ? rel(now, m.rebuilt_at) : 'rebuilding'] },
+    { title: 'Runs', lines: [grouped(m.runs_total) + (m.truncated ? ' (' + grouped(m.runs.length) + ' shown)' : '')] },
+    { title: 'Records waiting', lines: [grouped(n('pending'))] },
+    ...rows(skipped.map(([name, label]): [string, number] => [label, n(name)])),
+    ...rows(other),
+    ...rows(limits),
+    ...rows(unlisted),
+    // The view keeps its last 10 errors (view.go), so a full list may stand for more.
+    { title: 'Errors', lines: [(m.errors?.length ?? 0) >= 10 ? '10+' : String(m.errors?.length ?? 0)] },
   ];
 }

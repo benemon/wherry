@@ -68,7 +68,7 @@ export function App() {
   const [steps, setSteps] = useState<number[]>([]);
   const [hideEnded, setHideEnded] = useState(false);
   const [wide, setWide] = useState(false);
-  const [modelOpen, setModelOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const scrubbingRef = useRef(false);
   const staleRef = useRef(false);
 
@@ -216,11 +216,7 @@ export function App() {
   const totals = stateOrder.filter((k) => view.tally.byState[k]).map((k) => ({ state: k, count: view.tally.byState[k] }));
   const playLabel = playing ? 'Pause' : 'Play from ' + clock(view.t);
   const endedAny = m.hosts.some((h) => h.ended) || m.tenants.some((t) => t.ended);
-  const modelButton = (
-    <EuiButtonEmpty size="s" iconType="info" onClick={() => setModelOpen((o) => !o)} aria-label="Model">
-      Model
-    </EuiButtonEmpty>
-  );
+  const infoButton = <EuiButtonIcon iconType="info" onClick={() => setInfoOpen((o) => !o)} aria-label="Info" />;
 
   return (
     <div className="w-root" style={vars}>
@@ -242,12 +238,12 @@ export function App() {
             </EuiHealth>
           </EuiHeaderSectionItem>
           <EuiHeaderSectionItem>
-            <EuiPopover button={modelButton} isOpen={modelOpen} closePopover={() => setModelOpen(false)} panelPaddingSize="m" anchorPosition="downRight">
+            <EuiPopover button={infoButton} isOpen={infoOpen} closePopover={() => setInfoOpen(false)} panelPaddingSize="m" anchorPosition="downRight">
               <div style={{ width: 320 }}>
                 <EuiDescriptionList
                   compressed
                   type="column"
-                  listItems={modelRows(m, view.now).map((r) => ({ title: r.title, description: r.lines.map((l, i) => <div key={i}>{l}</div>) }))}
+                  listItems={modelRows(m, view.now, view.scrubbing ? { t: view.t, runs: view.runs.length } : null).map((r) => ({ title: r.title, description: r.lines.map((l, i) => <div key={i}>{l}</div>) }))}
                 />
               </div>
             </EuiPopover>
