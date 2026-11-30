@@ -1,6 +1,6 @@
 import type { BoundHit, Custodian, Model, Pool, Receiver, RunSummary } from './types';
 import type { HealthColor } from './format';
-import { grouped } from './format';
+import { clock, grouped, rel } from './format';
 
 // recentMs is the design setting for a red ring: a failure on the node within this long of the moment shown.
 export const recentMs = 15 * 60 * 1000;
@@ -243,3 +243,126 @@ export function matches(r: RunSummary, f: Filters, skip?: FilterKey): boolean {
 }
 
 export const activeFilters = (f: Filters): number => filterKeys.filter((k) => f[k]).length + (f.q ? 1 : 0);
+
+// eventSteps are the moments in (from, to] at which the replayed picture changes: admissions, terminal ends and the
+// ends of failed runs' red rings. The scrubber's resolution is a minute, so each minute is one step, on its latest
+// event so that every event of the minute shows.
+export function eventSteps(runs: RunSummary[], from: number, to: number): number[] {
+  const latest = new Map<number, number>();
+  const add = (ms: number) => {
+    if (ms > from && ms <= to) {
+      const minute = Math.floor(ms / 60000);
+      latest.set(minute, Math.max(ms, latest.get(minute) ?? ms));
+    }
+  };
+  for (const r of runs) {
+    add(admittedAt(r));
+    if (r.terminal) {
+      add(Date.parse(r.last));
+    }
+    if (r.state === 'TASK_STATE_FAILED') {
+      add(Date.parse(r.last) + recentMs);
+    }
+  }
+  return [...latest.values()].sort((a, b) => a - b);
+}
+
+export const beatMs = 1000;
+
+// Playback is the moment shown while scrubbing and whether it plays; a null t is live.
+export interface Playback {
+  t: number | null;
+  playing: boolean;
+}
+
+export type PlayEvent = { k: 'play' } | { k: 'pause' } | { k: 'beat' } | { k: 'drag'; t: number | null } | { k: 'live' };
+
+const live: Playback = { t: null, playing: false };
+
+// playback moves through the steps: play and beat go to the next step after t, and past the last step to live.
+export function playback(state: Playback, event: PlayEvent, steps: number[]): Playback {
+  switch (event.k) {
+    case 'play':
+    case 'beat': {
+      if (event.k === 'beat' && !state.playing) {
+        return state;
+      }
+      const t = state.t;
+      const next = t === null ? undefined : steps.find((s) => s > t);
+      return next === undefined ? live : { t: next, playing: true };
+    }
+    case 'pause':
+      return { t: state.t, playing: false };
+    case 'drag':
+      return { t: event.t, playing: false };
+    case 'live':
+      return live;
+  }
+}
+
+const skipped: Record<string, string> = {
+  undecodable: 'unreadable records',
+  refused: 'records that failed verification',
+  mismatched: 'records for another task or tenant',
+  expired: 'records dropped after waiting 10 min for a key or their run',
+  transcript_refused: 'transcript parts that failed verification',
+  transcript_retracted: "transcript parts removed after their signer's key was retired",
+  retracted: "records removed after their signer's key was retired",
+};
+
+const limitPhrases: [string[], string][] = [
+  [['runs', 'events', 'attempts', 'echoes', 'cancels', 'opens', 'bytes'], 'oldest runs dropped to stay within the history limits'],
+  [['run_events', 'run_attempts', 'run_echoes', 'run_cancels', 'run_opens', 'run_bytes'], "one run's history trimmed"],
+  [['progress'], 'oldest progress notes dropped'],
+  [['digests'], 'duplicate check full: an old repeat may be counted again'],
+  [['pending'], 'records dropped while too many were waiting for a key or their run'],
+  [['cursors'], 'too many topics to follow'],
+  [['record_bytes'], 'oversized records skipped'],
+  [['response_bytes'], 'a response cut to fit the page'],
+  [['event_bytes'], 'live update cut'],
+  [['sessions'], 'too many open pages'],
+  [['transcript_bytes', 'transcript_records', 'transcript_scan', 'transcript_lines'], 'a transcript was cut short'],
+  [['trace_bytes', 'trace_records', 'trace_spans', 'trace_forest', 'trace_scan', 'trace_links'], 'a trace was cut short'],
+  [['transcript_scans', 'trace_scans'], 'busy: a transcript or trace request was turned away'],
+  [['transcript_runs', 'trace_runs'], 'a cached transcript or trace was dropped (read again when opened)'],
+];
+
+// The counts the Model box reads in rows of their own or not at all.
+const ownRow = ['pending', 'duplicates', 'rekeys', 'transcript_skipped', 'transcript_evicted', 'transcript_rebound'];
+
+export interface ModelRow {
+  title: string;
+  lines: string[];
+}
+
+// modelRows are the Model box's rows. Caps share the counts map, so a cap shows only under Limits reached; a name
+// not known here shows as itself rather than not at all.
+export function modelRows(m: Model, now: number): ModelRow[] {
+  const w0 = Date.parse(m.window_start);
+  const counts = m.counts || {};
+  const hits = m.bounds || [];
+  const listed = limitPhrases.flatMap(([names]) => names);
+  const caps = new Set([...listed, ...hits.map((b) => b.name)]);
+  const n = (name: string) => counts[name] || 0;
+  const or = (lines: string[]) => (lines.length ? lines : ['none']);
+  const known = Object.keys(skipped).filter((k) => n(k)).map((k) => grouped(n(k)) + ' ' + skipped[k]);
+  const other = Object.keys(counts)
+    .filter((k) => n(k) && !(k in skipped) && !ownRow.includes(k) && !caps.has(k))
+    .sort()
+    .map((k) => grouped(n(k)) + ' ' + k);
+  const limits = limitPhrases
+    .map(([names, phrase]): [string, number] => [phrase, hits.filter((b) => names.includes(b.name)).reduce((sum, b) => sum + b.hits, 0)])
+    .filter(([, sum]) => sum)
+    .map(([phrase, sum]) => phrase + ' × ' + grouped(sum));
+  const unlisted = hits.filter((b) => !listed.includes(b.name)).map((b) => b.name + ' × ' + grouped(b.hits));
+  return [
+    { title: 'Covers', lines: ['the last ' + Math.round((now - w0) / 3600000) + ' h, since ' + clock(w0) + ' UTC'] },
+    { title: 'Started', lines: [m.rebuilt ? 'history read from Kafka ' + rel(now, m.rebuilt_at) : 'rebuilding'] },
+    { title: 'Runs', lines: [grouped(m.runs_total) + (m.truncated ? ', the newest ' + grouped(m.runs.length) + ' listed (the list was cut to fit the page)' : '')] },
+    { title: 'Duplicates skipped', lines: [n('duplicates') ? grouped(n('duplicates')) + ": each status arrives on both the pool's events topic and the tenant feed" : 'none'] },
+    { title: 'Waiting', lines: [n('pending') ? grouped(n('pending')) + ' records waiting for a key or for their run to appear (each waits up to 10 min)' : 'none'] },
+    { title: 'Skipped records', lines: or([...known, ...other]) },
+    { title: 'Limits reached', lines: or([...limits, ...unlisted]) },
+    { title: 'Errors', lines: or(m.errors || []) },
+  ];
+}

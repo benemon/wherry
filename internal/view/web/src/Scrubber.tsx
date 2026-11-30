@@ -40,6 +40,7 @@ export function Scrubber({ view, onScrub }: { view: View; onScrub: (t: number | 
         <span className="w-cursor" style={{ left: 'calc(' + pct(view.t) + ' - 1px)', background: view.scrubbing ? 'var(--w-primary)' : 'var(--w-success)' }} />
       </div>
       <EuiRange
+        id="w-scrubber"
         fullWidth
         compressed
         min={0}

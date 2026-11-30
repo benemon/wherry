@@ -3,6 +3,7 @@ import {
   EuiBreadcrumbs,
   EuiButton,
   EuiButtonEmpty,
+  EuiButtonIcon,
   EuiCallOut,
   EuiDescriptionList,
   EuiHeader,
@@ -14,6 +15,7 @@ import {
   EuiSwitch,
   EuiText,
   EuiTitle,
+  EuiToolTip,
   useEuiTheme,
 } from '@elastic/eui';
 import type { CSSProperties } from 'react';
@@ -23,8 +25,8 @@ import { Drawer } from './Drawer';
 import { ClusterMap } from './ClusterMap';
 import { Scrubber } from './Scrubber';
 import { abs, clock, grouped, rel, stateColor, stateOrder, stateWord } from './format';
-import type { Filters } from './model';
-import { replay, tally, windowNote } from './model';
+import type { Filters, PlayEvent } from './model';
+import { beatMs, eventSteps, modelRows, playback, replay, tally, windowNote } from './model';
 import type { Custodian, Model, Pool, Receiver, RunSummary, StreamEvent } from './types';
 import type { Tally } from './model';
 
@@ -62,6 +64,8 @@ export function App() {
   const [fromList, setFromList] = useState(false);
   const [filters, setFilters] = useState<Filters>({});
   const [scrub, setScrub] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [steps, setSteps] = useState<number[]>([]);
   const [hideEnded, setHideEnded] = useState(false);
   const [wide, setWide] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -119,6 +123,24 @@ export function App() {
       load();
     }
   };
+
+  const go = (e: PlayEvent, s = steps) => {
+    const next = playback({ t: scrub, playing }, e, s);
+    setPlaying(next.playing);
+    setScrubbing(next.t);
+    // The play button leaves with the scrubbing it belongs to.
+    if (next.t === null && (e.k === 'play' || e.k === 'beat')) {
+      document.getElementById('w-scrubber')?.focus();
+    }
+  };
+
+  useEffect(() => {
+    if (!playing) {
+      return;
+    }
+    const beat = setTimeout(() => go({ k: 'beat' }), beatMs);
+    return () => clearTimeout(beat);
+  }, [playing, scrub]);
 
   const open = useCallback((s: Sel) => {
     setSel(s);
@@ -192,6 +214,7 @@ export function App() {
   const note = windowNote(m);
   const updatedAt = updated || m.now;
   const totals = stateOrder.filter((k) => view.tally.byState[k]).map((k) => ({ state: k, count: view.tally.byState[k] }));
+  const playLabel = playing ? 'Pause' : 'Play from ' + clock(view.t);
   const endedAny = m.hosts.some((h) => h.ended) || m.tenants.some((t) => t.ended);
   const modelButton = (
     <EuiButtonEmpty size="s" iconType="info" onClick={() => setModelOpen((o) => !o)} aria-label="Model">
@@ -215,7 +238,7 @@ export function App() {
         <EuiHeaderSection side="right">
           <EuiHeaderSectionItem>
             <EuiHealth color={view.scrubbing ? 'warning' : m.rebuilt ? 'success' : 'primary'}>
-              {view.scrubbing ? 'Paused at ' + clock(view.t) : (m.rebuilt ? 'Live' : 'Rebuilding') + ' · model v' + m.version}
+              {view.scrubbing ? (playing ? 'Playing at ' : 'Paused at ') + clock(view.t) : m.rebuilt ? 'Live' : 'Rebuilding'}
             </EuiHealth>
           </EuiHeaderSectionItem>
           <EuiHeaderSectionItem>
@@ -224,15 +247,7 @@ export function App() {
                 <EuiDescriptionList
                   compressed
                   type="column"
-                  listItems={[
-                    { title: 'Version', description: String(m.version) },
-                    { title: 'Window', description: abs(m.window_start) + ' to now' },
-                    { title: 'Rebuilt', description: m.rebuilt ? rel(view.now, m.rebuilt_at) : 'in progress' },
-                    { title: 'Runs kept', description: grouped(m.runs_total) + (m.truncated ? ', list cut to ' + m.runs.length : '') },
-                    { title: 'Counts', description: Object.keys(m.counts).sort().map((k) => k + ' ' + m.counts[k]).join(', ') || 'none' },
-                    { title: 'Bounds hit', description: m.bounds.length ? m.bounds.map((b) => b.name + ' × ' + b.hits).join(', ') : 'none' },
-                    { title: 'Recent errors', description: m.errors?.length ? m.errors.join(', ') : 'none' },
-                  ]}
+                  listItems={modelRows(m, view.now).map((r) => ({ title: r.title, description: r.lines.map((l, i) => <div key={i}>{l}</div>) }))}
                 />
               </div>
             </EuiPopover>
@@ -268,12 +283,31 @@ export function App() {
             <span style={{ flexGrow: 1 }} />
             {endedAny && <EuiSwitch label="Show ended hosts" checked={!hideEnded} onChange={(e) => setHideEnded(!e.target.checked)} compressed />}
             {view.scrubbing && (
-              <EuiButton size="s" fill iconType="play" onClick={() => setScrubbing(null)}>
+              <EuiToolTip content={playLabel}>
+                <EuiButtonIcon
+                  display="base"
+                  size="s"
+                  iconType={playing ? 'pause' : 'play'}
+                  aria-label={playLabel}
+                  onClick={() => {
+                    if (playing) {
+                      go({ k: 'pause' });
+                      return;
+                    }
+                    const s = eventSteps(m.runs, view.t, view.now);
+                    setSteps(s);
+                    go({ k: 'play' }, s);
+                  }}
+                />
+              </EuiToolTip>
+            )}
+            {view.scrubbing && (
+              <EuiButton size="s" fill onClick={() => go({ k: 'live' })}>
                 Back to live
               </EuiButton>
             )}
           </div>
-          <Scrubber view={view} onScrub={setScrubbing} />
+          <Scrubber view={view} onScrub={(t) => go({ k: 'drag', t })} />
         </div>
         {note && <EuiCallOut title={note} color="primary" iconType="info" size="s" />}
         <ClusterMap view={view} />
