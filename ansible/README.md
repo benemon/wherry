@@ -7,7 +7,7 @@ The receiver and systemd roles take a plugin version and fetch that plugin's fil
 ## Requirements
 
 - ansible-core 2.19 or later on the control node.
-- `benemon.nomad` 0.4.0 and its Python library, nomadpy 0.3.0 or later, for the Nomad roles.
+- `benemon.nomad` 0.5.1 and its Python library, nomadpy 0.4.0 or later, for the Nomad roles.
 - `kubernetes.core` 6.2.0 or later and the `kubernetes` Python library for the Kubernetes roles, and `kubectl` on the control node, which renders the receiver's Kustomize overlay.
 - `cosign` on the control node for `systemd_receiver`, and a Linux amd64 or arm64 host with systemd for the systemd roles.
 - For `operator` with `wherry_operator_clear_kafka`: Kafka's administration scripts and Java 17 or later on the host the role runs on.
