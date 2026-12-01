@@ -191,7 +191,9 @@ func webFixtures() map[string]any {
 		"transcript-retry.json":    Transcript{Run: fixtureWorking, Attempt: 1, First: nil, Lines: []Line{}, Retry: true, Indexed: 0, Truncated: []string{capTranscriptScan}},
 		"transcript-predates.json": Transcript{Run: fixtureWorking, Attempt: 1, First: seq(900), Lines: []Line{line(30, 1, 900, Line{Text: text("go test ./...")})}, PredatesLog: true, Next: seq(915), Indexed: 1},
 		"transcript-missing.json":  Transcript{Run: fixtureWorking, Attempt: 0, First: nil, Lines: []Line{}, Missing: true, Complete: true},
-		"transcript-caps.json":     Transcript{Run: fixtureWorking, Attempt: 1, First: seq(0), Lines: []Line{line(36, 1, 0, Line{Text: text("Starting with the failing build on this branch.")})}, Next: seq(48), Indexed: 300, Truncated: []string{capTranscriptBytes, capResponse}, Evicted: 1},
+		"task.json": Task{State: taskOK, Text: "Fix the failing integration tests on this branch.\nRun make integration before you finish.", Size: 40 << 10, Truncated: true,
+			Files: []TaskFile{{Name: "notes/plan.md", Size: 2150}, {Name: "config.json", Size: 312}, {Name: "fixtures/dump.sql", Size: 48_000_000}}},
+		"transcript-caps.json": Transcript{Run: fixtureWorking, Attempt: 1, First: seq(0), Lines: []Line{line(36, 1, 0, Line{Text: text("Starting with the failing build on this branch.")})}, Next: seq(48), Indexed: 300, Truncated: []string{capTranscriptBytes, capResponse}, Evicted: 1},
 		// The server's policy and the page's, with the placeholder the nonce replaces, for the smoke's fixture server.
 		"csp.json": map[string]string{"csp": csp, "page": pageCSP(noncePlaceholder), "placeholder": noncePlaceholder},
 	}

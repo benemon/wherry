@@ -84,10 +84,12 @@ The model keeps these run fields:
 
 A working message is kept up to 512 bytes. A failed, canceled or rejected
 reason is kept up to 1 KiB and marked `truncated` when cut. Start failures
-carry a class and no message. Completed replies, artifacts, task text, result
-labels and job names are not kept. The `run_bytes` cap includes message bytes.
-The run detail uses the highest attempt's terminal message as `reason`.
-Transcript lines are read on request from the tenant transcript topic.
+carry a class and no message. Completed replies, artifacts, result labels and
+job names are not kept. The `run_bytes` cap includes message bytes. The run
+detail uses the highest attempt's terminal message as `reason`. Transcript
+lines are read on request from the tenant transcript topic. Task text is read
+on request from the run's task record and never kept; it is shown unredacted,
+since the view has no redaction key.
 
 No other string a record or span carries reaches a response, the stream or the
 log unless it is rebuilt from the operator's configuration or a fixed set. A
@@ -223,6 +225,7 @@ assets under `/assets/` and `POST /session`.
 | `GET /api/runs/{id}` | one run: its echo, attempts and events, open requests and answers, claim decisions, cancels, result references and path, each signed fact with its signer |
 | `GET /api/runs/{id}/trace` | the run's spans from its tenant's trace topic as a forest per trace ID, with markers for what was cut; a second call resumes where the first stopped |
 | `GET /api/runs/{id}/transcript` | a page of the run's transcript from its tenant's transcript topic, by `tail`, `before` or `from`, as [The transcript](#the-transcript) describes |
+| `GET /api/runs/{id}/task` | the run's prompt from one fetch of the task record its highest claim names, its SHA-256 checked against the task hash and its host's signature against the key history: `state` (`ok`, `not_claimed`, `not_retained` or `invalid`, the last counted as `task_invalid`), `text` (the message's text parts joined with newlines, cut at 16 KiB), `size`, `truncated` and `files`, each input's `name` and `size`; never an input's bytes, metadata, the git input, credential names or outputs |
 | `GET /api/stream` | Server-Sent Events: one `model` event per change of the model, with its version |
 | `POST /session` | takes `token` in a form or JSON body, compared in constant time and rate-limited, and sets the session cookie |
 
@@ -246,7 +249,7 @@ oversized header or slow header itself with 400, 431 or 408.
 Errors carry a fixed text. Request bodies, the token, the cookie and the request path are never logged; the log
 holds one line per request, the method as one of the fixed set (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`,
 `OPTIONS` or `other`), a fixed identifier of the route matched (`page`, `asset`, `session`, `model`, `run`, `trace`,
-`transcript`, `stream` or `other`) and the status, written when the response is complete, so a stream is logged when it ends. A
+`transcript`, `task`, `stream` or `other`) and the status, written when the response is complete, so a stream is logged when it ends. A
 failed tick logs its error class alone, a Kafka error's name, `timeout`, `canceled` or `error`.
 
 ## Behind a reverse proxy
@@ -283,8 +286,8 @@ backend view
     server local 127.0.0.1:8440
 ```
 
-The token is one shared secret. It guards every tenant's status messages and
-transcript lines in the window. For several users, authenticate at the proxy
+The token is one shared secret. It guards every tenant's status messages,
+transcript lines and prompts in the window. For several users, authenticate at the proxy
 with accounts or single sign-on. Give the printed address only to those
 users. The view's cookie proves only that the browser presented the token.
 
@@ -344,12 +347,12 @@ Every other screen is a drawer beside the map.
 | broker | each node's address, role and listeners; the wherry topics with their offsets, each marked when missing, predating the window or in error |
 | destination | endpoint, bucket, pools, runs, outputs, bytes, outputs not returned and failed runs |
 | run list | the runs of the window, newest first, filtered by state, tenant, pool, receiver, host and agent and searched by run ID |
-| run | its state, attempt, duration, class and failure reason; its path from admission through claim decision, key request and answer or refusal, start failure, start, working updates, terminal, cancels and result, each step with its signer and any message in line; its outputs tagged inline or S3, with the files declared but not returned; its transcript; on request, its trace as a waterfall of spans with each marker explained |
+| run | its state, attempt, duration, class and failure reason; its path from admission through claim decision, key request and answer or refusal, start failure, start, working updates, terminal, cancels and result, each step with its signer and any message in line; its outputs tagged inline or S3, with the files declared but not returned; its transcript; on request, its trace as a waterfall of spans with each marker explained; its prompt, read when the Prompt tab is selected: the text the host sent, without the receiver's preamble, its size, and each input's name and size, or `Not claimed` or `Not retained` |
 
 The transcript opens at its tail. It pages back on request and follows a working run. The receiver's status messages
 sit in line at their times. A line cut at 16 KiB, a binary line, an oversize line and an empty line are each
 marked. An attempt change is a divider. A reset reloads from the tail. Every value is rendered as text, output names,
-messages and lines included. Each line's text sits in a `bdi`, so a bidi control or line break in agent text cannot
+messages, lines and prompt text included. Each line's text sits in a `bdi`, so a bidi control or line break in agent text cannot
 imitate a neighbouring row's prefix. A redaction marker is shown muted.
 
 The header's info button opens a panel on the model. While scrubbing it gives Start, End and Duration for the moment

@@ -1,0 +1,20 @@
+{
+  "state": "ok",
+  "text": "Fix the failing integration tests on this branch.\nRun make integration before you finish.",
+  "size": 40960,
+  "truncated": true,
+  "files": [
+    {
+      "name": "notes/plan.md",
+      "size": 2150
+    },
+    {
+      "name": "config.json",
+      "size": 312
+    },
+    {
+      "name": "fixtures/dump.sql",
+      "size": 48000000
+    }
+  ]
+}

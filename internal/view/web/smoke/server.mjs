@@ -86,7 +86,7 @@ const server = createServer((req, res) => {
     req.on('close', () => clearInterval(keepAlive));
     return;
   }
-  const run = /^\/api\/runs\/(run-[0-9a-f]{32})(\/trace|\/transcript)?$/.exec(url.pathname);
+  const run = /^\/api\/runs\/(run-[0-9a-f]{32})(\/trace|\/transcript|\/task)?$/.exec(url.pathname);
   if (run) {
     const [, id, part] = run;
     if (id !== workingRun && id !== failedRun) {
@@ -94,6 +94,9 @@ const server = createServer((req, res) => {
     }
     if (part === '/trace') {
       return json(id === failedRun ? 'trace.json' : 'trace-empty.json');
+    }
+    if (part === '/task') {
+      return json('task.json');
     }
     if (part === '/transcript') {
       return json(id === failedRun ? 'transcript-tail.json' : 'transcript-caps.json');

@@ -47,8 +47,8 @@ async function watch(page: Page, baseURL: string) {
   };
 }
 
-// The page under its policy: the map, a push drawer, a popover, the transcript and an overlay flyout each render
-// without a securitypolicyviolation and without a request off the origin. The four style injectors each show up
+// The page under its policy: the map, a push drawer, a popover, the transcript, the prompt and an overlay flyout each
+// render without a securitypolicyviolation and without a request off the origin. The four style injectors each show up
 // here: a drawer and the colour-mode class through EUI's caches, the popover's focus trap through
 // react-remove-scroll-bar, the overlay's mask through the package-default @emotion/css.
 test('the page renders every surface under its Content-Security-Policy', async ({ page, baseURL }) => {
@@ -92,6 +92,10 @@ test('the page renders every surface under its Content-Security-Policy', async (
   await expect(page.getByText('Starting again: running the integration tests.')).toBeVisible();
   await expect(page.getByText('[redacted:Zm9vYmFyYmF6cXV4]')).toBeVisible();
   await expect(page.getByRole('separator')).toContainText('attempt 2 on nomad-1 continues from here');
+  await page.getByRole('tab', { name: 'Prompt' }).click();
+  await expect(page.getByText('Run make integration before you finish.', { exact: false })).toBeVisible();
+  await expect(page.getByText('fixtures/dump.sql 45.8 MiB', { exact: true })).toBeVisible();
+  await expect(page.getByText('40.0 KiB, 89 B shown', { exact: true })).toBeVisible();
 
   // An overlay flyout with its mask.
   await page.getByRole('button', { name: 'Widen' }).click();

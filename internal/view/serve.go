@@ -147,6 +147,7 @@ func Serve(v *View, opts ServeOptions) (*Server, error) {
 	mux.Handle("GET /api/runs/{id}", http.HandlerFunc(s.run))
 	mux.Handle("GET /api/runs/{id}/trace", http.HandlerFunc(s.trace))
 	mux.Handle("GET /api/runs/{id}/transcript", http.HandlerFunc(s.transcript))
+	mux.Handle("GET /api/runs/{id}/task", http.HandlerFunc(s.task))
 	mux.Handle("GET /api/stream", http.HandlerFunc(s.stream))
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusNotFound, textNotFound)
@@ -312,7 +313,8 @@ var routes = map[string]struct {
 	cookie bool
 }{
 	"GET /{$}": {"page", false}, "GET /assets/{file}": {"asset", false}, "POST /session": {"session", false},
-	"GET /api/model": {"model", true}, "GET /api/runs/{id}": {"run", true}, "GET /api/runs/{id}/trace": {"trace", true}, "GET /api/runs/{id}/transcript": {"transcript", true}, "GET /api/stream": {"stream", true},
+	"GET /api/model": {"model", true}, "GET /api/runs/{id}": {"run", true}, "GET /api/runs/{id}/trace": {"trace", true}, "GET /api/runs/{id}/transcript": {"transcript", true},
+	"GET /api/runs/{id}/task": {"task", true}, "GET /api/stream": {"stream", true},
 }
 
 // log writes the method as one of the fixed set, the matched route's fixed identifier and the status: nothing of the
@@ -592,6 +594,27 @@ func (s *Server) transcript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, r, transcript)
+}
+
+// task serves a run's task text and input names, read on request; a known run is always answered with its state.
+func (s *Server) task(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !runIDPattern.MatchString(id) {
+		s.fail(w, http.StatusNotFound, textNotFound)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.v.opts.Caps.TranscriptScan+10*time.Second)
+	defer cancel()
+	task, err := s.v.Task(ctx, id)
+	switch {
+	case errors.Is(err, errNotFound):
+		s.fail(w, http.StatusNotFound, textNotFound)
+		return
+	case err != nil:
+		s.fail(w, http.StatusBadGateway, textUnavailable)
+		return
+	}
+	s.writeJSON(w, r, task)
 }
 
 // parsePage is the page query asks for: tail=N, or before=<seq> or from=<seq> with limit=N and the cursor's attempt

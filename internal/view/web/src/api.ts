@@ -1,4 +1,4 @@
-import type { Forest, Model, RunDetail, Transcript } from './types';
+import type { Forest, Model, RunDetail, Task, Transcript } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -22,6 +22,8 @@ export const getModel = (): Promise<Model> => api('/api/model');
 export const getRun = (id: string): Promise<RunDetail> => api('/api/runs/' + encodeURIComponent(id));
 
 export const getTrace = (id: string): Promise<Forest> => api('/api/runs/' + encodeURIComponent(id) + '/trace');
+
+export const getTask = (id: string): Promise<Task> => api('/api/runs/' + encodeURIComponent(id) + '/task');
 
 export const getTranscript = (id: string, query: URLSearchParams): Promise<Transcript> =>
   api('/api/runs/' + encodeURIComponent(id) + '/transcript?' + query.toString());
