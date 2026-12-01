@@ -620,7 +620,7 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
 7. Check that `wherry operator show --receiver nomad-1` reports
    `status: live`, which it does once the receiver's first advertisement is
    verified against its key topic. On a host of an entitled tenant,
-   `wherry host receivers` shows the same status with each profile `ready=true`.
+   `wherry host receivers` shows the same status, and `--format json` gives each profile `ready: true`.
 
 To rotate a platform credential, replace the value at its source and
 restart the receiver; the bundle stays as it is.

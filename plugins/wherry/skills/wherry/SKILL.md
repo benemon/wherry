@@ -76,7 +76,7 @@ Call `submit` with `prompt`, and `agent`, `selector` and `git` when you
 need them. For a long brief, write it to a file and give `prompt` as `@` followed by
 its path; the server reads it as it reads `inputs`, and refuses an empty one.
 It returns `run`, `pool`, `action` (`submitted`) and `next` straight away.
-`next` is a shell command, `wherry result <run>`. Where your harness runs shell
+`next` is a list of hints; `next[0].command` is the shell command, `wherry result <run>`. Where your harness runs shell
 commands in the background and tells you when they finish, start that command
 in the background now, before anything else. The command:
 
@@ -226,7 +226,7 @@ A run whose pool lost its key before the run started ends
 its key was lost`. Before its `task_started_by`, wherry resubmits it for you
 under a new run ID, with the same input. `result` follows the new run, and `runs` then lists every run ID
 it followed, the run whose result it returns last. `status` returns the new
-run's ID as `replaced_by`. Use the last run ID for `status`, `events`,
+run's ID as `runs[0].replaced_by`. Use the last run ID for `status`, `events`,
 `logs` and `cancel`. Do not submit the task again yourself.
 
 `status` with the id returns the run's latest state without waiting. While
@@ -309,5 +309,5 @@ and the MCP server's log holds the cause.
 For a short run, use `wherry submit --wait` to submit and collect in one
 command, which exits with `wherry result`'s exit codes, with `--outputs-dir <dir>` when needed. In MCP, set submit's `wait` to
 `true` only when the run is expected to finish within 45 seconds. Read its
-nested `result`, or its sanitised `error` after publish; `next` collects
+nested `result`, or its sanitised `error` after publish; `next[0].command` collects
 later. For longer runs submit first and call `result` separately.

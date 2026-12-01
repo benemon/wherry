@@ -114,7 +114,7 @@
   loop_control:
     label: "{{ item.file }}"
 
-# wherry operator apply reports nothing about change, so a pool's change is its record changing: the copy in the
+# A pool's change is its record changing: the copy in the
 # operator directory's pools/.
 - name: Record each pool definition
   ansible.builtin.copy:
@@ -236,7 +236,7 @@
       changed_when: false
       when: __wherry_operator_scratch.path is defined
 
-# wherry operator apply reports nothing about change, so a receiver's change is its record changing.
+# A receiver's change is its record changing.
 - name: Apply receiver records
   ansible.builtin.command:
     argv:

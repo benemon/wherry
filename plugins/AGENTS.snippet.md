@@ -79,7 +79,7 @@ clones itself.
    submitted it resubmits it under a new run ID.
    `wherry result` follows the new run and prints
    `Warning: <run> resubmitted as <run>` on standard error.
-   `wherry status <run-id> --format json` prints the new run as `replaced_by`, and
+   `wherry status <run-id> --format json` prints the new run as `runs[0].replaced_by`, and
    the MCP `result` tool lists every run ID it followed in `runs`, the last
    one the run whose result it returns. Use the newest run ID from then on,
    and do not submit the task again yourself.
@@ -100,7 +100,7 @@ clones itself.
 
 Where the `wherry` MCP server (`wherry host mcp`) is configured, its tools do the
 same: `receivers`, `submit`, `status`, `result`, `cancel`, `events` and `logs`.
-Its `submit` returns `next`, the `wherry result` command to start in the
+Its `submit` returns `next`, whose `next[0].command` is the `wherry result` command to start in the
 background. Its `result` tool waits up to 45 seconds; call it again while the
 reply carries `retry_after`. Its `logs` returns a page of lines; call it again
 with `next_offset` while it is set.
@@ -109,5 +109,5 @@ For a short run, use `wherry submit --wait` to submit and collect in one
 command, which exits with `wherry result`'s exit codes, with
 `--outputs-dir <dir>` when needed. In MCP, set submit's `wait` to `true` only
 when the run is expected to finish within 45 seconds. Read its nested `result`,
-or its sanitised `error` after publish; `next` collects later. For longer
+or its sanitised `error` after publish; `next[0].command` collects later. For longer
 runs submit first and call `result` separately.

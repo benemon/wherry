@@ -522,7 +522,7 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "result",
 		Description: fmt.Sprintf("Wait up to %d seconds for a run to finish. Returns the result, a failed, canceled or rejected state "+
-			"with its message, or {id, state, message, redacted, retry_after} while the run is unfinished, message the latest status message, "+
+			"with its message, or {run, state, message, redacted, retry_after} while the run is unfinished, message the latest status message, "+
 			"such as the step the agent last reported: call result again. Past the run's task_ended_by plus the upload grace, or without a recorded "+
 			"task_ended_by past 2h10m from its submission, an unfinished run returns no retry_after and message reports the timeout, as wherry result's exit 6 does. "+
 			"A run whose task_started_by passed with no receiver claiming it returns its state and a message saying so, without retry_after. "+

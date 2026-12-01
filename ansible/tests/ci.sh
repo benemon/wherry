@@ -118,6 +118,7 @@ prepare() {
 		    wherry_broker: $address:9093
 		    wherry_version: "$wherry_version"
 		    wherry_operator_version: "$version"
+		    wherry_host_version: "$version"
 		    example_receiver_images:
 		      nomad: wherry-receiver-nomad:ci
 		      kubernetes: wherry-receiver-kubernetes:ci
