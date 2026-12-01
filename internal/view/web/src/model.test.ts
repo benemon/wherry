@@ -217,7 +217,7 @@ describe('the info panel', () => {
   });
 
   it('gives each counter a row of its own when not zero, ignores the internal ones and shows an unknown one by its name', () => {
-    const counts = { undecodable: 1, refused: 2, mismatched: 3, expired: 4, transcript_refused: 5, transcript_retracted: 6, retracted: 7, rekeys: 8, transcript_skipped: 9, transcript_evicted: 10, transcript_rebound: 11, duplicates: 12, pending: 13, novel: 14, zero: 0 };
+    const counts = { undecodable: 1, refused: 2, mismatched: 3, expired: 4, transcript_refused: 5, transcript_retracted: 6, task_invalid: 15, retracted: 7, rekeys: 8, transcript_skipped: 9, transcript_evicted: 10, transcript_rebound: 11, duplicates: 12, pending: 13, novel: 14, zero: 0 };
     const got = modelRows({ ...model, counts, bounds: [], errors: [] }, now, null).slice(6, -1);
     expect(got).toEqual([
       { title: 'Unreadable records', lines: ['1'] },
@@ -227,6 +227,7 @@ describe('the info panel', () => {
       { title: 'Retracted records', lines: ['7'] },
       { title: 'Refused transcript chunks', lines: ['5'] },
       { title: 'Retracted transcript indexes', lines: ['6'] },
+      { title: 'Invalid tasks', lines: ['15'] },
       { title: 'novel', lines: ['14'] },
     ]);
   });

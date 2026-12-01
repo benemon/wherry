@@ -304,6 +304,7 @@ const skipped: [string, string][] = [
   ['retracted', 'Retracted records'],
   ['transcript_refused', 'Refused transcript chunks'],
   ['transcript_retracted', 'Retracted transcript indexes'],
+  ['task_invalid', 'Invalid tasks'],
 ];
 
 const limitPhrases: [string[], string][] = [

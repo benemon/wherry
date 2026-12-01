@@ -127,8 +127,8 @@ func TestTaskStates(t *testing.T) {
 	}
 }
 
-// A record whose SHA-256 is not the run's task hash, though it verifies, or that hashes to it but does not parse, is
-// invalid and counted.
+// A record whose SHA-256 is not the run's task hash, though it verifies, that hashes to it but does not parse, or that
+// sits at the claimed offset under another run's key, is invalid and counted.
 func TestTaskInvalid(t *testing.T) {
 	f := newFixture(t)
 	t0 := f.now.Add(-20 * time.Minute)
@@ -136,14 +136,19 @@ func TestTaskInvalid(t *testing.T) {
 	swapped := f.claimedTask(t0, "swapped", value, hashOf("the admitted task"))
 	garbage := []byte("s3cr3t-not-a-record")
 	unparsed := f.claimedTask(t0, "unparsed", garbage, wire.TaskHash(garbage))
+	rekeyedValue := f.submissionValue("rekeyed", []wire.Part{{Text: "s3cr3t-under-another-key"}}, nil)
+	rekeyed := runID(tenantA, hostA, "rekeyed")
+	record := f.produce(taskTopicA, runID(tenantA, hostA, "other"), rekeyedValue, t0)
+	f.echoWith(t0.Add(time.Second), receiverA, tenantA, hostA, poolA, "rekeyed", wire.TaskHash(rekeyedValue))
+	f.status(t0.Add(2*time.Second), st{receiver: receiverA, tenant: tenantA, pool: poolA, run: rekeyed, kind: "claimed", state: wire.TaskStateWorking, hash: wire.TaskHash(rekeyedValue), taskOffset: &record.Offset})
 	v := f.view(time.Hour, testCaps())
-	for _, run := range []string{swapped, unparsed} {
+	for _, run := range []string{swapped, unparsed, rekeyed} {
 		if got := task(t, v, run); got.State != taskInvalid || got.Text != "" || got.Size != 0 {
 			t.Errorf("%s: %+v; want invalid", run, got)
 		}
 	}
-	if counts := v.Snapshot(0).Counts; counts[countTaskInvalid] != 2 {
-		t.Errorf("counts %v; want two invalid tasks", counts)
+	if counts := v.Snapshot(0).Counts; counts[countTaskInvalid] != 3 {
+		t.Errorf("counts %v; want three invalid tasks", counts)
 	}
 }
 
