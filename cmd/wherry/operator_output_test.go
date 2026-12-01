@@ -143,7 +143,7 @@ func TestOperatorShapes(t *testing.T) {
 			"receiver=r1 configured\n  bundle: bundles/receivers/r1.bundle\n  restart: true\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n  local_config: receivers/r1.config.yaml\n  local_config_state: present\n", "",
 			map[string]any{"receiver": "r1", "action": "configured", "bundle": "bundles/receivers/r1.bundle", "restart": true, "doc": "https://benemon.github.io/wherry/install-receiver-nomad",
 				"local_config": "receivers/r1.config.yaml", "local_config_state": "present", "dry_run": false}},
-		{"apply --receiver unchanged", receiverApplied{Receiver: "r1", Action: "unchanged", Doc: operatorDocs + "install"},
+		{"receiver unchanged", receiverApplied{Receiver: "r1", Action: "unchanged", Doc: operatorDocs + "install"},
 			func(stdout, stderr *bytes.Buffer) error {
 				return writeReceiverApplied(stdout, receiverApplied{Receiver: "r1", Action: "unchanged", Doc: operatorDocs + "install"})
 			},

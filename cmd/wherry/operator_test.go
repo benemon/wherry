@@ -850,7 +850,7 @@ func TestReceiverApplyForceReissuesTheIdentity(t *testing.T) {
 	}
 	local := "  local_config: " + filepath.Join("receivers", "receiver-a.config.yaml") + "\n  local_config_state: present\n"
 	if want := "receiver=receiver-a created\n  bundle: " + bundle + "\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n" + local; printed.String() != want {
-		t.Fatalf("apply --receiver printed %q; want %q", printed.String(), want)
+		t.Fatalf("receiver apply printed %q; want %q", printed.String(), want)
 	}
 	for path, mode := range map[string]os.FileMode{"bundles": 0o700, filepath.Join("bundles", "receivers"): 0o700, bundle: 0o600} {
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
@@ -892,7 +892,7 @@ func TestReceiverApplyForceReissuesTheIdentity(t *testing.T) {
 	}
 	var reconfigured receiverApplied
 	if err := json.Unmarshal(printed.Bytes(), &reconfigured); err != nil || reconfigured.Action != "configured" || reconfigured.Bundle != "" || reconfigured.Restart || reconfigured.LocalConfigState != "present" {
-		t.Fatalf("apply --receiver of other profiles -F json printed %q; want configured with no bundle", printed.String())
+		t.Fatalf("receiver apply with other profiles and -F json printed %q; want configured with no bundle", printed.String())
 	}
 	before = records()
 	if err := apply("--force"); err != nil || printed.String() != "receiver=receiver-a reissued\n  bundle: "+bundle+"\n  restart: true\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n" {

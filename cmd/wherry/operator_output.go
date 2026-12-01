@@ -209,7 +209,7 @@ func writeRequestsListed(stdout, stderr io.Writer, listed requestsListed) error 
 	return writeCredentialProblems(stderr, listed.Credentials)
 }
 
-// poolApplied is what apply --pool prints; File is set only when the guided path wrote the file.
+// poolApplied is what applying a pool prints; File is set only when the guided path wrote the file.
 type poolApplied struct {
 	Pool   string `json:"pool"`
 	Action string `json:"action"`
