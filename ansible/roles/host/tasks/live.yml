@@ -14,22 +14,22 @@
 
     - name: Check operator state
       ansible.builtin.command:
-        argv: [wherry, operator, check, --dir, "{{ wherry_host_operator_dir }}"]
+        argv: [wherry, operator, check, --format, json, --dir, "{{ wherry_host_operator_dir }}"]
       register: __wherry_host_operator_check
       changed_when: false
       failed_when: >-
         __wherry_host_operator_check.rc != 0 or
-        __wherry_host_operator_check.stdout is search('is on its enrolment password|has no credential ID')
+        (__wherry_host_operator_check.stdout | from_json).credentials | length > 0
 
     - name: Wait for receivers to become live
       ansible.builtin.command:
-        argv: [wherry, host, receivers, --json, --config-file, "{{ __wherry_host_config }}"]
+        argv: [wherry, host, receivers, --format, json, --config-file, "{{ __wherry_host_config }}"]
       register: __wherry_host_receiver_status
       until: >-
         __wherry_host_receiver_status.rc == 0 and
         wherry_host_live_receivers | difference(
-          __wherry_host_receiver_status.stdout | from_json |
-          selectattr('status', 'equalto', 'live') | map(attribute='receiver_id') | list
+          (__wherry_host_receiver_status.stdout | from_json).receivers |
+          selectattr('status', 'equalto', 'live') | map(attribute='receiver') | list
         ) | length == 0
       retries: 30
       delay: 10

@@ -418,7 +418,7 @@ configuration, so it runs where the receiver runs, with its bundle and
 wherry receiver rotate --key --config-file /etc/wherry/config.yaml
 ```
 
-It prints `old_key_id=<id> new_key_id=<id>`. It writes nothing and fails for
+It prints `key_id=<new key id> rotated` and an `old_key_id: <old key id>` line under it. It writes nothing and fails for
 a running receiver, with `state directory <dir> is held by another receiver
 process`; for a receiver that has never started, whose key topic is empty;
 and for a state directory whose key is not the key topic's current key, as a

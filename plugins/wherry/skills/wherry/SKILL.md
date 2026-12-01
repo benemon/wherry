@@ -75,14 +75,14 @@ it, and with two or more and no `default_model` you must pass one. A model outsi
 Call `submit` with `prompt`, and `agent`, `selector` and `git` when you
 need them. For a long brief, write it to a file and give `prompt` as `@` followed by
 its path; the server reads it as it reads `inputs`, and refuses an empty one.
-It returns `id`, `pool` and `command` straight away. `command` is a shell
-command, `wherry result <id>`. Where your harness runs shell
+It returns `run`, `pool`, `action` (`submitted`) and `next` straight away.
+`next` is a shell command, `wherry result <run>`. Where your harness runs shell
 commands in the background and tells you when they finish, start that command
 in the background now, before anything else. The command:
 
 - blocks until the run ends, or until its `task_ended_by` plus 10 minutes 30
   seconds (`--timeout` changes that);
-- writes the outputs and prints a line for each, then the agent's reply,
+- writes the outputs and prints a table of them, then the agent's reply,
   last;
 - exits 0 for `TASK_STATE_COMPLETED`, 2 failed, 3 canceled, 4 rejected,
   6 timed out, and 1 when it could not wait or collect. It exits 1 at once
@@ -210,7 +210,7 @@ seconds and returns one of:
 - `retry_after` with the current `state`: the run has not finished. Its
   `message`, when it has one, is the step the agent last reported. While no
   receiver has claimed it, the `message` says why it waits:
-  `queued: <profile> on <receiver> <in_flight>/<replicas> in use` (the
+  `queued: <profile> on <receiver> <in_flight>/<replicas> in flight` (the
   profile is full; another run holds it), `queued: <receiver> is not
   claiming (<gated>)`, `queued: pool <pool> is suspended`,
   `queued: <profile> on <receiver> advertises room` (a claim is due), or
@@ -278,7 +278,7 @@ same input, and start its `result` as before.
 ## Cancel unneeded work
 
 When you no longer need a run's result, call `cancel` with its id. It
-returns `cancel` `requested`. The run ends in `TASK_STATE_CANCELED` once a
+returns `action` `requested`. The run ends in `TASK_STATE_CANCELED` once a
 receiver holds or claims it; until then `status` shows the cancel as
 requested.
 
@@ -309,5 +309,5 @@ and the MCP server's log holds the cause.
 For a short run, use `wherry submit --wait` to submit and collect in one
 command, which exits with `wherry result`'s exit codes, with `--outputs-dir <dir>` when needed. In MCP, set submit's `wait` to
 `true` only when the run is expected to finish within 45 seconds. Read its
-nested `result`, or its sanitised `error` after publish; `command` collects
+nested `result`, or its sanitised `error` after publish; `next` collects
 later. For longer runs submit first and call `result` separately.
