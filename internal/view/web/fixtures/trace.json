@@ -99,6 +99,7 @@
   "spans": 6,
   "markers": [
     "cycle cut",
+    "missing parent",
     "truncated: trace_spans"
   ],
   "read": {

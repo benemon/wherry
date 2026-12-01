@@ -328,7 +328,7 @@ The strip above the map shows the window, when the model was last updated and th
 along the window. Dragging it replays the runs as they stood at that moment, recomputed in the page from the runs
 listed, and pauses live updates until `Back to live`. Play steps from the moment shown to the next event, a run's
 admission, its end or the end of a failed run's red ring, one step a second, skipping the gaps between; events in the
-same minute are one step. Pause stops, and a drag pauses at the dragged moment. After the last event playback returns
+same second are one step. Pause stops, and a drag pauses at the dragged moment. After the last event playback returns
 to live, as a drag to the end does. Receiver status, capacity, custodian state and lag have no history, so they show
 as now. A run between its admission and its end shows as working: its stage changes are not replayed. When a cap that
 drops runs cut the window short, the band before the oldest kept run

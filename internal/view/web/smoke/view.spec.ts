@@ -99,6 +99,7 @@ test('the page renders every surface under its Content-Security-Policy', async (
   await page.getByRole('tab', { name: 'Trace' }).click();
   await page.getByRole('button', { name: 'Load trace' }).click();
   await expect(page.getByRole('button', { name: /^task\.claim, receiver/ })).toBeVisible();
+  await expect(page.getByText('A cycle among the spans was cut. The scan was cut by its trace_spans cap.', { exact: true })).toBeVisible();
 
   await check();
 });

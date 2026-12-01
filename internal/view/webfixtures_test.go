@@ -158,7 +158,7 @@ func webFixtures() map[string]any {
 			span("run", claim, "task.run", "receiver", "internal", spanStatus(tracepb.Status_STATUS_CODE_ERROR, telemetry.ClassFailed), 11.88, 440000, map[string]string{"attempt": "2"},
 				span("dispatch", run, "[other]", "plugin", "client", ok, 11.87, 1370, nil),
 				span("exec", run, "agent.exec", "plugin", "internal", spanStatus(tracepb.Status_STATUS_CODE_ERROR, "something else"), 11.8, 437000, map[string]string{"exit.code": "1"}))),
-	}}}, Spans: 6, Markers: []string{MarkerCycle, markerTruncated + capTraceSpans}, Read: Read{Bytes: 6210, Records: 10}, Next: 10, Complete: false}
+	}}}, Spans: 6, Markers: []string{MarkerCycle, MarkerMissingParent, markerTruncated + capTraceSpans}, Read: Read{Bytes: 6210, Records: 10}, Next: 10, Complete: false}
 	trace.Traces[0].Roots[1].Links = []string{trace.Traces[0].Roots[0].ID}
 	trace.Traces[0].Roots[1].Children[1].Events = 3
 	trace.Traces[0].Roots[1].Children[1].Children[0].Marker = MarkerFiltered

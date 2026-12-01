@@ -45,6 +45,10 @@ export function spanStatus(span: SpanNode): SpanStatus {
   return { label: status, color: 'subdued', error: false };
 }
 
+// noted says whether a marker is shown. A missing parent is not: the top span's parent is usually the caller's own
+// span, outside wherry's topics, and the span shows as a root.
+export const noted = (m: string | undefined): m is string => !!m && m !== 'missing parent';
+
 // markerText is the sentence a forest's fixed marker code reads as.
 export function markerText(marker: string): string {
   switch (marker) {
@@ -54,8 +58,6 @@ export function markerText(marker: string): string {
       return 'A malformed record was skipped.';
     case 'cycle cut':
       return 'A cycle among the spans was cut.';
-    case 'missing parent':
-      return 'A span names a parent that was not read.';
     case 'no trace topic':
       return 'The tenant has no trace topic.';
     case 'attribute filtered':

@@ -234,7 +234,7 @@ export function App() {
         <EuiHeaderSection side="right">
           <EuiHeaderSectionItem>
             <EuiHealth color={view.scrubbing ? 'warning' : m.rebuilt ? 'success' : 'primary'}>
-              {view.scrubbing ? (playing ? 'Playing at ' : 'Paused at ') + clock(view.t) : m.rebuilt ? 'Live' : 'Rebuilding'}
+              {view.scrubbing ? (playing ? 'Playing at ' : 'Paused at ') + clock(view.t) + (view.t % 60000 >= 1000 ? ':' + String(Math.floor((view.t % 60000) / 1000)).padStart(2, '0') : '') : m.rebuilt ? 'Live' : 'Rebuilding'}
             </EuiHealth>
           </EuiHeaderSectionItem>
           <EuiHeaderSectionItem>

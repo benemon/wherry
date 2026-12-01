@@ -6,7 +6,7 @@ import { Section } from './Drawer';
 import { TranscriptPane } from './TranscriptPane';
 import { abs, bytes, dur, or, rel, signedBy, stateColor, stateWord } from './format';
 import { activeFilters, admittedAt } from './model';
-import { flatten, markerText, serviceColors, spanStatus } from './trace';
+import { flatten, markerText, noted, serviceColors, spanStatus } from './trace';
 import { segments } from './transcript';
 import type { Attempt, Forest, RunDetail, RunSummary } from './types';
 
@@ -364,7 +364,7 @@ function TraceTab({ view, run }: { view: View; run: RunSummary }) {
     return (
       <EuiCallOut title="No spans for this run" color="primary" iconType="info" size="s">
         <p>{forest.read.records + ' records read from ' + forest.topic + (forest.complete ? ', scan complete.' : ', scan not complete.')}</p>
-        {forest.markers.map((m) => (
+        {forest.markers.filter(noted).map((m) => (
           <p key={m}>{markerText(m)}</p>
         ))}
       </EuiCallOut>
@@ -437,7 +437,7 @@ function TraceTab({ view, run }: { view: View; run: RunSummary }) {
               { title: 'Duration', description: dur(sel.duration_ms) },
               { title: 'Events', description: String(sel.events || 0) },
               { title: 'Links', description: <span className="w-mono" style={{ fontSize: 12 }}>{sel.links?.length ? sel.links.join(', ') : 'none'}</span> },
-              ...(sel.marker ? [{ title: 'Marker', description: markerText(sel.marker) }] : []),
+              ...(noted(sel.marker) ? [{ title: 'Marker', description: markerText(sel.marker) }] : []),
             ]}
           />
           {Object.keys(sel.attributes || {}).length > 0 && (
@@ -454,7 +454,7 @@ function TraceTab({ view, run }: { view: View; run: RunSummary }) {
           )}
         </div>
       )}
-      {forest.markers.length > 0 && <EuiCallOut title={forest.markers.map(markerText).join(' ')} color="primary" iconType="info" size="s" />}
+      {forest.markers.some(noted) && <EuiCallOut title={forest.markers.filter(noted).map(markerText).join(' ')} color="primary" iconType="info" size="s" />}
       {!forest.complete && (
         <EuiButtonEmpty size="s" iconType="plus" onClick={load} isLoading={loading}>
           Load the rest of the trace

@@ -138,16 +138,21 @@ describe('playback', () => {
     run('b', '10:00:20', '10:05:00', 'TASK_STATE_FAILED', true),
     run('c', '10:02:00', '10:30:00', 'TASK_STATE_WORKING', false),
     run('d', '10:03:00', '10:04:30', 'TASK_STATE_CANCELED', true),
+    run('e', '10:03:00.500', '10:03:00.900', 'TASK_STATE_COMPLETED', true),
   ];
 
-  it('steps through admissions, terminal ends and failed-ring ends, each minute on its latest event', () => {
-    expect(eventSteps(runs, at('09:00:00'), at('11:00:00'))).toEqual([at('10:00:40'), at('10:02:00'), at('10:03:00'), at('10:04:30'), at('10:05:00'), at('10:20:00')]);
-    // A run admitted and ended in the same minute shows as ended only.
-    expect(replay(runs, at('10:00:40')).find((r) => r.id === 'a')!.terminal).toBe(true);
+  it('steps through admissions, terminal ends and failed-ring ends, each second on its latest event', () => {
+    expect(eventSteps(runs, at('09:00:00'), at('11:00:00'))).toEqual([
+      at('10:00:10'), at('10:00:20'), at('10:00:40'), at('10:02:00'), at('10:03:00.900'), at('10:04:30'), at('10:05:00'), at('10:20:00'),
+    ]);
+    // A run shorter than a minute shows as working at its admission's step.
+    expect(replay(runs, at('10:00:10')).find((r) => r.id === 'a')!.terminal).toBe(false);
+    // A run admitted and ended in the same second shows as ended only.
+    expect(replay(runs, at('10:03:00.900')).find((r) => r.id === 'e')!.terminal).toBe(true);
   });
 
   it('keeps to (from, to] and gives an unfinished run no end', () => {
-    expect(eventSteps(runs, at('10:02:00'), at('10:05:00'))).toEqual([at('10:03:00'), at('10:04:30'), at('10:05:00')]);
+    expect(eventSteps(runs, at('10:02:00'), at('10:05:00'))).toEqual([at('10:03:00.900'), at('10:04:30'), at('10:05:00')]);
     expect(eventSteps(runs.slice(2, 3), at('09:00:00'), at('11:00:00'))).toEqual([at('10:02:00')]);
   });
 
