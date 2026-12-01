@@ -10,7 +10,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,16 +94,6 @@ func keyIDOf(t *testing.T, stdout string) string {
 		t.Fatalf("host init printed %q; want key_id=<id> registered first", stdout)
 	}
 	return id
-}
-
-// hasRow reports whether text holds a line whose whitespace-separated fields are want.
-func hasRow(text string, want ...string) bool {
-	for _, line := range strings.Split(text, "\n") {
-		if slices.Equal(strings.Fields(line), want) {
-			return true
-		}
-	}
-	return false
 }
 
 // written is the config init wrote, as written.
