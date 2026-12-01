@@ -282,8 +282,8 @@ func TestSuspendReturnsOnceTheKeyCustodianAcknowledges(t *testing.T) {
 	first := f.executing(t, f.ctx, f.submit(t, f.host, nil), 1)
 	f.request(t, 1)
 	type outcome struct {
-		text string
-		err  error
+		acknowledged bool
+		err          error
 	}
 	returned := make(chan outcome, 1)
 	var suspendedAt int64
@@ -295,8 +295,8 @@ func TestSuspendReturnsOnceTheKeyCustodianAcknowledges(t *testing.T) {
 		}
 		landed = true
 		go func() {
-			text, err := f.service.PoolSuspendAcknowledged(f.ctx, testPool, true, io.Discard)
-			returned <- outcome{text, err}
+			acknowledged, err := f.service.PoolSuspendAcknowledged(f.ctx, testPool, true, io.Discard)
+			returned <- outcome{acknowledged, err}
 		}()
 		for {
 			if current, err := f.service.LoadState(f.ctx); err == nil && current.Suspended[testPool] {
@@ -322,7 +322,7 @@ func TestSuspendReturnsOnceTheKeyCustodianAcknowledges(t *testing.T) {
 	result := <-returned
 	records := f.snapshotRecords(t)
 	acknowledged := parseSnapshot(t, records[len(records)-1], testReceiver, f.receiver.signing)
-	if result.err != nil || !strings.Contains(result.text, "no new start opens") || acknowledged.SuspendedFor != suspendedAt {
+	if result.err != nil || !result.acknowledged || acknowledged.SuspendedFor != suspendedAt {
 		t.Fatalf("pool suspend returned %+v with the snapshot suspended for %d, want suspension in effect for %d", result, acknowledged.SuspendedFor, suspendedAt)
 	}
 	if status := <-first; status != kgo.AckAccept {
@@ -373,9 +373,9 @@ func TestOneSuspensionReadPerPass(t *testing.T) {
 // With no snapshot pool suspend returns at once, saying so.
 func TestSuspendWithNoCustodianReturns(t *testing.T) {
 	f := newBareFixture(t)
-	text, err := f.service.PoolSuspendAcknowledged(f.ctx, testPool, true, io.Discard)
-	if err != nil || !strings.Contains(text, "no key custodian yet") {
-		t.Fatalf("pool suspend returned %q, %v; want no key custodian yet", text, err)
+	acknowledged, err := f.service.PoolSuspendAcknowledged(f.ctx, testPool, true, io.Discard)
+	if err != nil || acknowledged {
+		t.Fatalf("pool suspend returned %t, %v; want no key custodian yet", acknowledged, err)
 	}
 }
 

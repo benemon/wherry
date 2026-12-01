@@ -326,11 +326,14 @@ func Fold(records []Record) (State, error) {
 	return state, nil
 }
 
+// ErrTenantExists refuses a tenant record whose name is recorded, live or ended.
+var ErrTenantExists = errors.New("tenant exists; a tenant name cannot return")
+
 func apply(state *State, record Record) error {
 	switch record.Kind {
 	case "tenant":
 		if _, exists := state.Tenants[record.Tenant]; exists {
-			return errors.New("tenant exists; a tenant name cannot return")
+			return ErrTenantExists
 		}
 		state.Tenants[record.Tenant] = false
 	case "pool":

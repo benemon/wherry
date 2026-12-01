@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -178,6 +179,11 @@ func (e *scramEnv) run(args ...string) (string, string, error) {
 	return stdout.String(), stderr.String(), err
 }
 
+// hasRow reports whether table has a row of exactly cells.
+func hasRow(table string, cells ...string) bool {
+	return slices.ContainsFunc(strings.Split(table, "\n"), func(line string) bool { return slices.Equal(strings.Fields(line), cells) })
+}
+
 // op runs a wherry operator command that must succeed and returns its standard output.
 func (e *scramEnv) op(args ...string) string {
 	e.t.Helper()
@@ -259,7 +265,7 @@ func sentID(t *testing.T, output string) string {
 func TestSCRAMRotationEndToEnd(t *testing.T) {
 	e := newSCRAMEnv(t, "1")
 	id := sentID(t, e.init(e.kept))
-	if e.next() == "" || !strings.Contains(e.op("list", "requests"), "request="+id+" tenant=tenant-a host=host-a kind=scram-sha-512 state=pending") {
+	if e.next() == "" || !hasRow(e.op("list", "requests"), id, "tenant-a", "host-a", "scram-sha-512", "pending") {
 		t.Fatal("host init left no pending request")
 	}
 	var next struct{ Request, Password string }
@@ -289,7 +295,7 @@ func TestSCRAMRotationEndToEnd(t *testing.T) {
 			}
 		}
 	}()
-	if out := e.op("approve", id); out != "approved "+id+"\n" {
+	if out := e.op("approve", id); out != "request="+id+" tenant=tenant-a host=host-a approved\n" {
 		t.Fatalf("approve = %q", out)
 	}
 	_, stderr, err := e.run("host", "rotate", "--scram")
@@ -348,8 +354,8 @@ func TestRevokeStoppedAtItsQuotaAndAHostWithNoCredentialID(t *testing.T) {
 		t.Fatalf("host rotate --scram with no credential ID = %v", err)
 	}
 	for _, args := range [][]string{{"list", "requests"}, {"check"}} {
-		if out := e.op(args...); !strings.Contains(out, "tenant=tenant-a host=host-a has no credential ID") {
-			t.Fatalf("operator %v = %q", args, out)
+		if _, stderr, err := e.run(append([]string{"operator"}, args...)...); err != nil || !strings.Contains(stderr, "Warning: tenant=tenant-a host=host-a has no credential ID\n  next: wherry operator revoke --tenant tenant-a --host host-a\n") {
+			t.Fatalf("operator %v = %v, %q", args, err, stderr)
 		}
 	}
 	quotas := e.cluster.Fault(kfake.Fault{Keys: []kmsg.Key{kmsg.AlterClientQuotas}, Observe: true, Count: -1})
@@ -447,11 +453,10 @@ func TestStaleUpsertAgainstRevoke(t *testing.T) {
 		}
 		pass := *e.service
 		pass.Operator = short
-		var stdout bytes.Buffer
-		err = pass.ApproveRequests(context.Background(), id, false, time.Now(), &stdout)
+		outcomes, err := pass.ApproveRequests(context.Background(), id, false, time.Now())
 		short.Close()
-		if err == nil || !strings.Contains(stdout.String(), "approval of "+id+" is still open; the upsert may still be applied") {
-			t.Fatalf("approve with its upsert held = %v\n%s", err, stdout.String())
+		if err == nil || !slices.ContainsFunc(outcomes, func(outcome operator.RequestOutcome) bool { return outcome.Request == id && outcome.Open }) {
+			t.Fatalf("approve with its upsert held = %v, %+v; want the approval still open", err, outcomes)
 		}
 		if !after {
 			// Once revoke's first probe has passed and before its wait, the held upsert is released and revoke goes on
@@ -490,8 +495,8 @@ func TestStaleUpsertAgainstRevoke(t *testing.T) {
 				t.Fatal("the held upsert, applied after revoke, did not replace revoke's password in the model of the named race")
 			}
 		}
-		if out := e.op("revoke", "--tenant", "tenant-a", "--host", "host-a"); !strings.Contains(out, "a session opened with an old password during the wait can last up to 800ms more") {
-			t.Fatalf("revoke = %q", out)
+		if _, stderr, err := e.run("operator", "revoke", "--tenant", "tenant-a", "--host", "host-a"); err != nil || stderr != "Warning: a session opened with the old password can last up to 800ms more\n" {
+			t.Fatalf("revoke = %v, %q", err, stderr)
 		}
 		if !e.works(e.kept) {
 			t.Fatal("revoke run again did not repair the host")
@@ -555,9 +560,9 @@ func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 		args   []string
 		line   string
 	}{
-		{"approve", []string{"approve", id}, "; do not interrupt it: an approve that is interrupted, or that ends on a timeout, can leave an upsert the broker makes later"},
-		{"revoke", []string{"reject", id}, "; to go first, interrupt that command and run it again afterwards"},
-		{"remove", []string{"revoke", "--tenant", "tenant-a", "--host", "host-b"}, "; to go first, interrupt that command and run it again afterwards"},
+		{"approve", []string{"approve", id}, "); do not interrupt it\n"},
+		{"revoke", []string{"reject", id}, "); to go first, interrupt it and run it again afterwards\n"},
+		{"remove", []string{"revoke", "--tenant", "tenant-a", "--host", "host-b"}, "); to go first, interrupt it and run it again afterwards\n"},
 		{"approve", []string{"remove", "--host", "host-b", "--tenant", "tenant-a"}, "; do not interrupt it"},
 		{"approve", []string{"remove", "--tenant", "tenant-a"}, "; do not interrupt it"},
 	} {
@@ -567,7 +572,7 @@ func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 		var stderr syncWriter
 		done := make(chan error, 1)
 		go func() { done <- run(append([]string{"operator"}, test.args...), &bytes.Buffer{}, &stderr) }()
-		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(stderr.String(), "waiting for") && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(stderr.String(), "operator.lock held by") && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
 		}
 		// The first wait outlasts a one-second deadline on the lock, which a waiter must not have.
@@ -579,8 +584,8 @@ func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 			t.Fatalf("%v ran while another process held the lock: %v", test.args, err)
 		default:
 		}
-		want := fmt.Sprintf("waiting for wherry operator %s --tenant tenant-a (pid %d on ", test.holder, holder.Process.Pid)
-		if got := stderr.String(); !strings.HasPrefix(got, want) || !strings.Contains(got, test.line) || strings.Count(got, "waiting for") != 1 {
+		want := fmt.Sprintf("Warning: operator.lock held by \"wherry operator %s --tenant tenant-a\" (pid %d on ", test.holder, holder.Process.Pid)
+		if got := stderr.String(); !strings.HasPrefix(got, want) || !strings.Contains(got, test.line) || strings.Count(got, "operator.lock held by") != 1 {
 			t.Fatalf("%v while waiting printed %q; want %q ... %q", test.args, got, want, test.line)
 		}
 		if e.upserts.Hits() != hits || len(e.state().Hosts)+len(e.state().Decisions) != records {
@@ -750,7 +755,7 @@ func TestStaleUpsertAgainstRemoval(t *testing.T) {
 		}
 		pass := *e.service
 		pass.Operator = short
-		if err := pass.ApproveRequests(context.Background(), id, false, time.Now(), &bytes.Buffer{}); err == nil {
+		if _, err := pass.ApproveRequests(context.Background(), id, false, time.Now()); err == nil {
 			t.Fatal("approve with its upsert held exited zero")
 		}
 		short.Close()
@@ -764,8 +769,8 @@ func TestStaleUpsertAgainstRemoval(t *testing.T) {
 				mu.Unlock()
 				close(release)
 			}()
-			if out, _, err := e.run("operator", "remove", "--host", "host-a", "--tenant", "tenant-a"); err == nil || !strings.Contains(out, "step=3 complete=false") {
-				t.Fatalf("removal with a stale upsert before its probe = %v\n%s", err, out)
+			if _, stderr, err := e.run("operator", "remove", "--host", "host-a", "--tenant", "tenant-a"); err == nil || !strings.HasPrefix(err.Error(), "[3/6] brokers probed: ") {
+				t.Fatalf("removal with a stale upsert before its probe = %v\n%s", err, stderr)
 			}
 			e.op("remove", "--host", "host-a", "--tenant", "tenant-a")
 			continue
@@ -868,7 +873,7 @@ func TestPendingRequestIsSentAgainNeverReplaced(t *testing.T) {
 	if stderr, err := e.host("rotate", "--scram"); err != nil || !strings.Contains(stderr, "request "+stopped+" is pending; sent again") || e.next() == written || e.nextID() != stopped {
 		t.Fatalf("host rotate --scram after host rotate --key: %v\n%s", err, stderr)
 	}
-	if out := e.op("list", "requests"); !strings.Contains(out, "request="+stopped+" tenant=tenant-a host=host-a kind=scram-sha-512 state=pending") {
+	if out := e.op("list", "requests"); !hasRow(out, stopped, "tenant-a", "host-a", "scram-sha-512", "pending") {
 		t.Fatalf("list requests = %q", out)
 	}
 	e.op("approve", stopped)

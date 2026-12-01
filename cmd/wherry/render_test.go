@@ -87,7 +87,7 @@ func TestWriteWarningAndError(t *testing.T) {
 	if err := writeError(&out, "", err); err != nil {
 		t.Fatal(err)
 	}
-	if want := "wherry: request=r1 still approving\n  next: wherry operator approve r1\n"; out.String() != want {
+	if want := "Error: request=r1 still approving\n  next: wherry operator approve r1\n"; out.String() != want {
 		t.Fatalf("error = %q; want %q", out.String(), want)
 	}
 }
@@ -206,7 +206,7 @@ func TestFormatErrors(t *testing.T) {
 		}
 	}
 	var stdout, stderr bytes.Buffer
-	if code := runMain([]string{"operator", "add", "--tenant", "ben", "--format", "xml"}, &stdout, &stderr); code != 2 || stderr.String() != "wherry: --format takes json or yaml\n" {
+	if code := runMain([]string{"operator", "add", "--tenant", "ben", "--format", "xml"}, &stdout, &stderr); code != 2 || stderr.String() != "Error: --format takes json or yaml\n" {
 		t.Errorf("--format xml = %d, %q; want 2 and the usage error", code, stderr.String())
 	}
 	if code := exitCode(formatErr{&exitError{timeoutCode, errors.New("late")}, "json"}); code != timeoutCode {
@@ -293,7 +293,7 @@ func TestHostAddOutput(t *testing.T) {
 		t.Errorf("add of an existing host -F json = %d, stdout %q, stderr %q; want 1 and %+v", code, stdout.String(), stderr.String(), want)
 	}
 	stderr.Reset()
-	if code := runMain([]string{"operator", "add", "--tenant", "ben", "--host", "work"}, &stdout, &stderr); code != 1 || stderr.String() != "wherry: tenant=ben host=work exists\n  next: wherry operator revoke --tenant ben --host work\n" {
+	if code := runMain([]string{"operator", "add", "--tenant", "ben", "--host", "work"}, &stdout, &stderr); code != 1 || stderr.String() != "Error: tenant=ben host=work exists\n  next: wherry operator revoke --tenant ben --host work\n" {
 		t.Errorf("add of an existing host = %d, %q; want the error and its next line", code, stderr.String())
 	}
 }

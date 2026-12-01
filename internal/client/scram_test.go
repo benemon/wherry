@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -141,9 +142,13 @@ func (h hostFiles) next(t *testing.T) string {
 
 func (h hostFiles) requests(t *testing.T) string {
 	t.Helper()
-	var out bytes.Buffer
-	if err := h.service.ListRequests(context.Background(), time.Now(), &out); err != nil {
+	list, err := h.service.ListRequests(context.Background(), time.Now())
+	if err != nil {
 		t.Fatal(err)
+	}
+	var out strings.Builder
+	for _, request := range list.Requests {
+		fmt.Fprintf(&out, "request=%s state=%s\n", request.Request, request.State)
 	}
 	return out.String()
 }
@@ -203,7 +208,7 @@ func TestHostLockKeepsARequestFiledAfterAVoidRead(t *testing.T) {
 	if err := first.RotateSCRAM(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.RejectRequest(context.Background(), h.next(t), io.Discard); err != nil {
+	if err := h.service.RejectRequest(context.Background(), h.next(t)); err != nil {
 		t.Fatal(err)
 	}
 	reached, resume := pauseAt(t, "read")
@@ -241,7 +246,7 @@ func TestHostRowReadsUnderTheLock(t *testing.T) {
 	if err := other.RotateSCRAM(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
+	if _, err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := other.syncSCRAM(context.Background(), false, io.Discard); err != nil {
@@ -301,7 +306,7 @@ func TestConnectReadsSCRAMNextBeforeTheBundle(t *testing.T) {
 	if err := writer.RotateSCRAM(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
+	if _, err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// Another process's T-H3 and T-H4: the bundle takes scram.next's password, then scram.next is removed.
@@ -370,7 +375,7 @@ func TestPromotionStoppedBetweenItsWritesKeepsThePassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
+	if _, err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	stopped := false

@@ -79,7 +79,7 @@ func writeError(w io.Writer, format string, err error) error {
 	if format != "" {
 		return render(w, format, object, nil)
 	}
-	return writeNote(w, "wherry: "+object.Error, object.Next, object.Alt)
+	return writeNote(w, "Error: "+object.Error, object.Next, object.Alt)
 }
 
 // writeWarning prints a Warning: line on stderr and its hints.

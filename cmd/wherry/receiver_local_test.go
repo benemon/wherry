@@ -110,7 +110,7 @@ func TestReceiverLocalFullFlow(t *testing.T) {
 	var out bytes.Buffer
 	scriptReceiver(t, &out, forms...)
 	dir := t.TempDir()
-	if err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, config); err != nil {
+	if _, _, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, config); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "receivers", "r.config.yaml")
@@ -146,11 +146,12 @@ func TestReceiverLocalWithoutCredentialsWritesNoFile(t *testing.T) {
 		path := filepath.Join(dir, "receivers", "r.config.yaml")
 		var out bytes.Buffer
 		scriptReceiver(t, &out)
-		if err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, dryRun, &out, config); err != nil {
+		got, state, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, dryRun, &out, config)
+		if err != nil {
 			t.Fatalf("dry run %t: %v", dryRun, err)
 		}
-		if want := path + " is absent and no profile names a platform credential; the receiver runs without a file\n"; out.String() != want {
-			t.Fatalf("dry run %t printed %q, want %q", dryRun, out.String(), want)
+		if got != path || state != "absent" || out.Len() != 0 {
+			t.Fatalf("dry run %t = %s %s, printed %q; want %s absent and nothing printed", dryRun, got, state, out.String(), path)
 		}
 		if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("dry run %t wrote under receivers: %v", dryRun, err)
@@ -164,25 +165,19 @@ func TestReceiverLocalFile(t *testing.T) {
 	noTerminal(t)
 	path := filepath.Join(dir, "receivers", "r.config.yaml")
 	var out bytes.Buffer
-	err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, config)
+	_, _, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, config)
 	if err == nil || err.Error() != path+" does not exist and there is no terminal to prompt on; write it with a credentials source for nomad-token" {
 		t.Fatalf("missing: %v", err)
 	}
-	if err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, true, &out, config); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), path+" is absent; apply will ask for a source for each platform credential\n") {
-		t.Fatal(out.String())
+	if got, state, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, true, &out, config); err != nil || got != path || state != "absent" {
+		t.Fatalf("dry run = %s %s, %v; want %s absent", got, state, err, path)
 	}
 	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
 		t.Fatalf("dry run created files: %v", err)
 	}
 	scriptReceiver(t, &out, localForms("NOMAD_TOKEN")...)
-	if err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, config); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "wrote "+path+"\n") {
-		t.Fatal(out.String())
+	if got, state, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, config); err != nil || got != path || state != "written" {
+		t.Fatalf("apply = %s %s, %v; want %s written", got, state, err, path)
 	}
 	local, _, err := readReceiverLocalConfig(path)
 	if err != nil || local.DrainTimeout != 20*time.Second || local.Credentials["nomad-token"].Env != "NOMAD_TOKEN" {
@@ -193,8 +188,8 @@ func TestReceiverLocalFile(t *testing.T) {
 	if before.Mode().Perm() != 0o600 {
 		t.Fatal(before.Mode())
 	}
-	if err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, io.Discard, config); err != nil {
-		t.Fatal(err)
+	if _, state, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, io.Discard, config); err != nil || state != "present" {
+		t.Fatal(state, err)
 	}
 	after, _ := os.Stat(path)
 	kept, _ := os.ReadFile(path)
@@ -208,16 +203,13 @@ func TestReceiverLocalFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := receiverLocalFile(context.Background(), dir, "r", provided, true, true, &out, config); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "would use local configuration "+filepath.Join(provided, "config.yaml")) || strings.Contains(out.String(), "warning:") {
-		t.Fatal(out.String())
+	if got, state, err := receiverLocalFile(context.Background(), dir, "r", provided, true, true, &out, config); err != nil || got != filepath.Join(provided, "config.yaml") || state != "present" || out.Len() != 0 {
+		t.Fatal(got, state, err, out.String())
 	}
 	given := filepath.Join(provided, "config.yaml")
 	before, _ = os.Stat(given)
 	contents, _ = os.ReadFile(given)
-	if err := receiverLocalFile(context.Background(), dir, "r", provided, true, false, io.Discard, config); err != nil {
+	if _, _, err := receiverLocalFile(context.Background(), dir, "r", provided, true, false, io.Discard, config); err != nil {
 		t.Fatal(err)
 	}
 	after, _ = os.Stat(given)
@@ -238,7 +230,7 @@ func TestReceiverLocalRefusesSymlink(t *testing.T) {
 	}
 	var out bytes.Buffer
 	scriptReceiver(t, &out, localForms("NOMAD_TOKEN")...)
-	if err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, localReceiver()); err == nil {
+	if _, _, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, localReceiver()); err == nil {
 		t.Fatal("wrote through a dangling symlink")
 	}
 	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
@@ -341,7 +333,7 @@ func TestReceiverLocalEscape(t *testing.T) {
 	forms := []receiverForm{pickForm("env", down+"\r"), inputForm("", "/run/\u202etoken\r")}
 	scriptReceiver(t, &out, forms...)
 	dir := t.TempDir()
-	if err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, localReceiver()); err != nil {
+	if _, _, err := receiverLocalFile(context.Background(), dir, "r", "outside.yaml", false, false, &out, localReceiver()); err != nil {
 		t.Fatal(err)
 	}
 	local, _, err := readReceiverLocalConfig(filepath.Join(dir, "receivers", "r.config.yaml"))
@@ -385,10 +377,10 @@ func TestReceiverApplyAsksForCredentialsAlone(t *testing.T) {
 	service, _ := receiverApplyEnv(t)
 	without := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n"}), "receiver.yaml")
 	var out bytes.Buffer
-	if err := runOperator([]string{"apply", "--receiver", without}, io.Discard, &out); err != nil {
+	if err := runOperator([]string{"apply", "--receiver", without}, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), filepath.Join("receivers", "r.config.yaml")+" is absent and no profile names a platform credential; the receiver runs without a file\n") {
+	if !strings.HasSuffix(out.String(), "  local_config: "+filepath.Join("receivers", "r.config.yaml")+"\n  local_config_state: absent\n") {
 		t.Fatalf("apply printed %q", out.String())
 	}
 	if _, err := os.Stat("receivers"); !errors.Is(err, os.ErrNotExist) {
@@ -578,8 +570,8 @@ func TestReceiverLocalApplyDryRun(t *testing.T) {
 				if err := runOperator([]string{"apply", "--receiver", file, "--dry-run"}, &stdout, &stderr); err != nil {
 					t.Fatal(err)
 				}
-				if !strings.Contains(stderr.String(), "receivers/r.config.yaml") {
-					t.Fatal(stderr.String())
+				if stderr.Len() != 0 || !strings.HasPrefix(stdout.String(), "plugin_sha256:\n") {
+					t.Fatalf("dry run printed %q, stderr %q; want the document alone", stdout.String(), stderr.String())
 				}
 				state, err := service.LoadState(ctx)
 				if err != nil || len(state.Receivers) != 0 {

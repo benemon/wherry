@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -386,7 +387,20 @@ func kafkaOpts(broker, user, password string, roots *x509.CertPool, mechanism fu
 // with other terms is updated, and one with the same terms has its missing topics completed. With dryRun it makes the
 // checks and writes nothing. Each agent named by a usable credential catalog id first gets the credentials its entry
 // derives (Expand); the terms recorded are the expanded ones.
-func (service *Service) PoolApply(ctx context.Context, pool string, terms Terms, dryRun bool) (err error) {
+func (service *Service) PoolApply(ctx context.Context, pool string, terms Terms, dryRun bool) error {
+	_, err := service.PoolApplied(ctx, pool, terms, dryRun)
+	return err
+}
+
+// PoolApplied is PoolApply returning what it did, or with dryRun would do: created for an absent pool, configured for
+// other terms, and unchanged for the same terms, whose missing topics it completes.
+func (service *Service) PoolApplied(ctx context.Context, pool string, terms Terms, dryRun bool) (string, error) {
+	action := ""
+	err := service.poolApply(ctx, pool, terms, dryRun, &action)
+	return action, err
+}
+
+func (service *Service) poolApply(ctx context.Context, pool string, terms Terms, dryRun bool, action *string) (err error) {
 	ctx, span := service.marker(ctx, "pool apply", telemetry.AttrPool.String(pool))
 	defer ended(span, &err)
 	if err := validateNames(pool); err != nil {
@@ -455,6 +469,14 @@ func (service *Service) PoolApply(ctx context.Context, pool string, terms Terms,
 	// The same terms at the same record limit again complete an apply that failed after recording them.
 	recorded := current.Pools[pool]
 	update := exists && (!sameTerms(recorded, terms) || recorded.RecordLimit != terms.RecordLimit)
+	switch {
+	case !exists:
+		*action = "created"
+	case update:
+		*action = "configured"
+	default:
+		*action = "unchanged"
+	}
 	if err := service.checkPoolFeedsRetention(ctx, current, pool, retention.feed); err != nil {
 		return err
 	}
@@ -754,32 +776,43 @@ func (service *Service) reissue(ctx context.Context, principal, bundlePath strin
 // are untouched; the receiver exits on the new record and its platform restarts
 // it. With dryRun it writes nothing and returns the configuration as the record
 // would hold it.
-func (service *Service) ReceiverUpdate(ctx context.Context, config ReceiverConfig, dryRun bool) (recorded ReceiverConfig, err error) {
+func (service *Service) ReceiverUpdate(ctx context.Context, config ReceiverConfig, dryRun bool) (ReceiverConfig, error) {
+	recorded, _, err := service.ReceiverUpdated(ctx, config, dryRun)
+	return recorded, err
+}
+
+// ReceiverUpdated is ReceiverUpdate also returning whether the record differs from the one it replaces, as the receiver
+// compares them.
+func (service *Service) ReceiverUpdated(ctx context.Context, config ReceiverConfig, dryRun bool) (recorded ReceiverConfig, changed bool, err error) {
 	ctx, span := service.marker(ctx, "receiver reconfigure", telemetry.AttrReceiver.String(config.Receiver), telemetry.AttrPool.String(config.Pool))
 	defer ended(span, &err)
 	state, err := service.LoadState(ctx)
 	if err != nil {
-		return ReceiverConfig{}, err
+		return ReceiverConfig{}, false, err
 	}
 	current, ok := state.Receivers[config.Receiver]
 	if !ok || state.Ended[ReceiverPrincipal(config.Receiver)] {
-		return ReceiverConfig{}, errors.New("no live receiver by that name")
+		return ReceiverConfig{}, false, errors.New("no live receiver by that name")
 	}
 	config.Pool = current.Pool
 	if err := ValidateConfig(config, state.Pools[config.Pool]); err != nil {
-		return ReceiverConfig{}, err
+		return ReceiverConfig{}, false, err
 	}
 	record := Record{Kind: "receiver", Pool: config.Pool, Receiver: config.Receiver, Config: &config}
+	if recorded, err = asRecorded(record); err != nil {
+		return ReceiverConfig{}, false, err
+	}
+	changed = !reflect.DeepEqual(current, recorded)
 	if !dryRun {
 		if err := service.receiverTaskTopics(ctx, state, config); err != nil {
-			return ReceiverConfig{}, err
+			return ReceiverConfig{}, false, err
 		}
 		if state, err = service.appendChecked(ctx, []byte(config.Receiver), record); err != nil {
-			return ReceiverConfig{}, err
+			return ReceiverConfig{}, false, err
 		}
-		return state.Receivers[config.Receiver], service.converge(ctx)
+		return state.Receivers[config.Receiver], changed, service.converge(ctx)
 	}
-	return asRecorded(record)
+	return recorded, changed, nil
 }
 
 // receiverTaskTopics creates the signature topics of config's profiles with its pool's recorded retention.

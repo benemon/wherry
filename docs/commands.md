@@ -47,8 +47,9 @@ long form, `--name`, and the operator's resources are flags
   status 2. Under `--format`, a failed command prints its error on standard
   error as an object, `{"error": "<text>"}` with `next` and `alt` when the text
   form gives them, and keeps its exit status; an error in the flags
-  themselves prints the usage text. `operator add --tenant <tenant> --host
-  <host>` takes it so far. `host mcp`, `host logs`, `receiver run`,
+  themselves prints the usage text. Every `wherry operator` command but
+  `view` takes it; operator JSON is unstable: its fields may change in any
+  release. `host mcp`, `host logs`, `receiver run`,
   `operator view` and `dev` take no `--format`.
 - Every `wherry host` command takes `--config-file <file>`. Without it, the
   command reads the file `WHERRY_CONFIG` names, else `config.yaml` in
@@ -56,7 +57,7 @@ long form, `--name`, and the operator's resources are flags
   ([paths](configuration-host.md#client-configuration)).
   A leading `~/` is expanded.
 - A command's flags may come before or after its `<run-id>`.
-- A failed command prints `wherry: <error>` on standard error and exits
+- A failed command prints `Error: <error>` on standard error and exits
   with status 1. `result`, and `submit --wait`, have their own [exit codes](#exit-codes).
 - Durations use Go syntax, such as `90s`, `45m` or `720h`, and must be
   positive. [`remove`](#wherry-operator-remove) gives the rules for
@@ -312,8 +313,16 @@ It then writes `operator.yaml`: `broker`, `password_file: operator.password` and
 `ca_cert` when `--ca-cert` was given, and appends `operator.password`, `operator.lock`, `bundles/` and `storage/` to
 `.gitignore`, creating it if absent and adding only lines it lacks. It closes the super-user connection;
 nothing it writes names the super user, which no later command uses. It ends
-by printing `wherry.operator can provision; its password is in <dir>/operator.password`
-on standard error.
+by printing its action line on standard output, `configured` instead of
+`created` when `operator.password` was already there:
+
+```text
+principal=wherry.operator created
+  password_file: <dir>/operator.password
+```
+
+With `--format json` the fields are `principal`, `password_file` and
+`action`.
 
 Running `init` again rotates `wherry.operator`'s password: Kafka holds one
 SCRAM credential per user and mechanism, so commands still running with the old password
@@ -369,26 +378,33 @@ Loads `wherry.operator` and checks, in order:
   [grants](security.md#the-operator-principal).
 
 It fails naming the first check that does not pass. Once every check passes,
-it prints a line for each live host that has no credential ID, which a host
-enrolled before host credential rotation has until it is
-[revoked](#wherry-operator-revoke) and enrolled again, or that still logs in
-with its enrolment password, which `host init` replaces by filing a
-[request](#wherry-operator-approve):
+it lists what removal left on the broker as a table on standard output, one
+row per topic, an owner column it does not have printing `-`, and exits 0:
 
-```
-tenant=<tenant> host=<host> has no credential ID; revoke and re-enrol it
-tenant=<tenant> host=<host> is on its enrolment password
+```text
+TOPIC                TENANT  HOST  RECEIVER  POOL  OFFSETS  HOLDS KEYS
+wherry.host.ben.old  ben     old   -         -     2        false
+wherry.receiver.r9   -       -     r9        -     0        true
 ```
 
-It then lists what removal left on the broker, one line per topic, and exits 0:
+It then prints a `Warning:` line on standard error for each live host that
+has no credential ID, which a host enrolled before host credential rotation
+has until it is [revoked](#wherry-operator-revoke) and enrolled again, or that
+still logs in with its enrolment password, which `host init` replaces by
+filing a [request](#wherry-operator-approve):
 
+```text
+Warning: tenant=<tenant> host=<host> has no credential ID
+  next: wherry operator revoke --tenant <tenant> --host <host>
+Warning: tenant=<tenant> host=<host> is on its enrolment password
+  next: wherry operator list requests
 ```
-leftover <topic> tenant=<tenant> offsets=<n>
-leftover <topic> tenant=<tenant> host=<host> offsets=<n>
-leftover <topic> receiver=<receiver> offsets=<n>[ kept: holds keys]
-leftover <topic> pool=<pool> unattributed offsets=<n>
-leftovers: <topics> topics, <offsets> offsets
-```
+
+With neither, it prints `check: ok`. With `--format json` the fields are
+`ok`, false only when a host has a credential problem; `credentials`, one
+`{tenant, host, credential}` per such host, `credential` being `none` or
+`enrolment`; and `leftovers`, one `{topic, tenant, host, receiver, pool,
+offsets, holds_keys}` per topic, an owner field omitted when it has none.
 
 The topics are, in this order: an ended tenant's `wherry.tenant.<tenant>`,
 `wherry.tenant.<tenant>.transcript`, `wherry.traces.<tenant>` and each of its
@@ -398,13 +414,14 @@ The topics are, in this order: an ended tenant's `wherry.tenant.<tenant>`,
 each pool's signature task topics that no profile of a receiver whose
 membership has not ended records. A relabelled or removed profile, an ended
 receiver or a failed apply can leave one of these pool topics without a
-current receiver. `offsets` is the end offset less the start offset summed over the
+current receiver. `OFFSETS` is the end offset less the start offset summed over the
 topic's partitions, an upper bound on the records retained: transaction
-markers and compacted records take offsets too. `kept: holds keys` marks an
-ended receiver's key topic, which readers of its pool's records still verify
-against. A topic deleted outside wherry is not listed; a pool's custodian,
-receivers and events topics and `wherry.traces` are shared and never listed.
-It prints nothing when there are none. It deletes nothing:
+markers and compacted records take offsets too. An ended receiver's key
+topic is still read, by readers verifying its pool's records against it:
+`HOLDS KEYS` is `true`. A topic with only its pool column set is a pool's
+topic no receiver records. A topic deleted outside wherry is not listed; a
+pool's custodian, receivers and events topics and `wherry.traces` are shared
+and never listed. It deletes nothing:
 [Check a deployment](operations-operator.md#check-a-deployment) says what may
 be deleted. It does not report ACLs beyond those, and does not check a plugin
 profile's plugin or `config` section.
@@ -434,33 +451,36 @@ wherry operator list hosts [--tenant <tenant>]
 wherry operator list requests
 ```
 
-Lists what `wherry.operator` records, as plain text in deterministic name
-order, and changes nothing. `list tenants` prints each live tenant's name on
-a line of its own, then `  pool <pool>` for each pool it is entitled to and
-`  host <host>` for each of its live hosts, two spaces indented:
+Lists what `wherry.operator` records, as a table in deterministic name
+order, and changes nothing. A list with no rows prints nothing on standard
+output and `No <kinds>`, such as `No receivers`, on standard error. `list
+tenants` prints each live tenant with the pools it is entitled to and its live
+hosts, a list in a cell comma-separated:
 
+```text
+TENANT  POOLS        HOSTS
+acme    acme-agents  laptop,mbp
 ```
-acme
-  pool acme-agents
-  host laptop
-```
 
-`list hosts` prints the same tenant lines with their `  host <host>` lines
-alone, so a tenant without a live host is its name and nothing under it;
-`--tenant <tenant>` restricts it to that tenant, and refuses one that is absent
-or has ended with `no tenant by that name`. `list pools` prints each recorded
-pool's name on a line, suspended pools included. `list receivers` prints the
-name of each live receiver. A host or receiver is live until its removal
-starts: revoking and ended ones are omitted from every form, as are ended
-tenants.
+`list hosts` prints the tenant and host of each live host; `--tenant
+<tenant>` restricts it to that tenant and drops the tenant column, and
+refuses a tenant that is absent or has ended with `no tenant by that name`.
+`list pools` prints each pool, suspended pools included. `list
+receivers` prints each live receiver and its pool. A host or
+receiver is live until its removal starts: revoking and ended ones are
+omitted from every form, as are ended tenants.
 
-`list requests` reads `wherry.requests` as well, and prints one line per
+With `--format json` each form is one object keyed by its plural, an empty
+list as `[]`: `{"tenants": [{tenant, pools, hosts}]}`, `{"hosts": [{tenant,
+host}]}`, `{"pools": [{pool}]}` and `{"receivers": [{receiver, pool}]}`.
+
+`list requests` reads `wherry.requests` as well, and prints one row per
 [credential request](#wherry-operator-approve) it holds, sorted by tenant,
 host and ID:
 
-```
-request=<id> tenant=<tenant> host=<host> kind=<kind> state=<state>
-bad-signature=<n>
+```text
+REQUEST                           TENANT  HOST  KIND           STATE
+3f9c0a1e7b5d4c2a9e8f6b1d0c7a5e3f  acme    mbp   scram-sha-512  pending
 ```
 
 | State | The request |
@@ -477,13 +497,17 @@ bad-signature=<n>
 | `host-ended` | belongs to a host that is removed or being removed |
 
 A pass deletes the requests it decided when it ends, so a decided request is
-listed only until then, and again if a copy of it is sent later. The
-`bad-signature` line, printed when there are any, counts the records dropped
-because they do not decode, their signature does not verify against the
-current key of the host they name, or they name another host than the one
-that signed them; such a record has no request to be listed under. The lines for live hosts with no credential ID or on their
-enrolment password follow, as [`operator check`](#wherry-operator-check)
-prints them. `list requests` takes no lock and changes nothing.
+listed only until then, and again if a copy of it is sent later. A
+`Warning: <n> requests have a bad signature` line on standard error, printed
+when there are any, counts the records dropped because they do not decode,
+their signature does not verify against the current key of the host they
+name, or they name another host than the one that signed them; such a record
+has no request to be listed under. The warnings for live hosts with no
+credential ID or on their enrolment password follow, as
+[`operator check`](#wherry-operator-check) prints them. With `--format json`
+the fields are `requests`, one `{request, tenant, host, kind, state}` each,
+`bad_signature`, the count, and `credentials`, as `check` gives them. `list
+requests` takes no lock and changes nothing.
 
 ### `wherry operator show`
 
@@ -522,7 +546,8 @@ profiles:
 ```
 
 A `credential` key shows the credential's name, which is all the record
-holds; neither `show` nor `--dry-run` prints a credential value.
+holds; neither `show` nor `--dry-run` prints a credential value. `--format
+yaml` prints the same document, and `--format json` the same fields as JSON.
 
 `status` is what [`wherry host receivers`](#wherry-host-receivers) reports
 for the receiver, read the same way: the operator reads the pool's receivers
@@ -634,9 +659,22 @@ task topics'
 [record limit](configuration-operator.md#record-limit) has changed since, it records
 the terms again with the new limit.
 
+It prints the pool's action line: `created` for a new pool, `configured`
+for other terms and `unchanged` for the same terms, also when it only created
+missing topics; `file: <file>` follows when the guided path wrote the file:
+
+```text
+pool=acme-agents created
+  file: pools/acme-agents.yaml
+```
+
+With `--format json` the fields are `pool`, `action`, `file` (omitted unless
+the guided path wrote it) and `dry_run`.
+
 With `--dry-run`, it makes the same checks, among them the stranded
 receivers, the lock duration ceiling, the record limit and the partitions of
-an existing task or events topic, prints nothing, and creates and writes
+an existing task or events topic, prints the action it would take with
+` (dry run)` after it, and creates and writes
 nothing in Kafka; it measures a tenant topic below 2 MiB as `apply` would
 set it. Terms it refuses fail in the same way with or without
 `--dry-run`.
@@ -685,7 +723,9 @@ If absent, it asks in a terminal and writes that file with mode `0600`.
 Without a terminal, it fails naming the file and its fields.
 It checks each merged profile's credential source before provisioning.
 A provided local configuration is never rewritten.
-With `--dry-run`, standard error names the local file or says apply asks.
+The action line names the file as `local_config: <path>` and its state as
+`local_config_state: absent|written|present`; `absent` means the receiver runs
+without one. A dry run prints neither.
 An absent local file does not prevent a dry run.
 With `--force`, it reissues the identity without reading local configuration.
 The local configuration questions come after the receiver's file is written.
@@ -697,10 +737,21 @@ receiver's principal, key topic and progress topic,
 `wherry.receiver.<receiver>.progress`, and the signature topic of each of its
 profiles under the pool's recorded terms, with the task topics'
 [settings](#wherry-operator-apply), grants its ACLs, and writes its
-bundle to `bundles/receivers/<receiver>.bundle`, printing `wrote <bundle>`
-and the next step: the bundle goes to the receiver's platform, whose
-install guide's bundle step installs it, and the receiver starts. It creates every topic before
-it appends the record, so a create that fails leaves no record. The file must name a
+bundle to `bundles/receivers/<receiver>.bundle`, printing the action line, the
+bundle and the install guide whose bundle step installs it on the receiver's
+platform before the receiver starts: the plugin type's,
+`install-receiver-<type>`, when every profile names that one type and it has
+a guide, else `install`:
+
+```text
+receiver=r1 created
+  bundle: bundles/receivers/r1.bundle
+  doc: https://benemon.github.io/wherry/install-receiver-nomad
+  local_config: receivers/r1.config.yaml
+  local_config_state: written
+```
+
+It creates every topic before it appends the record, so a create that fails leaves no record. The file must name a
 `pool`. It creates the progress topic of every other live receiver in the
 pool that lacks one, and sets the
 [progress topic configuration](design.md#topics-1) on each existing one, never lowering its `retention.ms`.
@@ -709,8 +760,8 @@ trusts the broker's certificate through its trust store. The receiver's [local
 configuration](configuration-receiver.md#receiver-local-configuration) gives the
 sources of its [platform credentials](configuration-receiver.md#platform-credentials).
 With `--dry-run`, it makes the same checks and prints each plugin profile as
-the record would hold it, with the pins, in the format of `show`, and creates and
-writes nothing.
+the record would hold it, with the pins, in the format of `show`, as JSON under
+`--format json`, and creates and writes nothing.
 
 With a receiver of that name, it creates the signature topics of the new
 configuration's profiles under the pool's recorded terms, then records the
@@ -721,8 +772,10 @@ plugin type. The principal and password stay as they are. When the file's
 broker address differs from the receiver's bundle in `bundles/receivers/`,
 it rewrites the bundle with the new address and the same password, so a new
 address reaches the receiver without a new password, and prints
-`refreshed <bundle>` with the next step: install it on the platform and
-restart the receiver. Without that bundle it records nothing and fails, naming the
+`receiver=<receiver> configured` with `bundle: <bundle>`, `restart: true`
+and the install guide: install the bundle on the platform and restart the
+receiver. A changed configuration with the bundle current prints
+`configured` alone, and a file that changes neither prints `unchanged`. Without that bundle it records nothing and fails, naming the
 missing bundle and that `--force` gives the receiver a new password and
 bundle; a kept bundle carrying the CA earlier operators wrote is refused
 the same way, naming the key and `--force`
@@ -746,8 +799,15 @@ with or without `--dry-run`.
 With `--force`, it [reissues](#operator-commands) an existing receiver's
 identity and writes its new bundle, naming the broker of the file at
 `<file>` when it names one, else that of the receiver's existing bundle, else
-that of `operator.yaml`. It reads only the file's `name` and `broker`, does
-not change the receiver's configuration record, and takes no `--dry-run`.
+that of `operator.yaml`, and prints `receiver=<receiver> reissued` with the
+bundle, `restart: true` and the install guide. It reads only the file's
+`name` and `broker`, does not change the receiver's configuration record, and
+takes no `--dry-run`.
+
+With `--format json` the fields are `receiver`, `action`
+(`created|configured|unchanged|reissued`), `bundle` (omitted when none was
+written), `restart`, `doc`, `local_config` and `local_config_state` (omitted
+with `--force`) and `dry_run`.
 
 ### `wherry operator add`
 
@@ -762,7 +822,7 @@ added twice, so `add` does not take `--pool`.
 
 #### `add --tenant <tenant>`
 
-Records a new tenant and creates its feed and transcript topics at 2 MiB per record batch and its trace topic `wherry.traces.<tenant>` at 1 MiB ([Tracing](tracing.md#topics-and-grants)). Refuses a tenant that exists or has ended: a tenant name can never return.
+Records a new tenant and creates its feed and transcript topics at 2 MiB per record batch and its trace topic `wherry.traces.<tenant>` at 1 MiB ([Tracing](tracing.md#topics-and-grants)), and prints `tenant=<tenant> created`; `--format json` gives `tenant` and `action`. Refuses a tenant that exists or has ended, with `tenant=<tenant> exists` or `tenant=<tenant> ended`: a tenant name can never return.
 
 #### `add --tenant <tenant> --host <host>`
 
@@ -844,7 +904,8 @@ removing a tenant with hosts takes time. Record appends and final convergences a
 hosts' revocation steps 2-5 run in parallel. Re-run after failure to continue, including on a
 revoking host. On an ended tenant, converges and retries bundle directory removal. Refuses an absent
 tenant. Removal revokes access; retained data and receiver grants remain. There is no `--timeout`
-option on tenant removal.
+option on tenant removal. It prints `tenant=<tenant> removed`; `--format json` gives `tenant` and
+`action`.
 
 Tenant command states:
 
@@ -871,20 +932,27 @@ left unfinished; it does not wait for one.
 
 #### `remove --receiver <receiver>`
 
-Runs the [revocation](concepts.md#revocation) steps. It prints one line per
-step as the step ends:
+Runs the [revocation](concepts.md#revocation) steps. It prints each step on
+standard error as it completes, and step 5 as its wait starts, with the time
+the wait ends in UTC, then the action line on standard output:
 
-```
-step=<n> complete=<bool> name=<step name>
+```text
+[1/6] revocation recorded, password rotated
+[2/6] grants removed
+[3/6] brokers probed
+[4/6] credential deleted
+[5/6] waiting until 2026-12-01T16:20:00Z
+[6/6] membership ended
+receiver=r1 removed
 ```
 
-The line of a failed step ends in ` error=<cause>`. It stops at the first
-incomplete step and fails with `revocation incomplete`. Before step 5 waits,
-it prints when the wait ends, in UTC:
-
-```
-step=5 started name=wait until=<time>
-```
+`remove --host` prints the same, its action line `tenant=<tenant>
+host=<host> removed`. A rerun once the membership has ended prints
+`[6/6] membership ended (done)`. It stops at the first incomplete step and
+fails with that step, `Error: [<n>/6] <name>: <cause>`. With `--format json`
+the fields are the identity (`tenant` and `host`, or `receiver`), `action`
+and `steps`, one `{step, name, complete, until}` per step, `until` only on
+step 5; the progress lines still print on standard error.
 
 Once the revocation is complete, it deletes the receiver's bundle,
 `bundles/receivers/<receiver>.bundle`: its principal can never log in again.
@@ -910,7 +978,7 @@ records anything.
 wherry operator allow --tenant <tenant> --pool <pool>
 ```
 
-Entitles an existing live tenant to an existing pool and grants the tenant's hosts and the pool's receivers their ACLs. An ended entitlement can be added again. A live entitlement converges, applies quotas and reports `already entitled` with exit status zero. It refuses when the pool's records do not fit the
+Entitles an existing live tenant to an existing pool and grants the tenant's hosts and the pool's receivers their ACLs, printing `tenant=<tenant> pool=<pool> allowed`. An ended entitlement can be added again. A live entitlement converges, applies quotas and prints `unchanged` in place of `allowed`, with exit status zero. `--format json` gives `tenant`, `pool` and `action`. It refuses when the pool's records do not fit the
 [record limit](configuration-operator.md#record-limit) with the tenant's feed and
 transcript topic counted, or when the `retention.ms` of either is below the
 pool's `start_by_limit` plus six hours, and records nothing. It applies
@@ -923,8 +991,10 @@ wherry operator deny --tenant <tenant> --pool <pool>
 ```
 
 Ends the entitlement immediately and converges access grants. Recomputes each live host's minimum
-quotas across its remaining pools, deleting quotas when none remain. An absent or ended entitlement
-converges and applies quotas again, reports `not entitled`, and exits zero. Both pool commands
+quotas across its remaining pools, deleting quotas when none remain, and prints
+`tenant=<tenant> pool=<pool> denied`. An absent or ended entitlement
+converges and applies quotas again, prints `unchanged` in place of `denied`, and exits zero.
+`--format json` gives `tenant`, `pool` and `action`. Both pool commands
 refuse absent tenants (use `add --tenant`) and ended tenants.
 
 ### `wherry operator suspend`
@@ -962,14 +1032,15 @@ snapshot with `suspended_for` set to the record's `wherry.operator` offset,
 before it decides any request. The command returns once the key custodian
 has acknowledged: it waits up to 5 minutes for a snapshot whose
 `suspended_for` is at or above its record's offset, writing
-`waiting for pool <pool>'s key custodian to acknowledge the suspend record at wherry.operator offset <offset>, up to <time>`
-to standard error every 10 seconds, `<time>` being the time left of the 5
-minutes, then prints
-`pool <pool> is suspended: its key custodian acknowledged the suspend record at wherry.operator offset <offset>; no new start opens`.
-After that no new start opens. With no acknowledgement it fails with
+`waiting: custodian, up to <duration>` to standard error every 10 seconds,
+`<duration>` being the time left of the 5 minutes, then prints
+`pool=<pool> suspended`. After that no new start opens. With no
+acknowledgement it fails with
 `pool <pool>'s suspend record is written at wherry.operator offset <offset>, but its key custodian did not acknowledge it within 5m0s; it is not yet in effect`.
-When the pool has no snapshot it returns at once with
-`pool <pool>'s suspend record is written at wherry.operator offset <offset>; the pool has no key custodian yet, so nothing opens until one reads it`.
+When the pool has no snapshot it returns at once, printing
+`pool=<pool> suspended` and then `Warning: no custodian yet` on standard
+error: nothing opens until a custodian reads the record. `--format json`
+gives `pool`, `action` and `warnings`, the warning's text.
 A custodian whose advertisement has gone stale is still awaited, since it can still open requests.
 
 ### `wherry operator resume`
@@ -983,8 +1054,8 @@ ACLs, granting the hosts' `WRITE` on the task-topic prefix again. Receivers clai
 from the pool again at their next refresh of `wherry.operator`. The key
 custodian serves first starts from the pass that acknowledges the record
 with `resumed_for` in its snapshot, and the command waits for that
-acknowledgement as `suspend` does, printing
-`pool <pool> is resumed: its key custodian acknowledged the resume record at wherry.operator offset <offset>; first starts open again`.
+acknowledgement as `suspend` does, printing `pool=<pool> resumed`, with
+`Warning: no custodian yet` when the pool has none.
 
 ### `wherry operator rotate`
 
@@ -1013,9 +1084,8 @@ times do not decide it. Hosts encrypt to the new key once they read that
 snapshot.
 
 The command waits up to 5 minutes for a snapshot whose `rotated_for` is at
-or above its record's offset, writing
-`waiting for pool <pool>'s key custodian to rotate for the request at wherry.operator offset <offset>, up to <time>`
-to standard error every 10 seconds, `<time>` being the time left of the 5
+or above its record's offset, writing `waiting: custodian, up to <duration>`
+to standard error every 10 seconds, `<duration>` being the time left of the 5
 minutes. With none, it fails with
 `pool <pool>'s key custodian published no snapshot rotated for the rotate-key request at wherry.operator offset <offset> within 5m0s; the request stands`.
 It then lists the pool's task topics once, freezing that set as the report's
@@ -1027,25 +1097,29 @@ it. Without `--suspect-key` the suspect key is the key the current snapshot
 names when the command starts; the command refuses when the pool has no
 snapshot or its current snapshot does not verify. A task record is listed whether or not its
 signature verifies. The output names runs, tenants and credentials, and
-holds no credential value:
+holds no credential value: the action line, the suspect keys and the oldest
+retained task with its age, then a table of the tasks:
 
-```
-pool <pool>'s key custodian rotated for the rotate-key request; tasks appended through that rotation are listed
-suspect_keys=<kid>[,<kid>...]
-horizon topic=<topic> oldest_retained_offset=<offset>
-horizon topic=<topic>: retention deleted the tasks at offsets <offset> to <offset> during the scan; they may not be listed
-horizon: the oldest retained task was appended at <time>, <age> ago; tasks deleted by retention before it are not listed
-horizon: the task topics retain no task; tasks deleted by retention are not listed
-task run=<run> tenant=<tenant> key=<kid> credentials=<name>[,<name>...] appended=<time>
-tasks=<n>
+```text
+pool=acme-agents rotated
+
+Key              Value
+---              -----
+suspect_keys     k1
+oldest_task      2026-10-30T10:00:00Z
+oldest_task_age  50h0m0s
+
+RUN    TENANT  KEY_ID  CREDENTIALS  APPENDED
+run-a  acme    k1      a,b          2026-10-30T10:02:00Z
 ```
 
-Each topic's horizon, one line per listed topic, is its log start listed
-after the scan, since a fetch below the log start begins at the start then in
-effect. Where retention moved a topic's start during the scan, a second
-`horizon` line for that topic names the offsets it deleted, from the start
-listed before the scan. The last `horizon` line is the first form when the
-topics retain a task and the second when they retain none.
+`oldest_task` is the append time of the oldest task the topics retain after
+the scan, and is left out when they retain none; with no task listed the
+table is `No tasks` on standard error. It ends with
+`Warning: tasks deleted by retention are not listed` on standard error.
+With `--format json` the fields are `pool`, `action`, `suspect_keys`,
+`oldest_task` and `oldest_task_age` (omitted with none), `tasks`, one `{run,
+tenant, key_id, credentials, appended}` each, and `warnings`.
 
 The credential names are the task's own credentials and every credential
 any terms record of the pool on `wherry.operator` gives the task's agent,
@@ -1059,8 +1133,11 @@ the exposure.
 Rewrites the kept bundle, `bundles/hosts/<tenant>/<host>.bundle`, of a live
 host with the broker in `operator.yaml` and the tenant's S3 key pair as
 `storage`, keeping the principal and password. A new broker address or a
-rotated pair so reaches the host without a new password. It prints `refreshed <bundle>` with the
-next step when the bundle changed, or `<bundle> is current`. A rerun
+rotated pair so reaches the host without a new password. It prints
+`tenant=<tenant> host=<host> refreshed` with `bundle: <bundle>` and
+`next: wherry host init <file> (on the host)` when the bundle changed, or
+`unchanged` with the bundle alone; `--format json` gives `tenant`, `host`,
+`bundle`, `action` and `next`. A rerun
 changes nothing, so a refresh interrupted between a tenant's hosts is run
 again for each of them. Hand the refreshed bundle to the host as the first
 was. Its user runs `wherry host init <bundle>`, which replaces the host's
@@ -1104,31 +1181,48 @@ from before its first read to its exit. It:
 4. for each request it is asked for that is pending, with a salt of 16 to 64
    bytes, a 64-byte salted password and 4096 to 16384 iterations, records that
    its approval has begun, sets the salted password as the host's
-   SCRAM-SHA-512 credential, records the decision and prints `approved <id>`;
+   SCRAM-SHA-512 credential and records the decision;
 5. moves the log start of `wherry.requests` past the decided requests, so no
    client can fetch them, keeping the undecided ones and the copies of an open
    approval; undecided requests stay until a pass decides them or records them
    expired. The bytes stay on the brokers' disks
    ([The requests topic](security.md#the-requests-topic)).
 
+It prints an action line on standard output for each request it approved or
+recorded expired, a pass finishing earlier approvals included, and an
+`Error:` block on standard error for each that failed, then exits 1 when any
+failed:
+
+```text
+request=3f9c0a1e7b5d4c2a9e8f6b1d0c7a5e3f tenant=acme host=mbp approved
+```
+
+With `--format json` it prints `{"requests": [...]}`, each
+`{request, tenant, host, action}` with `action` `approved` or `expired`, or
+`{request, error, next, alt}` for a failure; a failure still exits non-zero
+with the list on standard output.
+
 A request whose credential ID is no longer the host's is `stale` and is never
 approved; the host files a new one. `approve <id>` of a request that is not
-pending prints `request <id> is <state>`, or `no request <id>` for an ID the
-topic does not hold, and exits non-zero; of an ID two hosts' requests share it
-names both hosts and does nothing.
+pending fails with `request <id> is <state>`, or `no request <id>` for an ID
+the topic does not hold; of an ID two hosts' requests share it names both
+hosts and does nothing.
 
 When setting the credential fails, the approval stays open: the pass goes on
 with the other requests, moves the log start past the decided ones and exits
-non-zero. An error
-the broker returns for the user is printed alone, and changed nothing. A
-timeout, a lost connection or an interrupt prints the error and:
+non-zero. An error the broker returns for the user is printed alone, and
+changed nothing. A timeout, a lost connection or an interrupt prints:
 
-```
-approval of <id> is still open; the upsert may still be applied, at any time and over a later approve or revoke of this host; run approve again, or, if the host is in doubt, revoke it
+```text
+Error: request=<id> still approving; the broker may still apply it
+  next: wherry operator approve <id>
+  alt: wherry operator revoke --tenant <tenant> --host <host>
 ```
 
-When the decision record is refused, the pass prints the refusal and
-`run revoke for this host again`, and exits non-zero. That happens only when a
+The upsert may be applied at any time, over a later approve or revoke of
+this host. When the decision record is refused, the pass prints the refusal
+with `next: wherry operator revoke --tenant <tenant> --host <host>`, and
+exits non-zero. That happens only when a
 `revoke` or `remove --host` ran from another copy of the operator directory
 meanwhile, which the lock does not see.
 [Approve a host's credential request](operations-operator.md#approve-a-host-s-credential-request)
@@ -1140,7 +1234,8 @@ says what to do after each.
 wherry operator reject <id>
 ```
 
-Records the request with that ID rejected, prints `rejected <id>`, and deletes
+Records the request with that ID rejected, prints `request=<id> rejected`
+(`--format json`: `request` and `action`), and deletes
 decided requests as `approve` does. It holds the
 [operator lock](operations-operator.md#concurrent-operator-commands). It
 refuses an approval that has begun with `approval of <id> has begun; run
@@ -1178,10 +1273,16 @@ from before its first read to its exit, its wait included. It:
 8. records a new enrolment ID;
 9. writes the kept bundle and prints:
 
+```text
+tenant=<tenant> host=<host> revoked
+  bundle: <bundle>
+  next: wherry host init <file> (on the host)
 ```
-wrote <bundle>; hand it to the host, where wherry host init <file> installs it
-a session opened with an old password during the wait can last up to <duration> more
-```
+
+and on standard error
+`Warning: a session opened with the old password can last up to <duration> more`.
+`--format json` gives `tenant`, `host`, `bundle`, `action`, `next` and
+`warnings`.
 
 The host is offline until its user runs `wherry host init` with the new
 bundle, which files a credential request at once. A refused login at step 5
@@ -1212,7 +1313,15 @@ directory's `.gitignore`. The pair goes into every host bundle of the tenant
 that `add --host`, `revoke` or `rotate --storage` writes from then
 on ([S3 storage](operations-hosts.md#s3-storage)), and into no Kafka record.
 It prints the file and, for each live host of the tenant, the `rotate
---storage` that puts the pair into its kept bundle.
+--storage` that puts the pair into its kept bundle:
+
+```text
+tenant=acme recorded
+  storage: storage/acme.yaml
+  next: wherry operator rotate --tenant acme --host laptop --storage
+```
+
+`--format json` gives `tenant`, `storage`, `action` and `next`, one per host.
 
 On a terminal it asks for the access key, then the secret key, each with a
 masked input that prints nothing back and no answer line, as `operator init`

@@ -47,67 +47,61 @@ type receiverLocalWritten struct {
 // receiverLocalFile checks a kept local configuration against config, or, when the profiles name a platform
 // credential and no file is kept, asks for a source for each and writes the file. With no credential named it writes
 // nothing: the receiver runs without a file. The broker's CA is not asked for: the receiver's machine trusts it through
-// its system roots.
-func receiverLocalFile(ctx context.Context, dir, name, receiverPath string, directory, dryRun bool, out io.Writer, config operator.ReceiverConfig) error {
+// its system roots. It returns the file's path and whether it is absent, written or present.
+func receiverLocalFile(ctx context.Context, dir, name, receiverPath string, directory, dryRun bool, out io.Writer, config operator.ReceiverConfig) (string, string, error) {
 	path := filepath.Join(dir, "receivers", name+".config.yaml")
 	if directory {
 		candidate := filepath.Join(receiverPath, "config.yaml")
 		if _, err := os.Stat(candidate); err == nil {
 			path = candidate
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
+			return "", "", err
 		}
 	}
 	_, err := os.Stat(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return "", "", err
 	}
 	names := receiverCredentials(config)
 	var sources map[string]credential.Source
+	state := "present"
 	if err == nil {
 		local, _, err := readReceiverLocalConfig(path)
 		if err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return "", "", fmt.Errorf("%s: %w", path, err)
 		}
 		sources = local.Credentials
 	} else {
-		if len(names) == 0 {
-			fmt.Fprintf(out, "%s is absent and no profile names a platform credential; the receiver runs without a file\n", path)
-			return nil
-		}
-		if dryRun {
-			fmt.Fprintf(out, "%s is absent; apply will ask for a source for each platform credential\n", path)
-			return nil
+		// A dry run leaves the questions to apply.
+		if len(names) == 0 || dryRun {
+			return path, "absent", nil
 		}
 		if !promptsEligible(out) {
-			return fmt.Errorf("%s does not exist and there is no terminal to prompt on; write it with a credentials source for %s", path, strings.Join(names, ", "))
+			return "", "", fmt.Errorf("%s does not exist and there is no terminal to prompt on; write it with a credentials source for %s", path, strings.Join(names, ", "))
 		}
 		sources, err = promptReceiverCredentials(&questions{ctx, stdin, &promptLatch{out: out}}, names)
 		if err != nil {
-			return presentationError{err}
+			return "", "", presentationError{err}
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
+			return "", "", err
 		}
 		encoded, err := yaml.Marshal(receiverLocalWritten{PluginDir: defaultPluginDir, MetricsAddr: defaultMetricsAddr, DrainTimeout: defaultDrainTimeout, Credentials: sources})
 		if err != nil {
-			return err
+			return "", "", err
 		}
 		// Exclusive creation refuses a symlink, dangling or not, planted at the path while the questions were asked.
 		if _, err := createFile(path, encoded); err != nil {
-			return err
+			return "", "", err
 		}
-		fmt.Fprintf(out, "wrote %s\n", path)
+		state = "written"
 	}
 	for _, name := range names {
 		if _, ok := sources[name]; !ok {
-			return fmt.Errorf("%s: missing credential source %s", path, name)
+			return "", "", fmt.Errorf("%s: missing credential source %s", path, name)
 		}
 	}
-	if dryRun {
-		fmt.Fprintf(out, "would use local configuration %s\n", path)
-	}
-	return nil
+	return path, state, nil
 }
 
 var receiverEnv = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

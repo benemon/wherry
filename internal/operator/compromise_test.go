@@ -230,7 +230,7 @@ func TestRotateKeyReportListsRetainedTasksUnderSuspectKeys(t *testing.T) {
 		if result.err != nil {
 			t.Fatal(result.err)
 		}
-		if !strings.Contains(waiting.String(), "waiting for pool pool-a's key custodian to rotate for the request at wherry.operator offset ") {
+		if !strings.HasPrefix(waiting.String(), "waiting: custodian, up to ") {
 			t.Fatalf("progress %q", waiting.String())
 		}
 		return result.report
@@ -337,8 +337,8 @@ func TestSuspendAwaitsACustodianWithAStaleAdvertisement(t *testing.T) {
 	wait, progress := snapshotWait, snapshotProgress
 	t.Cleanup(func() { snapshotWait, snapshotProgress = wait, progress })
 	snapshotWait, snapshotProgress = 300*time.Millisecond, 100*time.Millisecond
-	text, err := service.PoolSuspendAcknowledged(ctx, "pool-a", true, io.Discard)
+	acknowledged, err := service.PoolSuspendAcknowledged(ctx, "pool-a", true, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "not yet in effect") {
-		t.Fatalf("pool suspend returned %q, %v; want the record unacknowledged", text, err)
+		t.Fatalf("pool suspend returned %t, %v; want the record unacknowledged", acknowledged, err)
 	}
 }

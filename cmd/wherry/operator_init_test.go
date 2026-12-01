@@ -574,8 +574,8 @@ func TestOperatorInitWithoutATerminalNamesTheFlags(t *testing.T) {
 	if err := runOperator([]string{"init", "--dir", dir, "--super-user-password", "@" + b.superPasswordFile, "--ca-cert", b.ca}, &stdout, &prompts); err != nil {
 		t.Fatal(err)
 	}
-	if stdout.Len() != 0 {
-		t.Fatal("init wrote stdout", stdout.String())
+	if want := "principal=wherry.operator created\n  password_file: " + filepath.Join(dir, "operator.password") + "\n"; stdout.String() != want {
+		t.Fatalf("init printed %q; want %q", stdout.String(), want)
 	}
 	if strings.Contains(prompts.String(), "root-secret-value") {
 		t.Fatal("super user password leaked")

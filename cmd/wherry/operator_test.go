@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"gopkg.in/yaml.v3"
 )
 
 func TestKafkaClientRejectsPlaintextListener(t *testing.T) {
@@ -137,55 +139,68 @@ func TestOperatorCommandUsage(t *testing.T) {
 	}
 }
 
-// The rotate-key report names each task's run, tenant, key and credentials and states its horizon, and the tasks
-// retention deleted during its scan.
-
-func TestRotateKeyReportStatesItsHorizon(t *testing.T) {
+// rotate --pool prints its action line, the suspect keys and the oldest retained task with its age, the tasks wrapped
+// to a suspect key, never a value, and the retention caveat as a warning; JSON carries the same facts.
+func TestPoolRotatedOutput(t *testing.T) {
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	a, b := "wherry.pool.pool-a.tasks.claude."+strings.Repeat("a", 64), "wherry.pool.pool-a.tasks.codex."+strings.Repeat("b", 64)
-	var out bytes.Buffer
-	writeRotateReport(&out, "pool-a", operator.RotateReport{SuspectKeys: []string{"kid-a", "kid-b"}, Topics: []string{a, b}, Horizon: map[string]int64{b: 7, a: 3}, OldestMS: now.Add(-50 * time.Hour).UnixMilli(),
+	a := "wherry.pool.pool-a.tasks.claude." + strings.Repeat("a", 64)
+	rotated := poolRotatedOf("pool-a", operator.RotateReport{SuspectKeys: []string{"kid-a", "kid-b"}, Topics: []string{a}, Horizon: map[string]int64{a: 3}, OldestMS: now.Add(-50 * time.Hour).UnixMilli(),
 		Tasks: []operator.SuspectTask{{Run: "run-a", Tenant: "tenant-a", KeyID: "kid-a", Credentials: []string{"deploy", "model"}, AppendedMS: now.Add(-time.Hour).UnixMilli()}}}, now)
-	want := `pool pool-a's key custodian rotated for the rotate-key request; tasks appended through that rotation are listed
-suspect_keys=kid-a,kid-b
-horizon topic=` + a + ` oldest_retained_offset=3
-horizon topic=` + b + ` oldest_retained_offset=7
-horizon: the oldest retained task was appended at 2026-10-30T10:00:00Z, 50h0m0s ago; tasks deleted by retention before it are not listed
-task run=run-a tenant=tenant-a key=kid-a credentials=deploy,model appended=2026-11-01T11:00:00Z
-tasks=1
+	var stdout, stderr bytes.Buffer
+	if err := writePoolRotated(&stdout, &stderr, rotated); err != nil {
+		t.Fatal(err)
+	}
+	want := `pool=pool-a rotated
+
+Key              Value
+---              -----
+suspect_keys     kid-a,kid-b
+oldest_task      2026-10-30T10:00:00Z
+oldest_task_age  50h0m0s
+
+RUN    TENANT    KEY_ID  CREDENTIALS   APPENDED
+run-a  tenant-a  kid-a   deploy,model  2026-11-01T11:00:00Z
 `
-	if out.String() != want {
-		t.Fatalf("report:\n%s\nwant:\n%s", out.String(), want)
+	if stdout.String() != want || stderr.String() != "Warning: tasks deleted by retention are not listed\n" {
+		t.Fatalf("rotate --pool printed:\n%s\nstderr %q; want:\n%s", stdout.String(), stderr.String(), want)
 	}
-	out.Reset()
-	writeRotateReport(&out, "pool-a", operator.RotateReport{SuspectKeys: []string{"kid-a"}, Topics: []string{a}, Horizon: map[string]int64{a: 0}}, now)
-	if !strings.Contains(out.String(), "horizon: the task topics retain no task; tasks deleted by retention are not listed\n") {
-		t.Fatalf("empty report states no horizon:\n%s", out.String())
+	var object map[string]any
+	var encoded bytes.Buffer
+	if err := renderJSON(&encoded, rotated); err != nil || json.Unmarshal(encoded.Bytes(), &object) != nil {
+		t.Fatal(err)
 	}
-	out.Reset()
-	writeRotateReport(&out, "pool-a", operator.RotateReport{SuspectKeys: []string{"kid-a"}, Topics: []string{a, b}, Horizon: map[string]int64{a: 9, b: 4}, DeletedFrom: map[string]int64{a: 3}}, now)
-	if !strings.Contains(out.String(), "horizon topic="+a+" oldest_retained_offset=9\nhorizon topic="+b+" oldest_retained_offset=4\nhorizon topic="+a+": retention deleted the tasks at offsets 3 to 8 during the scan; they may not be listed\n") ||
-		strings.Contains(out.String(), "topic="+b+": retention deleted") {
-		t.Fatalf("report does not state, per topic, the tasks deleted during the scan:\n%s", out.String())
+	task := object["tasks"].([]any)[0].(map[string]any)
+	if object["pool"] != "pool-a" || object["action"] != "rotated" || object["oldest_task"] != "2026-10-30T10:00:00Z" || object["oldest_task_age"] != "50h0m0s" ||
+		len(object["suspect_keys"].([]any)) != 2 || task["run"] != "run-a" || task["key_id"] != "kid-a" || task["appended"] != "2026-11-01T11:00:00Z" ||
+		len(task["credentials"].([]any)) != 2 || len(object["warnings"].([]any)) != 1 {
+		t.Fatalf("rotate --pool -F json = %s", encoded.String())
+	}
+	// With no retained task the oldest is omitted and the empty task list is No tasks on stderr.
+	empty := poolRotatedOf("pool-a", operator.RotateReport{SuspectKeys: []string{"kid-a"}}, now)
+	stdout.Reset()
+	stderr.Reset()
+	if err := writePoolRotated(&stdout, &stderr, empty); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "pool=pool-a rotated\n\nKey           Value\n---           -----\nsuspect_keys  kid-a\n" || stderr.String() != "No tasks\nWarning: tasks deleted by retention are not listed\n" {
+		t.Fatalf("an empty rotate --pool printed %q, stderr %q", stdout.String(), stderr.String())
+	}
+	encoded.Reset()
+	if err := renderJSON(&encoded, empty); err != nil || strings.Contains(encoded.String(), "oldest_task") || !strings.Contains(encoded.String(), `"tasks": []`) {
+		t.Fatalf("an empty rotate --pool -F json = %s, %v", encoded.String(), err)
 	}
 }
 
+// A failed step is the error, numbered and named with its cause; the steps before it print as they complete.
 func TestRevokePrintsTheCauseOfAFailedStep(t *testing.T) {
 	operatorEnv(t)
 	var stdout, stderr bytes.Buffer
 	err := runOperator([]string{"remove", "--receiver", "receiver-a", "--timeout", "1ms"}, &stdout, &stderr)
-	if err == nil || err.Error() != "revocation incomplete" {
-		t.Fatalf("revoke = %v, want revocation incomplete", err)
+	if err == nil || !strings.HasPrefix(err.Error(), "[1/6] revocation recorded, password rotated: ") || strings.HasSuffix(err.Error(), ": ") {
+		t.Fatalf("revoke = %v, want the failed step with its cause", err)
 	}
-	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
-	last := lines[len(lines)-1]
-	if !strings.Contains(last, "complete=false") || !strings.Contains(last, " error=") || strings.HasSuffix(last, " error=") {
-		t.Fatalf("last step line %q, want the failed step with its cause", last)
-	}
-	for _, line := range lines[:len(lines)-1] {
-		if !strings.Contains(line, "complete=true") || strings.Contains(line, "error=") {
-			t.Fatalf("step line %q, want completed steps without a cause", line)
-		}
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("a revoke whose first step failed printed %q, stderr %q", stdout.String(), stderr.String())
 	}
 }
 
@@ -203,9 +218,9 @@ func TestRevokeRefusesAWaitThatIsNotPositive(t *testing.T) {
 			t.Errorf("%q = %v with output %q, want %q before any step", args, err, stdout.String(), want)
 		}
 	}
-	var stdout bytes.Buffer
-	if err := runOperator([]string{"remove", "--receiver", "receiver-a"}, &stdout, io.Discard); err != nil && err.Error() == want || !strings.HasPrefix(stdout.String(), "step=1 ") {
-		t.Fatalf("revoke without --wait = %v with output %q, want the revocation steps run", err, stdout.String())
+	var stderr bytes.Buffer
+	if err := runOperator([]string{"remove", "--receiver", "receiver-a"}, io.Discard, &stderr); err != nil && err.Error() == want || !strings.HasPrefix(stderr.String(), "[1/6] ") && (err == nil || !strings.HasPrefix(err.Error(), "[1/6] ")) {
+		t.Fatalf("revoke without --wait = %v with progress %q, want the revocation steps run", err, stderr.String())
 	}
 }
 
@@ -216,7 +231,7 @@ func TestReceiverShowPrintsWholeNumbersAsIntegers(t *testing.T) {
 	var out bytes.Buffer
 	config := operator.ReceiverConfig{Profiles: []operator.ProfileSettings{{Name: "p", Plugin: "nomad", Agent: "claude",
 		Config: map[string]any{"memory_mb": float64(1 << 20), "ratio": 0.5, "sizes": []any{float64(2048000)}}}}}
-	if err := showReceiver(&out, config, nil); err != nil {
+	if err := showReceiver(&out, "", config, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"memory_mb: 1048576", "ratio: 0.5", "- 2048000"} {
@@ -432,11 +447,26 @@ profiles:
 	if err := runOperator([]string{"apply", "--receiver", receiverFile("receiver-a", "pool: pool-b\nplugin_sha256: {nomad: "+fakeSHA256+"}\n")}, io.Discard, io.Discard); err == nil || err.Error() != "receiver cannot move pool" || records() != before {
 		t.Fatalf("apply naming another pool: %v; want it refused before writing", err)
 	}
-	if got := wherry("apply", "--receiver", receiverFile("receiver-a", "pool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n")); got != "" || records() != before+1 {
-		t.Fatalf("apply printed %q and left %d records; want nothing printed and one record more than %d", got, records(), before)
+	want := "receiver=receiver-a configured\n  local_config: " + filepath.Join("receivers", "receiver-a.config.yaml") + "\n  local_config_state: present\n"
+	if got := wherry("apply", "--receiver", receiverFile("receiver-a", "pool: pool-a\nplugin_sha256: {nomad: "+fakeSHA256+"}\n")); got != want || records() != before+1 {
+		t.Fatalf("apply printed %q and left %d records; want %q and one record more than %d", got, records(), want, before)
 	}
 	if got := wherry("show", "--receiver", "receiver-a"); got != "status: silent\n"+dryRun {
 		t.Fatalf("show printed\n%s\nwant what the dry run printed, after the status\n%s", got, dryRun)
+	}
+	// --format yaml is the document itself; --format json carries the same fields.
+	if got := wherry("show", "--receiver", "receiver-a", "-F", "yaml"); got != "status: silent\n"+dryRun {
+		t.Fatalf("show -F yaml printed\n%s\nwant the document", got)
+	}
+	var fromYAML, fromJSON map[string]any
+	if err := yaml.Unmarshal([]byte("status: silent\n"+dryRun), &fromYAML); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(wherry("show", "--receiver", "receiver-a", "-F", "json")), &fromJSON); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := must(json.Marshal(fromYAML)), must(json.Marshal(fromJSON)); !bytes.Equal(a, b) {
+		t.Fatalf("show -F json = %s; want the document's fields %s", b, a)
 	}
 }
 
@@ -531,15 +561,15 @@ func TestRemoveDeletesTheBundleOnceRevocationCompletes(t *testing.T) {
 		return func(context.Context, string, string) error { return errors.New("injected probe failure") }
 	})
 	var stdout bytes.Buffer
-	if err := runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a"}, &stdout, io.Discard); err == nil || err.Error() != "revocation incomplete" {
-		t.Fatalf("remove with a failing probe = %v; want revocation incomplete", err)
+	if err := runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a"}, &stdout, io.Discard); err == nil || err.Error() != "[3/6] brokers probed: probe incomplete: injected probe failure" {
+		t.Fatalf("remove with a failing probe = %v; want step 3's failure", err)
 	}
 	if !exists(hostBundle) {
 		t.Fatalf("remove deleted %s after an incomplete revocation:\n%s", hostBundle, stdout.String())
 	}
 	stubProbe(t, deniedProbe)
 	// A wait well above the broker-derived minimum, watched as it runs: the started line must arrive while the command is
-	// still in step 5, naming the time that wait ends, and step 5 must end about that long after it.
+	// still in step 5, naming the time that wait ends, and step 6, after it, must end about that long after it.
 	const wait = 2 * time.Second
 	var mu sync.Mutex
 	var lines []string
@@ -555,17 +585,17 @@ func TestRemoveDeletesTheBundleOnceRevocationCompletes(t *testing.T) {
 		defer mu.Unlock()
 		lines = append(lines, line)
 		switch {
-		case strings.HasPrefix(line, "step=5 started "):
+		case strings.HasPrefix(line, "[5/6] waiting until "):
 			startedAt = at
 			close(started)
-		case strings.HasPrefix(line, "step=5 complete="):
+		case strings.HasPrefix(line, "[6/6] "):
 			completedAt = at
 			close(completed)
 		}
 	}}
 	done := make(chan error, 1)
 	go func() {
-		done <- runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a", "--timeout", wait.String()}, out, io.Discard)
+		done <- runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a", "--timeout", wait.String()}, io.Discard, out)
 	}()
 	select {
 	case <-started:
@@ -580,11 +610,11 @@ func TestRemoveDeletesTheBundleOnceRevocationCompletes(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("remove = %v\n%s", err, printed())
 	}
-	index := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "step=5 started name=wait until=") })
-	if index < 1 || index+1 >= len(lines) || !strings.HasPrefix(lines[index-1], "step=4 complete=true") || !strings.HasPrefix(lines[index+1], "step=5 complete=true") {
-		t.Fatalf("remove printed\n%s\nwant step 5 announced as it starts, between steps 4 and 5 ending", printed())
+	index := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "[5/6] waiting until ") })
+	if index < 1 || index+1 >= len(lines) || lines[index-1] != "[4/6] credential deleted" || lines[index+1] != "[6/6] membership ended" {
+		t.Fatalf("remove printed\n%s\nwant step 5 announced as it starts, between steps 4 and 6 ending", printed())
 	}
-	until, err := time.Parse(time.RFC3339, strings.TrimPrefix(lines[index], "step=5 started name=wait until="))
+	until, err := time.Parse(time.RFC3339, strings.TrimPrefix(lines[index], "[5/6] waiting until "))
 	if err != nil {
 		t.Fatalf("progress line %q; want until as the RFC 3339 time the wait ends", lines[index])
 	}
@@ -593,7 +623,7 @@ func TestRemoveDeletesTheBundleOnceRevocationCompletes(t *testing.T) {
 		t.Fatalf("step 5 announced at %s until %s; want until the wait %s after the announcement", startedAt.Format(time.RFC3339Nano), until.Format(time.RFC3339), wait)
 	}
 	if actual := completedAt.Sub(startedAt); actual < wait-100*time.Millisecond {
-		t.Fatalf("step 5 ended %s after its announcement; want the announced wait %s", actual, wait)
+		t.Fatalf("step 6 ended %s after step 5's announcement; want the announced wait %s", actual, wait)
 	}
 	if exists(hostBundle) {
 		t.Fatalf("remove kept %s after a complete revocation:\n%s", hostBundle, printed())
@@ -606,8 +636,10 @@ func TestRemoveDeletesTheBundleOnceRevocationCompletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout.Reset()
-	if err := runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a"}, &stdout, io.Discard); err != nil || !strings.HasPrefix(stdout.String(), "step=6 complete=true name=already ended") {
-		t.Fatalf("rerun = %v with output %q; want the already-ended step", err, stdout.String())
+	var stderr bytes.Buffer
+	if err := runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a", "-F", "json"}, &stdout, &stderr); err != nil || stderr.String() != "[6/6] membership ended (done)\n" ||
+		stdout.String() != "{\n  \"tenant\": \"tenant-a\",\n  \"host\": \"host-a\",\n  \"action\": \"removed\",\n  \"steps\": [\n    {\n      \"step\": 6,\n      \"name\": \"membership ended (done)\",\n      \"complete\": true\n    }\n  ]\n}\n" {
+		t.Fatalf("rerun = %v with output %q, progress %q; want the already-ended step", err, stdout.String(), stderr.String())
 	}
 	if exists(hostBundle) {
 		t.Fatalf("rerun kept %s after finding the host ended", hostBundle)
@@ -647,8 +679,9 @@ func TestReceiverRemoveRetryDeletesTheBundleOfAnEndedReceiver(t *testing.T) {
 	revocationBounds(t, service, "0")
 	stubProbe(t, deniedProbe)
 	var stdout bytes.Buffer
-	if err := runOperator([]string{"remove", "--receiver", "receiver-a"}, &stdout, io.Discard); err != nil || !strings.HasPrefix(stdout.String(), "step=6 complete=true name=already ended") {
-		t.Fatalf("retry = %v with output %q; want the already-ended step", err, stdout.String())
+	var stderr bytes.Buffer
+	if err := runOperator([]string{"remove", "--receiver", "receiver-a"}, &stdout, &stderr); err != nil || stderr.String() != "[6/6] membership ended (done)\n" || stdout.String() != "receiver=receiver-a removed\n" {
+		t.Fatalf("retry = %v with output %q, progress %q; want the already-ended step", err, stdout.String(), stderr.String())
 	}
 	if _, err := os.Stat(bundle); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("retry left %s (%v); want the ended receiver's bundle deleted", bundle, err)
@@ -707,8 +740,19 @@ func TestPoolApply(t *testing.T) {
 		}
 		return group["share.delivery.count.limit"], group["share.record.lock.duration.ms"], state.Pools["pool-a"]
 	}
+	// Each apply prints the pool's action line, and its object under --format json.
+	var printed bytes.Buffer
 	apply := func(path string, options ...string) error {
-		return runOperator(append([]string{"apply", "--pool", path}, options...), io.Discard, io.Discard)
+		printed.Reset()
+		return runOperator(append([]string{"apply", "--pool", path}, options...), &printed, io.Discard)
+	}
+	applied := func(want poolApplied) {
+		t.Helper()
+		var got poolApplied
+		var fields map[string]any
+		if err := json.Unmarshal(printed.Bytes(), &got); err != nil || json.Unmarshal(printed.Bytes(), &fields) != nil || got != want || len(fields) != 3 {
+			t.Fatalf("apply --pool -F json printed %q; want %+v", printed.String(), want)
+		}
 	}
 	// A dry run and a refused apply on a fresh cluster record nothing and create no wherry.operator. The metadata request
 	// goes through its own client, whose cache of the absent topic the later listings must not read.
@@ -729,8 +773,8 @@ func TestPoolApply(t *testing.T) {
 		}
 		return response.Topics[0].ErrorCode == kerr.UnknownTopicOrPartition.Code
 	}
-	if err := apply(pool(5, "15s"), "--dry-run"); err != nil {
-		t.Fatal(err)
+	if err := apply(pool(5, "15s"), "--dry-run"); err != nil || printed.String() != "pool=pool-a created (dry run)\n" {
+		t.Fatal(printed.String(), err)
 	}
 	if !absent() {
 		t.Fatal("a dry run created wherry.operator")
@@ -741,28 +785,30 @@ func TestPoolApply(t *testing.T) {
 	if !absent() {
 		t.Fatal("an apply refused for its lock duration created wherry.operator")
 	}
-	if err := apply(pool(5, "15s")); err != nil {
+	if err := apply(pool(5, "15s"), "-F", "json"); err != nil {
 		t.Fatal(err)
 	}
+	applied(poolApplied{Pool: "pool-a", Action: "created"})
 	before := records()
 	if limit, lock, recorded := terms(); limit != "5" || lock != "15000" || recorded.DeliveryLimit != 5 || recorded.LockDurationMS != 15000 {
 		t.Fatalf("after create: share group %s/%s, terms %d/%d; want 5/15000 throughout", limit, lock, recorded.DeliveryLimit, recorded.LockDurationMS)
 	}
-	if err := apply(pool(5, "15s")); err != nil || records() != before {
+	if err := apply(pool(5, "15s"), "--format", "json"); err != nil || records() != before {
 		t.Fatalf("apply of the same terms = %v with %d records; want %d", err, records(), before)
 	}
+	applied(poolApplied{Pool: "pool-a", Action: "unchanged"})
 	var stdout bytes.Buffer
 	if err := runOperator([]string{"apply", "--pool", pool(3, "30s"), "--dry-run"}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if limit, lock, recorded := terms(); records() != before || stdout.Len() != 0 || limit != "5" || lock != "15000" || recorded.DeliveryLimit != 5 || recorded.LockDurationMS != 15000 {
-		t.Fatalf("after a dry run: %d records, output %q, share group %s/%s, terms %d/%d; want %d records, no output and 5/15000 throughout", records(), stdout.String(), limit, lock, recorded.DeliveryLimit, recorded.LockDurationMS, before)
+	if limit, lock, recorded := terms(); records() != before || stdout.String() != "pool=pool-a configured (dry run)\n" || limit != "5" || lock != "15000" || recorded.DeliveryLimit != 5 || recorded.LockDurationMS != 15000 {
+		t.Fatalf("after a dry run: %d records, output %q, share group %s/%s, terms %d/%d; want %d records, the dry run's action line and 5/15000 throughout", records(), stdout.String(), limit, lock, recorded.DeliveryLimit, recorded.LockDurationMS, before)
 	}
 	if err := apply(pool(3, "2m")); err == nil || records() != before {
 		t.Fatalf("update above the lock ceiling = %v with %d records; want it refused with %d", err, records(), before)
 	}
-	if err := apply(pool(3, "30s")); err != nil {
-		t.Fatal(err)
+	if err := apply(pool(3, "30s")); err != nil || printed.String() != "pool=pool-a configured\n" {
+		t.Fatal(printed.String(), err)
 	}
 	if limit, lock, recorded := terms(); records() != before+1 || limit != "3" || lock != "30000" || recorded.DeliveryLimit != 3 || recorded.LockDurationMS != 30000 {
 		t.Fatalf("after update: %d records, share group %s/%s, terms %d/%d; want %d records and 3/30000 throughout", records(), limit, lock, recorded.DeliveryLimit, recorded.LockDurationMS, before+1)
@@ -794,11 +840,17 @@ func TestReceiverApplyForceReissuesTheIdentity(t *testing.T) {
 	}
 	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
 	bundle := filepath.Join("bundles", "receivers", "receiver-a.bundle")
+	var printed bytes.Buffer
 	apply := func(options ...string) error {
-		return runOperator(append([]string{"apply", "--receiver", file}, options...), io.Discard, io.Discard)
+		printed.Reset()
+		return runOperator(append([]string{"apply", "--receiver", file}, options...), &printed, io.Discard)
 	}
 	if err := apply(); err != nil {
 		t.Fatal(err)
+	}
+	local := "  local_config: " + filepath.Join("receivers", "receiver-a.config.yaml") + "\n  local_config_state: present\n"
+	if want := "receiver=receiver-a created\n  bundle: " + bundle + "\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n" + local; printed.String() != want {
+		t.Fatalf("apply --receiver printed %q; want %q", printed.String(), want)
 	}
 	for path, mode := range map[string]os.FileMode{"bundles": 0o700, filepath.Join("bundles", "receivers"): 0o700, bundle: 0o600} {
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
@@ -826,17 +878,28 @@ func TestReceiverApplyForceReissuesTheIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := apply(); err != nil {
-		t.Fatal(err)
+	if err := apply(); err != nil || printed.String() != "receiver=receiver-a unchanged\n"+local {
+		t.Fatal(printed.String(), err)
 	}
 	if again, err := os.ReadFile(bundle); err != nil || !bytes.Equal(again, old) || records() != before+1 || !bundleWorks(t, service, bundle) {
 		t.Fatalf("apply of an existing receiver left %d records and changed its bundle (%v) or password; want an update record alone", records(), err)
 	}
-	if err := apply("--force"); err != nil {
+	// Other profiles are a new record the receiver restarts on by itself.
+	changed := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\nreplicas: 2\n", "      ")}), "receiver.yaml")
+	printed.Reset()
+	if err := runOperator([]string{"apply", "--receiver", changed, "-F", "json"}, &printed, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if records() != before+1 {
-		t.Fatalf("apply --force left %d records, want %d", records(), before+1)
+	var reconfigured receiverApplied
+	if err := json.Unmarshal(printed.Bytes(), &reconfigured); err != nil || reconfigured.Action != "configured" || reconfigured.Bundle != "" || reconfigured.Restart || reconfigured.LocalConfigState != "present" {
+		t.Fatalf("apply --receiver of other profiles -F json printed %q; want configured with no bundle", printed.String())
+	}
+	before = records()
+	if err := apply("--force"); err != nil || printed.String() != "receiver=receiver-a reissued\n  bundle: "+bundle+"\n  restart: true\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n" {
+		t.Fatal(printed.String(), err)
+	}
+	if records() != before {
+		t.Fatalf("apply --force left %d records, want %d", records(), before)
 	}
 	oldBundle := filepath.Join(t.TempDir(), "old.bundle")
 	if err := os.WriteFile(oldBundle, old, 0o600); err != nil {
@@ -924,17 +987,17 @@ func TestTenantTreeAndList(t *testing.T) {
 		return out.String(), err
 	}
 	for _, tenant := range []string{"z", "a"} {
-		if _, err := command("add", "--tenant", tenant); err != nil {
-			t.Fatal(err)
+		if out, err := command("add", "--tenant", tenant); err != nil || out != "tenant="+tenant+" created\n" {
+			t.Fatal(out, err)
 		}
 	}
 	if err := service.PoolApply(t.Context(), "p", agentTerms(), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := command("allow", "--tenant", "a", "--pool", "p"); err != nil {
-		t.Fatal(err)
+	if out, err := command("allow", "--tenant", "a", "--pool", "p"); err != nil || out != "tenant=a pool=p allowed\n" {
+		t.Fatal(out, err)
 	}
-	if out, err := command("allow", "--tenant", "a", "--pool", "p"); err != nil || out != "already entitled\n" {
+	if out, err := command("allow", "--tenant", "a", "--pool", "p"); err != nil || out != "tenant=a pool=p unchanged\n" {
 		t.Fatalf("already path: %q %v", out, err)
 	}
 	if _, err := command("add", "--host", "live", "--tenant", "a"); err != nil {
@@ -955,17 +1018,45 @@ func TestTenantTreeAndList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if out, err := command("list", "tenants"); err != nil || out != "a\n  pool p\n  host live\nz\n" {
+	if out, err := command("list", "tenants"); err != nil || out != "TENANT  POOLS  HOSTS\na       p      live\nz       -      -\n" {
 		t.Fatalf("list=%q %v", out, err)
 	}
-	if _, err := command("deny", "--tenant", "a", "--pool", "p"); err != nil {
-		t.Fatal(err)
+	if out, err := command("list", "tenants", "-F", "json"); err != nil || out != `{
+  "tenants": [
+    {
+      "tenant": "a",
+      "pools": [
+        "p"
+      ],
+      "hosts": [
+        "live"
+      ]
+    },
+    {
+      "tenant": "z",
+      "pools": [],
+      "hosts": []
+    }
+  ]
+}
+` {
+		t.Fatalf("list -F json=%q %v", out, err)
 	}
-	if out, err := command("deny", "--tenant", "a", "--pool", "p"); err != nil || out != "not entitled\n" {
+	if out, err := command("deny", "--tenant", "a", "--pool", "p", "-F", "json"); err != nil || out != "{\n  \"tenant\": \"a\",\n  \"pool\": \"p\",\n  \"action\": \"denied\"\n}\n" {
+		t.Fatal(out, err)
+	}
+	if out, err := command("deny", "--tenant", "a", "--pool", "p"); err != nil || out != "tenant=a pool=p unchanged\n" {
 		t.Fatalf("absent path: %q %v", out, err)
 	}
-	if _, err := command("remove", "--tenant", "z"); err != nil {
-		t.Fatal(err)
+	// A tenant name, live or ended, cannot be added again.
+	if out, err := command("add", "--tenant", "a"); err == nil || err.Error() != "tenant=a exists" || out != "" {
+		t.Fatalf("add of a live tenant = %q, %v", out, err)
+	}
+	if out, err := command("remove", "--tenant", "z", "-F", "yaml"); err != nil || out != "tenant: z\naction: removed\n" {
+		t.Fatal(out, err)
+	}
+	if out, err := command("add", "--tenant", "z"); err == nil || err.Error() != "tenant=z ended" || out != "" {
+		t.Fatalf("add of an ended tenant = %q, %v", out, err)
 	}
 	bundleDir := filepath.Join("bundles", "hosts", "z")
 	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
@@ -974,13 +1065,13 @@ func TestTenantTreeAndList(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bundleDir, "leftover.bundle"), []byte("leftover"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := command("remove", "--tenant", "z"); err != nil || out != "done\n" {
+	if out, err := command("remove", "--tenant", "z"); err != nil || out != "tenant=z removed\n" {
 		t.Fatalf("ended retry: %q %v", out, err)
 	}
 	if _, err := os.Stat(bundleDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("bundle directory remains: %v", err)
 	}
-	if out, err := command("list", "tenants"); err != nil || out != "a\n  host live\n" {
+	if out, err := command("list", "tenants"); err != nil || out != "TENANT  POOLS  HOSTS\na       -      live\n" {
 		t.Fatalf("list=%q %v", out, err)
 	}
 }
@@ -990,9 +1081,11 @@ func TestTenantTreeAndList(t *testing.T) {
 func TestListFormsAndSuspend(t *testing.T) {
 	service := operatorEnv(t)
 	ctx := t.Context()
+	var stderr bytes.Buffer
 	command := func(args ...string) (string, error) {
 		var out bytes.Buffer
-		err := runOperator(args, &out, io.Discard)
+		stderr.Reset()
+		err := runOperator(args, &out, &stderr)
 		return out.String(), err
 	}
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
@@ -1005,6 +1098,12 @@ func TestListFormsAndSuspend(t *testing.T) {
 		if _, err := command("add", "--tenant", tenant); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if out, err := command("list", "receivers"); err != nil || out != "" || stderr.String() != "No receivers\n" {
+		t.Errorf("list receivers of none = %q, stderr %q, %v", out, stderr.String(), err)
+	}
+	if out, err := command("list", "receivers", "-F", "json"); err != nil || out != "{\n  \"receivers\": []\n}\n" || stderr.Len() != 0 {
+		t.Errorf("list receivers -F json of none = %q, stderr %q, %v", out, stderr.String(), err)
 	}
 	for _, host := range []string{"live", "revoking", "ended"} {
 		if _, err := command("add", "--host", host, "--tenant", "a"); err != nil {
@@ -1033,11 +1132,14 @@ func TestListFormsAndSuspend(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"list", "hosts"}, "a\n  host live\nz\n"},
-		{[]string{"list", "hosts", "--tenant", "a"}, "a\n  host live\n"},
-		{[]string{"list", "hosts", "--tenant", "z"}, "z\n"},
-		{[]string{"list", "pools"}, "p\nq\n"},
-		{[]string{"list", "receivers"}, "r-live\n"},
+		{[]string{"list", "hosts"}, "TENANT  HOST\na       live\n"},
+		{[]string{"list", "hosts", "--tenant", "a"}, "HOST\nlive\n"},
+		{[]string{"list", "hosts", "--tenant", "z"}, ""},
+		{[]string{"list", "pools"}, "POOL\np\nq\n"},
+		{[]string{"list", "receivers"}, "RECEIVER  POOL\nr-live    p\n"},
+		{[]string{"list", "hosts", "--tenant", "a", "-F", "json"}, "{\n  \"hosts\": [\n    {\n      \"tenant\": \"a\",\n      \"host\": \"live\"\n    }\n  ]\n}\n"},
+		{[]string{"list", "pools", "-F", "yaml"}, "pools:\n    - pool: p\n    - pool: q\n"},
+		{[]string{"list", "receivers", "-F", "json"}, "{\n  \"receivers\": [\n    {\n      \"receiver\": \"r-live\",\n      \"pool\": \"p\"\n    }\n  ]\n}\n"},
 	} {
 		if out, err := command(test.args...); err != nil || out != test.want {
 			t.Errorf("%q = %q, %v; want %q", test.args, out, err, test.want)
@@ -1054,13 +1156,14 @@ func TestListFormsAndSuspend(t *testing.T) {
 		}
 		return state.Suspended
 	}
-	if out, err := command("suspend", "--pool", "q"); err != nil || !strings.HasPrefix(out, "pool q's suspend record is written") || !suspended()["q"] || suspended()["p"] {
-		t.Fatalf("suspend --pool q = %q, %v, suspended %v; want q alone suspended", out, err, suspended())
+	// With no custodian yet the record is written and nothing waits for it.
+	if out, err := command("suspend", "--pool", "q"); err != nil || out != "pool=q suspended\n" || stderr.String() != "Warning: no custodian yet\n" || !suspended()["q"] || suspended()["p"] {
+		t.Fatalf("suspend --pool q = %q, stderr %q, %v, suspended %v; want q alone suspended", out, stderr.String(), err, suspended())
 	}
-	if out, err := command("list", "pools"); err != nil || out != "p\nq\n" {
+	if out, err := command("list", "pools"); err != nil || out != "POOL\np\nq\n" {
 		t.Errorf("list pools with q suspended = %q, %v", out, err)
 	}
-	if out, err := command("resume", "--pool", "q"); err != nil || !strings.HasPrefix(out, "pool q's resume record is written") || suspended()["q"] {
-		t.Fatalf("resume --pool q = %q, %v, suspended %v; want none suspended", out, err, suspended())
+	if out, err := command("resume", "--pool", "q", "-F", "json"); err != nil || out != "{\n  \"pool\": \"q\",\n  \"action\": \"resumed\",\n  \"warnings\": [\n    \"no custodian yet\"\n  ]\n}\n" || stderr.Len() != 0 || suspended()["q"] {
+		t.Fatalf("resume --pool q = %q, stderr %q, %v, suspended %v; want none suspended", out, stderr.String(), err, suspended())
 	}
 }
