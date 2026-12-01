@@ -162,7 +162,7 @@ func TestTenantStorageCommand(t *testing.T) {
 	if err := runOperator([]string{"add", "--host", "host-b", "--tenant", "tenant-a"}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if want := "wrote " + hostB + "; hand it to the host, where wherry host init host-b.bundle installs it\n"; stdout.String() != want {
+	if want := "tenant=tenant-a host=host-b created\n  bundle: " + hostB + "\n  next: wherry host init host-b.bundle (on the host)\n"; stdout.String() != want {
 		t.Fatalf("host add printed %q; want %q", stdout.String(), want)
 	}
 	if added, err := operator.ReadBundle(hostB); err != nil || added.Storage != keys {

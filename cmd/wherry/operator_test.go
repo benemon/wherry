@@ -885,7 +885,7 @@ func TestHostAddWritesOneIdentity(t *testing.T) {
 	if err := os.Rename(bundle, aside); err != nil {
 		t.Fatal(err)
 	}
-	if err := add("tenant-a"); err == nil || err.Error() != "host exists" {
+	if err := add("tenant-a"); err == nil || err.Error() != "tenant=tenant-a host=host-a exists" {
 		t.Fatalf("host add of an existing host = %v; want it refused", err)
 	}
 	if _, err := os.Stat(bundle); !errors.Is(err, os.ErrNotExist) {

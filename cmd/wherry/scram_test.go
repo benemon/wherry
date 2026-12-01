@@ -547,7 +547,7 @@ func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 	e := newSCRAMEnv(t, "1")
 	stubProbe(t, deniedProbe)
 	id := sentID(t, e.init(e.kept))
-	if out := e.op("add", "--host", "host-b", "--tenant", "tenant-a"); !strings.Contains(out, "wrote") {
+	if out := e.op("add", "--host", "host-b", "--tenant", "tenant-a"); !strings.Contains(out, "host=host-b created") {
 		t.Fatalf("add --host = %q", out)
 	}
 	for i, test := range []struct {

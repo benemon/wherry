@@ -88,7 +88,9 @@ wherry operator add --tenant acme --host laptop
 It writes your laptop's bundle and prints its path:
 
 ```text
-wrote bundles/hosts/acme/laptop.bundle; hand it to the host, where wherry host init laptop.bundle installs it
+tenant=acme host=laptop created
+  bundle: bundles/hosts/acme/laptop.bundle
+  next: wherry host init laptop.bundle (on the host)
 ```
 
 > [!IMPORTANT]

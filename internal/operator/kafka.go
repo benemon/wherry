@@ -804,6 +804,9 @@ func asRecorded(record Record) (ReceiverConfig, error) {
 	return *decoded.Config, nil
 }
 
+// ErrHostExists is HostAdd's refusal of a host already recorded.
+var ErrHostExists = errors.New("host exists")
+
 // HostAdd provisions host in tenant and writes its bundle to bundlePath, carrying the tenant's storage keys when recorded.
 func (service *Service) HostAdd(ctx context.Context, tenant, host, bundlePath string) (err error) {
 	ctx, span := service.marker(ctx, "tenant host add", telemetry.AttrTenant.String(tenant), telemetry.AttrHost.String(host))
@@ -836,7 +839,7 @@ func (service *Service) HostAdd(ctx context.Context, tenant, host, bundlePath st
 	case current.Revoking[principal]:
 		return errors.New("host is being removed; run remove --host again")
 	case exists:
-		return errors.New("host exists")
+		return ErrHostExists
 	}
 	enrolment, err := CredentialID()
 	if err != nil {

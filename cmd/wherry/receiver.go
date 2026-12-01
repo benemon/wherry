@@ -200,6 +200,7 @@ func runReceiver(args []string, stdout, stderr io.Writer) error {
 	if args[0] == "rotate" {
 		key = flags.Bool("key", false, "replace the receiver's signing key")
 	}
+	shorten(flags, "c")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}

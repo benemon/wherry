@@ -23,8 +23,8 @@ receiver or tenant and host as a flag, and `approve` and `reject` a request by i
 [shortcuts](#shortcuts) for the `wherry host` commands of the same name.
 `wherry --help` and `wherry -h` print the tree and list the shortcuts.
 `-h` after `wherry operator`, `wherry host` or a command prints its usage on standard error and exits with status 0.
-Every command is its role word then a verb, one level deep; every flag is a
-long flag, `--name`, and the operator's resources are flags
+Every command is its role word then a verb, one level deep; every flag has a
+long form, `--name`, and the operator's resources are flags
 ([Operator commands](#operator-commands)).
 
 ## Conventions
@@ -36,6 +36,20 @@ long flag, `--name`, and the operator's resources are flags
 - `wherry operator`, `wherry receiver` and `wherry version` read no client
   configuration. Every `wherry host` command reads it first, and every one except `host mcp`
   then connects to Kafka.
+- Nine flags also take a one-letter alias, which means the same flag on every
+  command that takes it: `-F, --format`, `-c, --config-file` (host and
+  receiver commands), `-d, --dir` (operator commands), `-f, --follow`
+  (`host logs`), and on `host submit` `-w, --wait`, `-p, --prompt`,
+  `-l, --selector`, `-a, --agent` and `-m, --model`. Every other flag is long
+  only; `-h` is help.
+- `-F, --format json|yaml` prints a command's result as one JSON object, or
+  the same object as YAML, on standard output; any other value exits with
+  status 2. Under `--format`, a failed command prints its error on standard
+  error as an object, `{"error": "<text>"}` with `next` and `alt` when the text
+  form gives them, and keeps its exit status; an error in the flags
+  themselves prints the usage text. `operator add --tenant <tenant> --host
+  <host>` takes it so far. `host mcp`, `host logs`, `receiver run`,
+  `operator view` and `dev` take no `--format`.
 - Every `wherry host` command takes `--config-file <file>`. Without it, the
   command reads the file `WHERRY_CONFIG` names, else `config.yaml` in
   `$XDG_CONFIG_HOME/wherry/`, by default `~/.config/wherry/`
@@ -755,10 +769,50 @@ Records a new tenant and creates its feed and transcript topics at 2 MiB per rec
 Records a host of an existing live tenant with a new enrolment ID, creates its principal and key topic, grants its ACLs,
 applies its quotas, and writes its bundle to `bundles/hosts/<tenant>/<host>.bundle`, naming the broker in
 `operator.yaml` and carrying the tenant's S3 key pair as `storage` when
-[`storage`](#wherry-operator-storage) recorded one. It
-prints
-`wrote <bundle>; hand it to the host, where wherry host init <file> installs it`.
-It refuses a host that exists with `host exists`, an existing bundle file, a
+[`storage`](#wherry-operator-storage) recorded one. It prints the action
+line, the bundle's path and the command that installs it on the host:
+
+```text
+tenant=ben host=work created
+  bundle: bundles/hosts/ben/work.bundle
+  next: wherry host init work.bundle (on the host)
+```
+
+With `--format json`:
+
+```json
+{
+  "tenant": "ben",
+  "host": "work",
+  "action": "created",
+  "bundle": "bundles/hosts/ben/work.bundle",
+  "next": [
+    {
+      "command": "wherry host init work.bundle",
+      "where": "host"
+    }
+  ]
+}
+```
+
+With `--format yaml`:
+
+```yaml
+tenant: ben
+host: work
+action: created
+bundle: bundles/hosts/ben/work.bundle
+next:
+    - command: wherry host init work.bundle
+      where: host
+```
+
+`bundle` is the path under `--dir` when given; a `next` entry's `where` is omitted for a
+command that runs where `add` does. A host that exists is refused with
+`tenant=<tenant> host=<host> exists` and
+`next: wherry operator revoke --tenant <tenant> --host <host>`, which under
+`--format` is the error object on standard error.
+It also refuses an existing bundle file, a
 host whose removal has not finished with `host is being removed; run remove
 --host again`, and a host whose membership ended. To give an existing host a
 new password and bundle, or to repair a host add that failed after its record

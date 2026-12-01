@@ -54,7 +54,8 @@ type operatorForm struct {
 
 // operatorForms are each verb's forms. A verb's resource flags are matched against them as a set, so a missing, extra
 // or mixed resource flag fits no form and is the verb's usage error; an option outside the matched form is refused by
-// name. list takes --tenant for hosts alone, which operatorArgs checks against the kind.
+// name. list takes --tenant for hosts alone, which operatorArgs checks against the kind. Every verb but view takes
+// --format beside --dir.
 var operatorForms = map[string][]operatorForm{
 	"init":    {{options: []string{"broker", "super-user", "super-user-password", "super-user-mechanism", "ca-cert"}}},
 	"check":   {{}},
@@ -82,6 +83,13 @@ var operatorResources = []string{"host", "pool", "receiver", "tenant"}
 var listKinds = []string{"tenants", "pools", "receivers", "hosts", "requests"}
 
 func runOperator(args []string, stdout, stderr io.Writer) (err error) {
+	// An error once the flags parsed prints in the format they asked for.
+	format := ""
+	defer func() {
+		if err != nil && format != "" {
+			err = formatErr{err, format}
+		}
+	}()
 	// Each command's first dial is inside it, so a broker certificate the connection does not trust is explained here,
 	// once, naming the working directory's operator.yaml, whose ca_cert takes the CA, and whether it holds one; init
 	// explains its own, naming the file it writes, and an explanation made is left as it is.
@@ -104,6 +112,10 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	if len(pos) == 0 {
 		return errors.New(operatorUsage[""])
 	}
+	if err := checkFormat(options["format"]); err != nil {
+		return err
+	}
+	format = options["format"]
 	command := pos[0]
 	switch {
 	case command == "list" && len(pos) == 2 && slices.Contains(listKinds, pos[1]):
@@ -289,10 +301,15 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := service.HostAdd(ctx, tenant, host, bundle); err != nil {
+		if err := service.HostAdd(ctx, tenant, host, bundle); errors.Is(err, operator.ErrHostExists) {
+			return &hintedError{err: fmt.Errorf("tenant=%s host=%s exists", tenant, host), next: []hint{{Command: fmt.Sprintf("wherry operator revoke --tenant %s --host %s", tenant, host)}}}
+		} else if err != nil {
 			return err
 		}
-		return hostBundleNext(stdout, "wrote", bundle)
+		added := hostAdded{Tenant: tenant, Host: host, Action: "created", Bundle: bundle, Next: []hint{hostInitHint(bundle)}}
+		return render(stdout, format, added, func(w io.Writer) error {
+			return writeAction(w, []pair{{"tenant", tenant}, {"host", host}}, added.Action, []pair{{"bundle", bundle}}, added.Next, nil)
+		})
 	case "storage":
 		// A trailing - takes the pair from standard input.
 		return tenantStorage(ctx, service, dir, tenant, len(pos) == 2, stdout, stderr)
@@ -510,6 +527,20 @@ func listState(out io.Writer, state operator.State, kind, tenant string) error {
 	return nil
 }
 
+// hostAdded is what add --tenant --host prints.
+type hostAdded struct {
+	Tenant string `json:"tenant"`
+	Host   string `json:"host"`
+	Action string `json:"action"`
+	Bundle string `json:"bundle"`
+	Next   []hint `json:"next"`
+}
+
+// hostInitHint is the host init that installs the host bundle at bundle, on the host.
+func hostInitHint(bundle string) hint {
+	return hint{Command: "wherry host init " + filepath.Base(bundle), Where: "host"}
+}
+
 // hostBundleNext prints that a host bundle was written or refreshed, as did, and the host init that installs it.
 func hostBundleNext(out io.Writer, did, bundle string) error {
 	_, err := fmt.Fprintf(out, "%s %s; hand it to the host, where wherry host init %s installs it\n", did, bundle, filepath.Base(bundle))
@@ -660,7 +691,7 @@ func integral(value any) any {
 func operatorArgs(args []string) ([]string, map[string]string, error) {
 	flags := flag.NewFlagSet("operator", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	for _, name := range []string{"file", "timeout", "dir", "broker", "super-user", "super-user-password", "super-user-mechanism", "ca-cert", "window", "port", "external-url"} {
+	for _, name := range []string{"file", "timeout", "dir", "format", "broker", "super-user", "super-user-password", "super-user-mechanism", "ca-cert", "window", "port", "external-url"} {
 		flags.String(name, "", "")
 	}
 	var suspects []string
@@ -675,6 +706,7 @@ func operatorArgs(args []string) ([]string, map[string]string, error) {
 	flags.Bool("force", false, "")
 	flags.Bool("storage", false, "")
 	flags.Bool("all", false, "")
+	shorten(flags, "d", "F")
 	// A resource flag names one object, so one given twice or empty fits no form.
 	resources := map[string]string{}
 	malformed := false
@@ -704,7 +736,8 @@ func operatorArgs(args []string) ([]string, map[string]string, error) {
 		if set, ok := getter.Get().(bool); ok && !set {
 			return
 		}
-		options[option.Name] = option.Value.String()
+		// A one-letter alias is its long flag's second name.
+		options[cmp.Or(shortFlags[option.Name], option.Name)] = option.Value.String()
 	})
 	if len(suspects) > 0 {
 		options["suspect-key"] = strings.Join(suspects, "\n")
@@ -723,7 +756,7 @@ func operatorArgs(args []string) ([]string, map[string]string, error) {
 		return positional, nil, errors.New(operatorUsage[verb])
 	}
 	for _, name := range slices.Sorted(maps.Keys(options)) {
-		if !slices.Contains(forms[at].options, name) && !slices.Contains(given, name) && name != "dir" {
+		if !slices.Contains(forms[at].options, name) && !slices.Contains(given, name) && name != "dir" && (name != "format" || verb == "view") {
 			return nil, nil, fmt.Errorf("unknown option --%s", name)
 		}
 	}

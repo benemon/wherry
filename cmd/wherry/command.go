@@ -109,6 +109,7 @@ func runHost(args []string, stdout, stderr io.Writer) error {
 		flags.SetOutput(stderr)
 		configFile := flags.String("config-file", "", "host configuration file")
 		caCert := flags.String("ca-cert", "", "PEM of a CA the host's Kafka and S3 connections trust beside the machine's trust store, written as ca_cert: the text, @<file> or @-")
+		shorten(flags, "c")
 		positional, err := parseAnywhere(flags, args[1:])
 		if err != nil {
 			return err
@@ -136,6 +137,7 @@ func runHost(args []string, stdout, stderr io.Writer) error {
 		configFile := flags.String("config-file", "", "host configuration file")
 		key := flags.Bool("key", false, "replace the host's signing key")
 		scram := flags.Bool("scram", false, "request a new SCRAM credential")
+		shorten(flags, "c")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -222,6 +224,7 @@ func runReceivers(ctx context.Context, client *busclient.Host, args []string, st
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
 	jsonOutput := flags.Bool("json", false, "emit JSON")
+	shorten(flags, "c")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -291,6 +294,7 @@ func runCancel(ctx context.Context, client *busclient.Host, args []string, stdou
 	flags := flag.NewFlagSet("cancel", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
+	shorten(flags, "c")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
@@ -355,6 +359,7 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 	flags.Func("output", "<name>: a file the agent must leave in its output directory; one over the pool's output limit returns through the pool's bucket (repeatable)", outputFlag(&outputs))
 	startBy := flags.String("start-by", busclient.DefaultStartBy.String(), "task_started_by: an RFC 3339 time or a Go duration from now by which the agent's job starts")
 	endBy := flags.String("end-by", busclient.DefaultEndBy.String(), "task_ended_by: an RFC 3339 time or a Go duration from now by which the task ends")
+	shorten(flags, "a", "c", "l", "m", "p", "w")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -573,13 +578,14 @@ func runWait(ctx context.Context, client *busclient.Host, args []string, stdout,
 	const waitUsage = "usage: wherry host result <run-id> [--timeout <duration>] [--outputs-dir <dir>] [--config-file <file>]"
 	flags := flag.NewFlagSet("result", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Usage = func() {
-		fmt.Fprintln(stderr, waitUsage)
-		flags.PrintDefaults()
-	}
 	configFile := flags.String("config-file", "", "host configuration file")
 	timeout := flags.Duration("timeout", 0, "wait timeout (default: the run's task_ended_by plus 10m30s, at least 1m; 2h10m from its submission without a recorded task_ended_by, from now without a record of the run)")
 	outputsDir := flags.String("outputs-dir", "", "directory for the run's outputs (default: <state_dir>/runs/<run-id>/outputs)")
+	shorten(flags, "c")
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, waitUsage)
+		printFlags(flags)
+	}
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
@@ -692,6 +698,7 @@ func runStatus(ctx context.Context, client *busclient.Host, args []string, stdou
 	flags := flag.NewFlagSet("status", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
+	shorten(flags, "c")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
@@ -772,6 +779,7 @@ func runEvents(ctx context.Context, client *busclient.Host, args []string, stdou
 	flags := flag.NewFlagSet("events", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
+	shorten(flags, "c")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
@@ -817,6 +825,7 @@ func runLogs(ctx context.Context, client *busclient.Host, args []string, stdout,
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
 	follow := flags.Bool("follow", false, "print lines as the agent prints them until the run ends")
+	shorten(flags, "c", "f")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
@@ -909,8 +918,9 @@ func parseRequirements(value string) ([]wire.Requirement, error) {
 
 func wasSet(flags *flag.FlagSet, name string) bool {
 	found := false
-	flags.Visit(func(flag *flag.Flag) {
-		if flag.Name == name {
+	flags.Visit(func(set *flag.Flag) {
+		// A one-letter alias sets its long flag.
+		if long := flags.Lookup(name); set.Name == name || shortFlags[set.Name] == name && long != nil && long.Value == set.Value {
 			found = true
 		}
 	})

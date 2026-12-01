@@ -46,6 +46,7 @@ func runMCP(ctx context.Context, args []string, stderr io.Writer) error {
 	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
+	shorten(flags, "c")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
