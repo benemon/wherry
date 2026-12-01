@@ -1,14 +1,15 @@
 import { EuiBadge, EuiButton, EuiButtonEmpty, EuiCallOut, EuiDescriptionList, EuiHealth, EuiTab, EuiTabs, EuiText } from '@elastic/eui';
 import { useEffect, useState } from 'react';
 import type { View } from './App';
-import { ApiError, getRun, getTrace } from './api';
+import { ApiError, getRun, getTask, getTrace } from './api';
 import { Section } from './Drawer';
 import { TranscriptPane } from './TranscriptPane';
 import { abs, bytes, dur, or, rel, signedBy, stateColor, stateWord } from './format';
 import { activeFilters, admittedAt } from './model';
+import { promptRows } from './prompt';
 import { flatten, markerText, noted, serviceColors, spanStatus } from './trace';
 import { segments } from './transcript';
-import type { Attempt, Forest, RunDetail, RunSummary } from './types';
+import type { Attempt, Forest, RunDetail, RunSummary, Task } from './types';
 
 interface Props {
   view: View;
@@ -19,7 +20,7 @@ interface Props {
   setWide: (v: boolean) => void;
 }
 
-type Tab = 'overview' | 'transcript' | 'trace';
+type Tab = 'overview' | 'transcript' | 'trace' | 'prompt';
 
 // Segments renders agent text as text: its redaction markers muted, search hits marked.
 export const Segments = ({ text, q = '' }: { text: string; q?: string }) => (
@@ -138,11 +139,15 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
         <EuiTab isSelected={shown === 'trace'} onClick={() => setTab('trace')}>
           Trace
         </EuiTab>
+        <EuiTab isSelected={shown === 'prompt'} onClick={() => setTab('prompt')}>
+          Prompt
+        </EuiTab>
       </EuiTabs>
       {shown === 'overview' && detail && <Overview view={view} detail={detail} t0={t0} />}
       {shown === 'overview' && !detail && !error && <span className="w-subdued">Loading the run.</span>}
       {shown === 'transcript' && <TranscriptPane view={view} run={r} attempts={detail?.attempts || []} wide={wide} />}
       {shown === 'trace' && <TraceTab view={view} run={r} />}
+      {shown === 'prompt' && <PromptTab run={r} />}
     </>
   );
 }
@@ -325,6 +330,66 @@ const OutputName = ({ name }: { name: string }) =>
       ))}
     </span>
   );
+
+// PromptTab is the task's text and inputs as the host sent them, read when the tab is selected.
+function PromptTab({ run }: { run: RunSummary }) {
+  const [task, setTask] = useState<Task | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setTask(null);
+    setError(null);
+    getTask(run.id)
+      .then((t) => !cancelled && setTask(t))
+      .catch((err: Error) => !cancelled && setError('task: ' + err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [run.id]);
+  if (error) {
+    return <EuiCallOut title={error} color="warning" size="s" />;
+  }
+  if (!task) {
+    return <span className="w-subdued">Loading</span>;
+  }
+  const rows = promptRows(task);
+  if (rows.state) {
+    return <span className="w-subdued">{rows.state}</span>;
+  }
+  const none = <span className="w-muted">none</span>;
+  return (
+    <div className="w-section">
+      {rows.text === null ? (
+        none
+      ) : (
+        <div className="w-transcript w-prompt">
+          <bdi className="w-text">{rows.text}</bdi>
+        </div>
+      )}
+      <EuiDescriptionList
+        compressed
+        type="column"
+        listItems={[
+          { title: 'Size', description: rows.size },
+          {
+            title: 'Files',
+            description: rows.files.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                {rows.files.map((f, i) => (
+                  <span key={i} className="w-mono" style={{ fontSize: 12 }}>
+                    {f}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              none
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
+}
 
 function TraceTab({ view, run }: { view: View; run: RunSummary }) {
   const [forest, setForest] = useState<Forest | null>(null);

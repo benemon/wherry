@@ -370,6 +370,19 @@ export interface Transcript {
   evicted?: number;
 }
 
+export interface TaskFile {
+  name: string;
+  size: number;
+}
+
+export interface Task {
+  state: 'ok' | 'not_claimed' | 'not_retained' | 'invalid';
+  text: string;
+  size: number;
+  truncated: boolean;
+  files: TaskFile[];
+}
+
 export interface StreamEvent {
   version: number;
   now?: string;

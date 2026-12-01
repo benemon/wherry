@@ -320,7 +320,12 @@ body {
   background: var(--w-primary-bg);
   color: var(--w-text-primary);
 }
-.w-line .w-text {
+.w-prompt {
+  max-height: 440px;
+  padding: 6px 10px;
+}
+.w-line .w-text,
+.w-prompt .w-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
