@@ -303,7 +303,11 @@ var (
 	installUpperValue  = regexp.MustCompile(`(--[a-z][a-z-]*[ =]|@)[A-Z][A-Z0-9_]+([^A-Za-z0-9_.=-]|$)`)
 	installUpperAngle  = regexp.MustCompile(`<[A-Za-z][^<>]*[A-Z][^<>]*>`)
 	installUpperToken  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*[A-Z0-9]$`)
+<<<<<<< HEAD
 	installTableHeader = regexp.MustCompile(`^[A-Z][A-Z_]*( +[A-Z][A-Z_]*)*$`)
+=======
+	installTableHeader = regexp.MustCompile(`^\s*[A-Z][A-Z_]*(  +[A-Z][A-Z_]*){2,}$`)
+>>>>>>> slice-b
 	installCodeSpan    = regexp.MustCompile("`([^`]+)`")
 	installNames       = []struct {
 		kind    string
@@ -396,8 +400,14 @@ func installProblems(text string, first int, allowed func(kind, value string) bo
 		if !oldForms && installOldApply.MatchString(line) {
 			found = append(found, "apply given a name")
 		}
+<<<<<<< HEAD
 		// A table's header row in an output block names its columns in uppercase.
 		upper := !(inBlock && installTableHeader.MatchString(line)) && installUpperWord.MatchString(line) || installUpperValue.MatchString(line) || installUpperAngle.MatchString(line)
+=======
+		// A table's header row, which commands print, is no placeholder.
+		header := inBlock && installTableHeader.MatchString(line)
+		upper := !header && installUpperWord.MatchString(line) || installUpperValue.MatchString(line) || installUpperAngle.MatchString(line)
+>>>>>>> slice-b
 		for _, command := range installCommands(line, inBlock) {
 			fields := strings.Fields(command)
 			if len(fields) < 2 || inBlock && fields[0] != "wherry" {

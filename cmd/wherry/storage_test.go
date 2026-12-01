@@ -336,7 +336,7 @@ func TestHostInitAsksNoStorageWhenTheBundleCarriesTheKeys(t *testing.T) {
 	t.Run("without the keys", func(t *testing.T) {
 		editBundle(t, h.bundle, func(bundle *operator.Bundle) { bundle.Storage = operator.StorageKeys{} })
 		noTerminal(t)
-		if _, prompts := h.init(t, h.bundle); !strings.Contains(prompts, "storage of pool pool-a") {
+		if _, prompts := h.init(t, h.bundle); !strings.Contains(prompts, "Warning: storage=pool-a has no source") {
 			t.Fatalf("init with a bundle carrying no keys printed\n%s\nwant the pool's storage listed", prompts)
 		}
 	})

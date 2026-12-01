@@ -326,7 +326,7 @@ func Connect(config Config, logger *log.Logger) (*Host, error) {
 		}
 	}
 	host.bundlePath, host.connectedWith = config.Bundle, flag
-	if err := host.syncSCRAM(context.Background(), false, logger.Writer()); err != nil {
+	if err := host.syncSCRAM(context.Background(), false, func(event SCRAMEvent) { logger.Print(event) }); err != nil {
 		host.Close()
 		return nil, err
 	}

@@ -194,14 +194,14 @@ func (e *scramEnv) op(args ...string) string {
 	return stdout
 }
 
-// init runs host init with bundle and returns what it wrote to standard error.
+// init runs host init with bundle and returns what it wrote to standard output and error.
 func (e *scramEnv) init(bundle string) string {
 	e.t.Helper()
 	stdout, stderr, err := e.run("host", "init", "--ca-cert", testCA.pem, bundle)
 	if err != nil {
 		e.t.Fatalf("host init: %v\n%s%s", err, stdout, stderr)
 	}
-	return stderr
+	return stdout + stderr
 }
 
 func (e *scramEnv) next() string {
@@ -251,7 +251,7 @@ func (e *scramEnv) works(path string) bool {
 func sentID(t *testing.T, output string) string {
 	t.Helper()
 	for _, line := range strings.Split(output, "\n") {
-		if id, ok := strings.CutPrefix(line, "request "); ok && strings.HasSuffix(id, " sent") {
+		if id, ok := strings.CutPrefix(line, "request="); ok && strings.HasSuffix(id, " sent") {
 			return strings.TrimSuffix(id, " sent")
 		}
 	}
@@ -299,7 +299,7 @@ func TestSCRAMRotationEndToEnd(t *testing.T) {
 		t.Fatalf("approve = %q", out)
 	}
 	_, stderr, err := e.run("host", "rotate", "--scram")
-	if err != nil || !strings.Contains(stderr, "credential "+id+" approved; now in use") {
+	if err != nil || !strings.Contains(stderr, "request="+id+" approved") {
 		t.Fatalf("host command after approval: %v\n%s", err, stderr)
 	}
 	if e.next() == "" || !e.works(e.bundle) || e.works(e.kept) {
@@ -416,7 +416,7 @@ func TestHostConnectedDuringRevokeFilesNothingApprovable(t *testing.T) {
 		default:
 			os.Remove(filepath.Join(filepath.Dir(e.bundle), "scram.next"))
 			attempt, cancel := context.WithTimeout(context.Background(), time.Second)
-			host.RotateSCRAM(attempt, io.Discard)
+			host.RotateSCRAM(attempt, func(busclient.SCRAMEvent) {})
 			cancel()
 			time.Sleep(20 * time.Millisecond)
 		}
@@ -864,20 +864,20 @@ func TestPendingRequestIsSentAgainNeverReplaced(t *testing.T) {
 	}
 	fault.Remove()
 	stopped, written := e.nextID(), e.next()
-	if stderr, err := e.host("rotate", "--scram"); err != nil || !strings.Contains(stderr, "request "+stopped+" is pending; sent again") || e.next() != written {
+	if stderr, err := e.host("rotate", "--scram"); err != nil || !strings.Contains(stderr, "request="+stopped+" resent") || e.next() != written {
 		t.Fatalf("host rotate --scram after a stopped produce: %v\n%s", err, stderr)
 	}
 	if _, err := e.host("rotate", "--key"); err != nil {
 		t.Fatal(err)
 	}
-	if stderr, err := e.host("rotate", "--scram"); err != nil || !strings.Contains(stderr, "request "+stopped+" is pending; sent again") || e.next() == written || e.nextID() != stopped {
+	if stderr, err := e.host("rotate", "--scram"); err != nil || !strings.Contains(stderr, "request="+stopped+" resent") || e.next() == written || e.nextID() != stopped {
 		t.Fatalf("host rotate --scram after host rotate --key: %v\n%s", err, stderr)
 	}
 	if out := e.op("list", "requests"); !hasRow(out, stopped, "tenant-a", "host-a", "scram-sha-512", "pending") {
 		t.Fatalf("list requests = %q", out)
 	}
 	e.op("approve", stopped)
-	if stderr, err := e.host("receivers"); err != nil || !strings.Contains(stderr, "credential "+stopped+" approved; now in use") || !e.works(e.bundle) {
+	if stderr, err := e.host("receivers"); err != nil || !strings.Contains(stderr, "request="+stopped+" approved") || !e.works(e.bundle) {
 		t.Fatalf("the request signed again was not promoted: %v\n%s", err, stderr)
 	}
 }
@@ -888,7 +888,7 @@ func TestPromotionNeverLosesTheApprovedPassword(t *testing.T) {
 	e := newSCRAMEnv(t, "1")
 	id := sentID(t, e.init(e.kept))
 	e.op("approve", id)
-	if stderr, err := e.host("receivers"); err != nil || !strings.Contains(stderr, "credential "+id+" approved; now in use") || e.next() != "" || !e.works(e.bundle) {
+	if stderr, err := e.host("receivers"); err != nil || !strings.Contains(stderr, "request="+id+" approved") || e.next() != "" || !e.works(e.bundle) {
 		t.Fatalf("the next command did not promote: %v\n%s", err, stderr)
 	}
 	e.host("rotate", "--scram")
@@ -954,7 +954,7 @@ func TestHostRetriesWhileItsBrokerRefusesBothPasswords(t *testing.T) {
 	id := sentID(t, e.init(e.kept))
 	e.op("approve", id)
 	stderr, retried, err := e.whileLagging(0, "receivers")
-	if err != nil || !retried || !strings.Contains(stderr, "credential "+id+" approved; now in use") {
+	if err != nil || !retried || !strings.Contains(stderr, "request="+id+" approved") {
 		t.Fatalf("host command while its broker applies the approval late: retried %t, %v\n%s", retried, err, stderr)
 	}
 	e.op("revoke", "--tenant", "tenant-a", "--host", "host-a")
@@ -980,7 +980,7 @@ func TestAnotherBrokerYetToApplyTheApprovalIsNamed(t *testing.T) {
 	if err == nil || !strings.Contains(stderr, "broker 2 at ") || !strings.Contains(stderr, "refused this host's password; a broker refuses a credential an operator has just approved until it has applied it: run the command again") {
 		t.Fatalf("host command while another broker has yet to apply the approval: %v\n%s", err, stderr)
 	}
-	if stderr, err := e.host("receivers"); err != nil || !strings.Contains(stderr, "credential "+id+" approved; now in use") {
+	if stderr, err := e.host("receivers"); err != nil || !strings.Contains(stderr, "request="+id+" approved") {
 		t.Fatalf("the command run again: %v\n%s", err, stderr)
 	}
 }

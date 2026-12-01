@@ -97,7 +97,7 @@ func (b *bus) recordRepo(t *testing.T, runID, repo string) {
 
 // fetchedLine is what result prints for a bundle fetched into wherry/<run>.
 func fetchedLine(run string) string {
-	return "fetched into wherry/" + run + ": git merge wherry/" + run + "\n"
+	return "  next: git merge wherry/" + run + "\n"
 }
 
 // result, run from another directory, fetches the bundle into the recorded repository's wherry/<run> and says how to
@@ -116,20 +116,20 @@ func TestResultFetchesIntoTheRecordedRepository(t *testing.T) {
 	if err := runWait(b.ctx, b.client, []string{run, "--outputs-dir", dir}, &stdout, &stderr); err != nil {
 		t.Fatalf("result: %v; stderr %s", err, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), fetchedLine(run)) || strings.Contains(stderr.String(), "fetch with:") {
-		t.Fatalf("stderr %q, want %q", stderr.String(), fetchedLine(run))
+	if !strings.Contains(stdout.String(), fetchedLine(run)) || strings.Contains(stdout.String(), "git fetch") {
+		t.Fatalf("stdout %q, want %q", stdout.String(), fetchedLine(run))
 	}
 	if got := r.branch(t, run); got != head {
 		t.Fatalf("wherry/%s at %q, want %s", run, got, head)
 	}
 	base := gitRun(t, r.work, "rev-parse", "HEAD")
 	gitRun(t, r.work, "update-ref", "refs/heads/wherry/"+run, base)
-	stderr.Reset()
+	stdout.Reset()
 	if err := runWait(b.ctx, b.client, []string{run, "--outputs-dir", dir}, &stdout, &stderr); err != nil {
 		t.Fatalf("result with the branch elsewhere: %v; stderr %s", err, stderr.String())
 	}
-	if want := "not fetched (exists); fetch with: git fetch " + filepath.Join(dir, wire.GitBundle) + " HEAD\n"; !strings.Contains(stderr.String(), want) {
-		t.Fatalf("stderr %q, want %q", stderr.String(), want)
+	if want := "  not_fetched: exists\n  next: git fetch " + filepath.Join(dir, wire.GitBundle) + " HEAD\n"; !strings.Contains(stdout.String(), want) {
+		t.Fatalf("stdout %q, want %q", stdout.String(), want)
 	}
 	if got := r.branch(t, run); got != base {
 		t.Fatalf("wherry/%s moved to %s", run, got)
@@ -153,8 +153,8 @@ func TestSubmitWaitFetchesLikeResult(t *testing.T) {
 	if err := runSubmit(b.ctx, b.client, []string{"--prompt", "work", "--wait", "--outputs-dir", t.TempDir()}, stdout, &stderr); err != nil {
 		t.Fatalf("submit --wait: %v; stderr %s", err, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), fetchedLine(run)) || r.branch(t, run) != head {
-		t.Fatalf("stderr %q, branch %q; want %q and the branch at %s", stderr.String(), r.branch(t, run), fetchedLine(run), head)
+	if !strings.Contains(stdout.String(), fetchedLine(run)) || r.branch(t, run) != head {
+		t.Fatalf("stdout %q, branch %q; want %q and the branch at %s", stdout.String(), r.branch(t, run), fetchedLine(run), head)
 	}
 }
 
@@ -258,8 +258,8 @@ func TestSubmitWaitContinuationFetches(t *testing.T) {
 		if err := runSubmit(b.ctx, b.client, args, stdout, &stderr); err != nil {
 			t.Fatalf("round %d: %v %s", round, err, stderr.String())
 		}
-		if !strings.Contains(stderr.String(), fetchedLine(run)) || r.branch(t, run) != head {
-			t.Fatalf("round %d: stderr %q, branch %q; want %q at %s", round, stderr.String(), r.branch(t, run), fetchedLine(run), head)
+		if !strings.Contains(stdout.String(), fetchedLine(run)) || r.branch(t, run) != head {
+			t.Fatalf("round %d: stdout %q, branch %q; want %q at %s", round, stdout.String(), r.branch(t, run), fetchedLine(run), head)
 		}
 		previous = run
 	}
@@ -290,7 +290,7 @@ func TestSubmitWaitResubmissionFetchesIntoTheLastRunsBranch(t *testing.T) {
 	if err := runSubmit(b.ctx, b.client, []string{"--prompt", "work", "--wait", "--start-by", "5s", "--end-by", "10s", "--outputs-dir", t.TempDir()}, stdout, &stderr); err != nil {
 		t.Fatalf("%v: %s", err, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), fetchedLine(replacement)) || r.branch(t, replacement) != head || r.branch(t, original) != "" {
-		t.Fatalf("stderr %q; branches %q and %q; want %q with the replacement's branch alone at %s", stderr.String(), r.branch(t, original), r.branch(t, replacement), fetchedLine(replacement), head)
+	if !strings.Contains(stdout.String(), fetchedLine(replacement)) || r.branch(t, replacement) != head || r.branch(t, original) != "" {
+		t.Fatalf("stdout %q; branches %q and %q; want %q with the replacement's branch alone at %s", stdout.String(), r.branch(t, original), r.branch(t, replacement), fetchedLine(replacement), head)
 	}
 }

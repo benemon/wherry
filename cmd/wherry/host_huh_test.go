@@ -153,23 +153,22 @@ func TestHostHuhSourcesAndSummary(t *testing.T) {
 	h := newInitHost(t, map[string]operator.Terms{"pool-a": agentTerms(a), "pool-b": agentTerms(envCredential("token", "TARGET_B"))})
 	scriptForms(t, keys("\r"), keys("\r"))
 	stdout, out := h.init(t, h.bundle)
-	h.registered(t, strings.TrimSpace(stdout))
+	h.registered(t, keyIDOf(t, stdout))
 	if !reflect.DeepEqual(h.written(t).Credentials, map[string]credential.Source{"token": {Env: "TARGET_A"}}) {
 		t.Fatal(h.written(t))
 	}
-	for _, s := range []string{"? API token  Environment variable TARGET_A", "Credentials  1 of 2", "Summary  2 of 2", "Host key ", "Wrote "} {
+	for _, s := range []string{"? API token  Environment variable TARGET_A", "Credentials  1 of 2", "Summary  2 of 2"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("missing %q in %s", s, out)
 		}
 	}
-	if strings.Contains(out, "secret-a") {
+	if strings.Contains(stdout+out, "secret-a") {
 		t.Fatal("value rendered")
 	}
-	if strings.Count(stdout, "\n") != 1 || strings.Contains(out, stdout) {
+	// The summary is the result on stdout; the questions on the prompts' writer hold none of it.
+	if !strings.Contains(stdout, "  config: "+h.config+"\n") || !hasRow(stdout, "pool-a", "claude", "true", "token", "env:TARGET_A", "env", "ready") ||
+		!hasRow(stdout, "pool-b", "claude", "true", "token", "env:TARGET_B", "env", "ready") || strings.Contains(out, "key_id=") {
 		t.Fatalf("stdout %q prompts %q", stdout, out)
-	}
-	if strings.Count(out, "Wrote "+h.config) != 1 {
-		t.Fatalf("write notices in %q", out)
 	}
 }
 
@@ -303,7 +302,7 @@ func TestHostHuhInterruptAfterBootstrap(t *testing.T) {
 	h := newInitHost(t, map[string]operator.Terms{"a": agentTerms(envCredential("key", "KEY"))})
 	scriptForms(t, keys("\x03"))
 	var out bytes.Buffer
-	err := hostInit(h.ctx, h.config, h.bundle, &testCA.pem, &out, &out)
+	err := hostInit(h.ctx, h.config, h.bundle, &testCA.pem, "", &out, &out)
 	if !errors.Is(err, errInterrupted) {
 		t.Fatal(err)
 	}
@@ -333,7 +332,7 @@ func TestHostKeyIDStaysInTerminalSummary(t *testing.T) {
 		io.Copy(&output, master)
 		close(done)
 	}()
-	if err := hostInit(h.ctx, h.config, h.bundle, &testCA.pem, tty, tty); err != nil {
+	if err := hostInit(h.ctx, h.config, h.bundle, &testCA.pem, "", tty, tty); err != nil {
 		t.Fatal(err)
 	}
 	tty.Close()
@@ -342,8 +341,8 @@ func TestHostKeyIDStaysInTerminalSummary(t *testing.T) {
 	var keyID string
 	for _, line := range strings.Split(strings.ReplaceAll(output.String(), "\r", ""), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) == 4 && fields[0] == "Host" && fields[1] == "key" && fields[3] == "registered" {
-			keyID = fields[2]
+		if id, ok := strings.CutPrefix(strings.Join(fields, " "), "key_id="); ok && len(fields) == 2 && fields[1] == "registered" {
+			keyID = strings.TrimSuffix(id, " registered")
 		}
 	}
 	if keyID == "" {
@@ -762,9 +761,9 @@ func TestHostDescriptionPoolPrecedenceAndMissing(t *testing.T) {
 	second.Description = "Second description"
 	h := newInitHost(t, map[string]operator.Terms{"a": agentTerms(first), "b": agentTerms(second)})
 	scriptForms(t, keys(down+down+down+"\r"))
-	_, out := h.init(t, h.bundle)
-	if !strings.Contains(out, "? First description  Skip") || !strings.Contains(out, "pool a agent claude: not ready; credential key (First description, FIRST) has no source") || !strings.Contains(out, "pool b agent claude: not ready; credential key (Second description, SECOND) has no source") {
-		t.Fatal(out)
+	stdout, out := h.init(t, h.bundle)
+	if !strings.Contains(out, "? First description  Skip") || !hasRow(stdout, "a", "claude", "false", "key", "env:FIRST", "-", "missing") || !hasRow(stdout, "b", "claude", "false", "key", "env:SECOND", "-", "missing") {
+		t.Fatal(stdout, out)
 	}
 }
 
@@ -782,7 +781,7 @@ func TestHostSSHRequiresSchemeHostAndNewPrefix(t *testing.T) {
 func TestHostReturnedErrorIsEscapedAndWrapped(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "host\x1b]52;c;x\a.yaml")
 	var out bytes.Buffer
-	err := hostInit(context.Background(), path, "", nil, &out, &out)
+	err := hostInit(context.Background(), path, "", nil, "", &out, &out)
 	if err == nil || strings.Contains(err.Error(), "\x1b") || errors.Unwrap(err) == nil {
 		t.Fatal(err)
 	}
@@ -815,7 +814,7 @@ func TestHostBrokerAndBundleModes(t *testing.T) {
 	scriptForms(t)
 	_, out := h.init(t, h.bundle)
 	// The temporary directory's name holds the test's, so the heading is looked for as a line.
-	if strings.Contains(out, "\nBroker\n") || strings.Contains(out, "CA certificate") || !strings.Contains(out, "Summary  1 of 1") || strings.Count(out, "Wrote "+h.config) != 1 {
+	if strings.Contains(out, "\nBroker\n") || strings.Contains(out, "CA certificate") || !strings.Contains(out, "Summary  1 of 1") {
 		t.Fatal(out)
 	}
 	for path, want := range map[string]os.FileMode{h.dir: 0700, filepath.Join(h.dir, "bundle.yaml"): 0600, h.config: 0600, filepath.Join(h.dir, "host.key"): 0600} {
@@ -898,9 +897,10 @@ func TestHostRerunKeepsEntries(t *testing.T) {
 	if !reflect.DeepEqual(after, before) || strings.Contains(out, "? model") {
 		t.Fatal(after, out)
 	}
+	written := h.written(t)
 	scriptForms(t)
 	_, out = h.init(t)
-	if !strings.Contains(out, "Summary  1 of 1") || strings.Contains(out, "Not configured:") || strings.Contains(out, "Wrote ") {
+	if !strings.Contains(out, "Summary  1 of 1") || strings.Contains(out, "has no source") || !reflect.DeepEqual(h.written(t), written) {
 		t.Fatal(out)
 	}
 }
@@ -910,13 +910,10 @@ func TestHostOffTerminalDescription(t *testing.T) {
 	h := newInitHost(t, map[string]operator.Terms{"a": agentTerms(c)})
 	noTerminal(t)
 	stdout, out := h.init(t, h.bundle)
-	if strings.Contains(out, "\x1b") || !strings.Contains(out, "pool a agent claude: not ready; credential key (Account token, TARGET) has no source") {
-		t.Fatal(out)
+	if strings.Contains(stdout+out, "\x1b") || !hasRow(stdout, "a", "claude", "false", "key", "env:TARGET", "-", "missing") {
+		t.Fatal(stdout, out)
 	}
-	h.registered(t, strings.TrimSpace(stdout))
-	if strings.Count(stdout, "\n") != 1 {
-		t.Fatal(stdout)
-	}
+	h.registered(t, keyIDOf(t, stdout))
 }
 
 func TestHostNoMatchTabKeepsInputOpen(t *testing.T) {

@@ -10,16 +10,23 @@ The defaults are `10m` and `2h`.
 
 | Tool | Input | Output |
 | --- | --- | --- |
-| `receivers` | none | `receivers`, the objects `wherry host receivers --json` prints |
-| `submit` | `prompt`, `agent`, `model`, `selector`, `git`, `continue`, `inputs`, `credentials`, `outputs`, `start_by`, `end_by`, `wait` | `id`, `pool`, `command`, `unsupplied`, `skipped_hidden`, `result`, `error` |
+| `receivers` | none | `receivers`, each with `receiver`, `pool`, `status`, `in_flight`, `capacity`, `gated`, `last_advertised` and `profiles` |
+| `submit` | `prompt`, `agent`, `model`, `selector`, `git`, `continue`, `inputs`, `credentials`, `outputs`, `start_by`, `end_by`, `wait` | `run`, `pool`, `action`, `next`, `unsupplied`, `skipped_hidden`, `result`, `error` |
 | `status` | `id`, optional | `runs`, `skipped` |
-| `result` | `id` | `id`, `state`, `model`, `retry_after`, `message`, `reply`, `artifacts`, `outputs`, `not_recorded`, `not_returned`, `fetched_ref`, `not_fetched`, `redacted`, `skipped`, `runs` |
-| `cancel` | `id` | `id`, `cancel`, `skipped` |
-| `events` | `id` | `id`, `events`, `chunks`, `redacted`, `skipped` |
-| `logs` | `id`, `offset`, `limit` | `id`, `attempt`, `total`, `next_offset`, `lines`, `redacted`, `skipped` |
+| `result` | `id` | `run`, `state`, `model`, `retry_after`, `message`, `reply`, `artifacts`, `outputs`, `not_recorded`, `not_returned`, `fetched_ref`, `not_fetched`, `redacted`, `skipped`, `runs` |
+| `cancel` | `id` | `run`, `action`, `skipped` |
+| `events` | `id` | `run`, `events`, `chunks`, `redacted`, `skipped` |
+| `logs` | `id`, `offset`, `limit` | `run`, `attempt`, `total`, `next_offset`, `lines`, `redacted`, `skipped` |
 
-- `submit` returns `command`, the shell command that waits for
-  the run and prints its reply, `wherry result <id>`, with
+Each result names a run `run` and a receiver `receiver`; the inputs keep `id`
+for the run. The `wherry host` commands' `--format json` prints these results
+([Commands](commands.md#wherry-host-receivers)), with two differences on
+`wherry host result`: it never sets `retry_after`, and `message` holds the whole
+reply.
+
+- `submit` returns `action`, `submitted`, and `next`, one hint
+  `{"command": "wherry result <id>"}`: the shell command that waits for
+  the run and prints its reply, with
   `--config-file` and the server's absolute configuration path when the
   server was started with one or with `WHERRY_CONFIG` set.
 - `submit` requires `prompt`: the text, or `@<file>` for the contents of a
@@ -88,7 +95,7 @@ The defaults are `10m` and `2h`.
 - `status` returns the latest verified state of a run without
   waiting. `runs` holds one entry for the run `id` names, or,
   without `id`, one per run `wherry status` lists, latest update first.
-  Each entry is `{id, pool, state, model, message, updated, redacted, replaced_by}`,
+  Each entry is `{run, pool, state, model, message, updated, redacted, replaced_by}`,
   with `model` the run's placement's model, when it has one. The
   state is `TASK_STATE_SUBMITTED` until a receiver reports one. For a run
   this host submitted whose `task_started_by` passed with no status from a
@@ -96,7 +103,7 @@ The defaults are `10m` and `2h`.
   `not started by task_started_by (<time>): no receiver claimed the task; now: <reason>`.
   Before then, while no receiver has reported a status, `message` is the
   run's [waiting reason](commands.md#why-a-run-waits), such as
-  `queued: claude on nomad-1 1/1 in use`, recomputed from the receivers' live
+  `queued: claude on nomad-1 1/1 in flight`, recomputed from the receivers' live
   advertisements at each call. After `cancel`, and until a receiver reports
   a status, `message` adds
   `cancel requested <time>; applies when a receiver claims the task`,
@@ -110,7 +117,7 @@ The defaults are `10m` and `2h`.
   offer. A receiver's `capacity` and `in_flight` are totals over its
   profiles. A profile claims one task per replica, so a profile at
   `in_flight` equal to `replicas` is full whatever its receiver's totals.
-- `cancel` returns `cancel` `requested` and `id`, the run cancelled: for a
+- `cancel` returns `action` `requested` and `run`, the run cancelled: for a
   run resubmitted after it lost its pool key, the last replacement. The
   cancel applies when a receiver holds or claims the run.
 - `result` waits up to 45 seconds for the run to end;
@@ -119,7 +126,7 @@ The defaults are `10m` and `2h`.
   `task_started_by` never started: its pool key was lost. `result` resubmits
   it under a new run ID and follows each replacement, as `wherry result` does.
   `runs` then lists every run it followed, the run whose outcome it returns
-  last, and `outputs` are that run's. `id` stays the run the call named. A
+  last, and `outputs` are that run's. `run` stays the run the call named. A
   resubmission that fails, for example on a suspended pool, fails the call.
 - `status`, `result`, `events` and `logs` show each redaction marker as
   `wherry status` and `wherry result` print it, and `redacted` maps each name
@@ -182,7 +189,7 @@ transcript; `logs` pages it.
 
 | Field | Content |
 | --- | --- |
-| `id` | the run the call named |
+| `run` | the run the call named |
 | `state` | the run's state |
 | `model` | the run's placement's model, when it has one |
 | `retry_after` | 5, while the run is unfinished and within its bound |
@@ -217,9 +224,9 @@ error text from the bus, the broker or the host key.
 
 Set submit's `wait` to `true` only for runs expected to finish within 45 seconds;
 otherwise call `result`. Omitted or false returns the submission alone.
-`command` is always present, to collect later; it is not needed when `result`
+`next` is always present, to collect later; it is not needed when `result`
 is final. With `wait: true`, the reply is nested under `result`, including
-`retry_after` while unfinished. Its `id` is the submitted run and `runs` lists
+`retry_after` while unfinished. Its `run` is the submitted run and `runs` lists
 any replacements followed.
 
 Publishing is not cut short. The time spent preparing and publishing the task
@@ -227,7 +234,7 @@ reduces the 45 second waiting budget. When none remains, submit returns the
 latest status without waiting. Output collection after completion is outside
 that budget. Progress starts after publish when there is a run ID.
 
-A failure after successful publication returns `id`, `pool`, `command` and a
+A failure after successful publication returns `run`, `pool`, `action`, `next` and a
 sanitised `error` object with `code` and `message`, without `result`. A response
 lost to transport cancellation loses the ID as any tool response would;
 `status` lists this host's runs.
