@@ -68,7 +68,7 @@
 
 - name: Wait for operator authentication
   ansible.builtin.command:
-    argv: [wherry, operator, list, tenants, --dir, "{{ wherry_operator_dir }}"]
+    argv: [wherry, operator, list, tenants, --format, json, --dir, "{{ wherry_operator_dir }}"]
   register: __wherry_operator_ready
   until: __wherry_operator_ready.rc == 0
   retries: 30
@@ -77,14 +77,14 @@
   changed_when: false
   when: __wherry_operator_queryable
 
+# A tenant name cannot return, so an ended tenant, which the list omits, fails the add.
 - name: Create the tenant
   ansible.builtin.command:
     argv: [wherry, operator, add, --tenant, "{{ wherry_operator_tenant }}", --dir, "{{ wherry_operator_dir }}"]
-  register: __wherry_operator_tenant_add
-  changed_when: __wherry_operator_tenant_add.rc == 0
-  failed_when: >-
-    __wherry_operator_tenant_add.rc != 0 and
-    'tenant exists; a tenant name cannot return' not in (__wherry_operator_tenant_add.stdout ~ __wherry_operator_tenant_add.stderr)
+  changed_when: true
+  when: >-
+    __wherry_operator_ready is skipped or
+    wherry_operator_tenant not in ((__wherry_operator_ready.stdout | from_json).tenants | map(attribute='tenant'))
 
 - name: Create the pool record directory
   ansible.builtin.file:
@@ -154,13 +154,24 @@
 
 - name: Entitle the tenant to each pool
   ansible.builtin.command:
-    argv: [wherry, operator, allow, --tenant, "{{ wherry_operator_tenant }}", --pool, "{{ item.name }}", --dir, "{{ wherry_operator_dir }}"]
+    argv:
+      - wherry
+      - operator
+      - allow
+      - --tenant
+      - "{{ wherry_operator_tenant }}"
+      - --pool
+      - "{{ item.name }}"
+      - --format
+      - json
+      - --dir
+      - "{{ wherry_operator_dir }}"
   loop: "{{ __wherry_operator_pools }}"
   loop_control:
     label: "{{ item.name }}"
   when: not ansible_check_mode
   register: __wherry_operator_entitlement
-  changed_when: "'already entitled' not in __wherry_operator_entitlement.stdout"
+  changed_when: (__wherry_operator_entitlement.stdout | from_json).action != 'unchanged'
 
 - name: Start the changed receiver list
   ansible.builtin.set_fact:

@@ -1353,7 +1353,7 @@ the line [`suspend`](#wherry-operator-suspend) shows.
 ### `wherry receiver rotate`
 
 ```sh
-wherry receiver rotate --key [--config-file <file>]
+wherry receiver rotate --key [--config-file <file>] [--format json|yaml]
 ```
 
 Replaces the receiver's signing key while the receiver is stopped. It reads
@@ -1371,8 +1371,16 @@ rotate key` and Kafka's error. Otherwise it settles a leftover `signing.key.next
 the new key to `signing.key.next`, publishes a `rotate`
 [key record](a2a-extension-v1.md#key-records) signed by the old and new keys
 to the receiver's key topic, renames the file over `signing.key` as
-[`wherry host rotate --key`](#wherry-host-rotate) does, and prints
-`old_key_id=<id> new_key_id=<id>`. The procedure is stop, rotate, start:
+[`wherry host rotate --key`](#wherry-host-rotate) does, and prints the new
+key's ID as the action line and the old key's ID under it:
+
+```text
+key_id=<new key id> rotated
+  old_key_id: <old key id>
+```
+
+With `--format json` it prints `{"key_id": "<new key id>", "old_key_id": "<old key id>", "action": "rotated"}`
+(published unstable). The procedure is stop, rotate, start:
 [Rotate a receiver key](operations-receivers.md#rotate-a-receiver-key).
 
 ### Plugins
@@ -2527,9 +2535,16 @@ logs Go's x509 error alone; a restart rereads the bundle.
 
 ### `wherry version`
 
+```sh
+wherry version [--format json|yaml]
+```
+
 Prints the binary's release as `version=<release>` and its commit as
 `revision=<commit>`, each on its own line. A release build's release is its
 git tag, such as `v<version>`. A build from an untagged commit prints a Go
 pseudo-version, and a build without git information prints `(devel)` and an
 empty revision. A build from a working tree with uncommitted changes adds
-`modified=true`. It takes no flags and reads no configuration.
+`modified=true`. It reads no configuration. With `--format json` it prints
+`{"version": "<release>", "revision": "<commit>", "modified": <bool>}`, with
+`modified` always present (published unstable); scripts that guard on the
+release keep reading the `version=` line, which older releases also print.

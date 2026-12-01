@@ -12,7 +12,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -63,30 +62,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	case "dev":
 		return runDev(args[1:], stdout, stderr)
 	case "version":
-		if len(args) == 2 && slices.Contains([]string{"-h", "-help", "--help"}, args[1]) {
-			fmt.Fprintln(stderr, "usage: wherry version")
-			return flag.ErrHelp
-		}
-		if len(args) != 1 {
-			return errors.New("usage: wherry version")
-		}
-		version, revision, modified := "(devel)", "", false
-		if info, ok := debug.ReadBuildInfo(); ok {
-			version = info.Main.Version
-			for _, setting := range info.Settings {
-				switch setting.Key {
-				case "vcs.revision":
-					revision = setting.Value
-				case "vcs.modified":
-					modified = setting.Value == "true"
-				}
-			}
-		}
-		fmt.Fprintf(stdout, "version=%s\nrevision=%s\n", version, revision)
-		if modified {
-			fmt.Fprintln(stdout, "modified=true")
-		}
-		return nil
+		return runVersion(args[1:], stdout, stderr)
 	}
 	if command, ok := dayToDay[args[0]]; ok {
 		return command(context.Background(), nil, args[1:], stdout, stderr)

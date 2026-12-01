@@ -94,14 +94,16 @@ builds.
 wherry host submit --prompt "List the files in your input directory."
 ```
 
-It prints one line:
+It prints the run and its pool:
 
 ```text
-run_id=run-<32 hex> pool=dev
+run=run-<32 hex> submitted
+  pool: dev
 ```
 
-Copy the run ID, the value after `run_id=`.
-The line ends with `unsupplied=<names>` when the agent has optional credentials the host could not resolve.
+Copy the run ID, the value after `run=`.
+A `Warning: unsupplied credentials: <names>` line on standard error names the agent's optional credentials the host
+could not resolve.
 Each harness runs its own default model.
 
 ### 5. Wait and check

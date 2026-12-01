@@ -332,7 +332,7 @@ func TestReceiverRotateKey(t *testing.T) {
 	if len(records) != 2 || !state.Current.Equal(next.Public()) || len(state.Retired) != 1 || !state.Retired[0].Key.Equal(key.Public()) {
 		t.Fatalf("key topic of %d records; want a registration and a rotation to the state directory's key", len(records))
 	}
-	if want := "old_key_id=" + keyID(key) + " new_key_id=" + keyID(next) + "\n"; out != want {
+	if want := "key_id=" + keyID(next) + " rotated\n  old_key_id: " + keyID(key) + "\n"; out != want {
 		t.Fatalf("rotate printed %q; want %q", out, want)
 	}
 	noNextKey(t, keyPath)
