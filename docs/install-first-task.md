@@ -11,13 +11,15 @@ Submit a task:
 wherry host submit --prompt "Reply with exactly: wherry is working"
 ```
 
-It prints one line:
+It prints the run and its pool:
 
 ```text
-run_id=run-<32 hex> pool=acme-agents
+run=run-<32 hex> submitted
+  pool: acme-agents
 ```
 
-Copy the run ID, the value after `run_id=`.
+Copy the run ID, the value after `run=`.
+A script reads it with `wherry host submit --format json ... | jq -r .run`.
 
 The run needs nothing more from your laptop.
 You can close the lid.
@@ -30,9 +32,15 @@ Run `wherry host result` with the run ID:
 wherry host result <run-id>
 ```
 
-It prints the reply:
+It prints the run's state, then the reply last:
 
 ```text
+Key    Value
+---    -----
+run    run-<32 hex>
+state  task_state_completed
+model  <model>
+
 wherry is working
 ```
 
@@ -42,7 +50,7 @@ To follow the transcript while the run goes, run `wherry host logs <run-id> --fo
 
 ## Check that it worked
 
-- `wherry host submit` prints `run_id=run-<32 hex> pool=acme-agents`.
+- `wherry host submit` prints `run=run-<32 hex> submitted`.
 - `wherry host result` prints `wherry is working` and exits 0.
 
 If `wherry host submit` refuses with `auth required`, the shell that ran it has no `CLAUDE_CODE_OAUTH_TOKEN`.

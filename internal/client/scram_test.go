@@ -174,9 +174,9 @@ func TestHostLockOrdersTwoProcessesFiling(t *testing.T) {
 	first, second := h.process(t), h.process(t)
 	reached, resume := pauseAt(t, "read")
 	done := make(chan error, 2)
-	go func() { done <- first.RotateSCRAM(context.Background(), io.Discard) }()
+	go func() { done <- first.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
 	<-reached
-	go func() { done <- second.RotateSCRAM(context.Background(), io.Discard) }()
+	go func() { done <- second.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
 	time.Sleep(100 * time.Millisecond)
 	if h.next(t) != "" {
 		t.Fatal("a second process wrote scram.next while the first held the host lock")
@@ -200,7 +200,7 @@ func TestHostLockOrdersTwoProcessesFiling(t *testing.T) {
 func TestHostLockKeepsARequestFiledAfterAVoidRead(t *testing.T) {
 	h := newHostFiles(t)
 	first, second := h.process(t), h.process(t)
-	if err := first.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := first.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.service.RejectRequest(context.Background(), h.next(t), io.Discard); err != nil {
@@ -208,9 +208,9 @@ func TestHostLockKeepsARequestFiledAfterAVoidRead(t *testing.T) {
 	}
 	reached, resume := pauseAt(t, "read")
 	done := make(chan error, 2)
-	go func() { done <- first.syncSCRAM(context.Background(), false, io.Discard) }()
+	go func() { done <- first.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}) }()
 	<-reached
-	go func() { done <- second.RotateSCRAM(context.Background(), io.Discard) }()
+	go func() { done <- second.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
 	time.Sleep(100 * time.Millisecond)
 	resume()
 	for range 2 {
@@ -235,19 +235,19 @@ func TestHostRowReadsUnderTheLock(t *testing.T) {
 	first, other := h.process(t), h.process(t)
 	reached, resume := pauseAt(t, "lock")
 	done := make(chan error, 1)
-	go func() { done <- first.syncSCRAM(context.Background(), false, io.Discard) }()
+	go func() { done <- first.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}) }()
 	<-reached
 	scramStep = func(string) {}
-	if err := other.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := other.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.syncSCRAM(context.Background(), false, io.Discard); err != nil {
+	if err := other.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := other.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	filed := h.next(t)
@@ -280,8 +280,8 @@ func TestHostRowReadIsBounded(t *testing.T) {
 	})
 	bundle, _ := os.ReadFile(h.config.Bundle)
 	done := make(chan error, 1)
-	go func() { done <- second.RotateSCRAM(context.Background(), io.Discard) }()
-	err := first.RotateSCRAM(context.Background(), io.Discard)
+	go func() { done <- second.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
+	err := first.RotateSCRAM(context.Background(), func(SCRAMEvent) {})
 	if err == nil || err.Error() != "could not read wherry.operator within 500ms; nothing was changed" {
 		t.Fatalf("a row whose read hangs = %v", err)
 	}
@@ -298,7 +298,7 @@ func TestHostRowReadIsBounded(t *testing.T) {
 func TestConnectReadsSCRAMNextBeforeTheBundle(t *testing.T) {
 	h := newHostFiles(t)
 	writer := h.process(t)
-	if err := writer.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := writer.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
@@ -363,7 +363,7 @@ func TestPromotionStoppedBetweenItsWritesKeepsThePassword(t *testing.T) {
 		t.Fatalf("broker settings: %v %v", err, responses)
 	}
 	writer := h.process(t)
-	if err := writer.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := writer.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	approved, err := readSCRAMNext(h.config.Bundle)
@@ -386,7 +386,7 @@ func TestPromotionStoppedBetweenItsWritesKeepsThePassword(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { scramStep = func(string) {} })
-	if err := writer.syncSCRAM(context.Background(), false, io.Discard); err != nil {
+	if err := writer.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	if !stopped {

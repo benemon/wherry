@@ -30,8 +30,8 @@ func TestWaitPrintsTheReplyAndOutputs(t *testing.T) {
 	if err := runWait(b.ctx, b.client, []string{runID, "--outputs-dir", dir, "--timeout", "5s"}, &stdout, &stderr); err != nil {
 		t.Fatalf("wait: %v", err)
 	}
-	want := "output=report.md path=" + filepath.Join(dir, "report.md") + " sha256=" + hashOf("# Report\n") + " size=9\ndone\n"
-	if stdout.String() != want || stderr.String() != "output notes.md not returned: missing\n" {
+	want := "\nOUTPUT     PATH" + strings.Repeat(" ", len(filepath.Join(dir, "report.md"))-2) + "SIZE\nreport.md  " + filepath.Join(dir, "report.md") + "  9\n\ndone\n"
+	if !strings.HasSuffix(stdout.String(), want) || keyValues(stdout.String())["state"] != "task_state_completed" || stderr.String() != "Warning: output notes.md not returned: missing\n" {
 		t.Fatalf("stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Name() != "report.md" {
@@ -52,7 +52,7 @@ func TestWaitExitCodes(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			err := runWait(b.ctx, b.client, []string{runID, "--timeout", "5s"}, &stdout, &stderr)
 			if code := 0; err != nil {
-				if code = exitCode(err); code != want || err.Error() != "run ended in "+string(state) {
+				if code = exitCode(err); code != want || err.Error() != "run ended in "+strings.ToLower(string(state)) {
 					t.Fatalf("wait = %v, exit %d; want %d", err, code, want)
 				}
 			} else if want != 0 {
@@ -100,7 +100,7 @@ func TestWaitDoesNotStream(t *testing.T) {
 	if err := <-waited; err != nil {
 		t.Fatalf("wait: %v; stderr %s", err, stderr.String())
 	}
-	if stdout.String() != "done\n" {
+	if replyText(stdout.String()) != "done\n" {
 		t.Fatalf("stdout %q, want the reply alone", stdout.String())
 	}
 }

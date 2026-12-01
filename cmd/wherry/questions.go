@@ -47,17 +47,6 @@ var promptsEligible = func(out io.Writer) bool {
 	return ok && term.IsTerminal(int(f.Fd())) && os.Getenv("TERM") != "dumb"
 }
 
-func sameTerminal(a, b io.Writer) bool {
-	aFile, aOK := a.(*os.File)
-	bFile, bOK := b.(*os.File)
-	if !aOK || !bOK || !term.IsTerminal(int(aFile.Fd())) || !term.IsTerminal(int(bFile.Fd())) {
-		return false
-	}
-	aInfo, aErr := aFile.Stat()
-	bInfo, bErr := bFile.Stat()
-	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
-}
-
 var errInterrupted = errors.New("interrupted")
 
 type presentationError struct{ cause error }

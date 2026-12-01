@@ -49,8 +49,8 @@ func TestWaitPrintsTheWholeReply(t *testing.T) {
 		cut                          bool
 	}{
 		{name: "whole", chunks: reply, stdout: reply},
-		{name: "cut", chunks: reply, stdout: reply, cut: true, stderr: "reply cut at the pool's reply limit\n"},
-		{name: "rejected", chunks: reply[:wire.OutputChunk] + " the END", stdout: reply[:wire.MaxText], stderr: "reply rejected by this host: size or hash mismatch; printed its preview\n"},
+		{name: "cut", chunks: reply, stdout: reply, cut: true, stderr: "Warning: reply cut at the pool's limit\n"},
+		{name: "rejected", chunks: reply[:wire.OutputChunk] + " the END", stdout: reply[:wire.MaxText], stderr: "Warning: reply rejected by this host: size or hash mismatch; printed its preview\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			b, runID := replyRun(t, reply, test.chunks, reply, test.cut)
@@ -58,8 +58,8 @@ func TestWaitPrintsTheWholeReply(t *testing.T) {
 			if err := runWait(b.ctx, b.client, []string{runID, "--outputs-dir", t.TempDir(), "--timeout", "5s"}, &stdout, &stderr); err != nil {
 				t.Fatalf("wait: %v", err)
 			}
-			if want := test.stdout + "\n"; stdout.String() != want || stderr.String() != test.stderr {
-				t.Fatalf("wait printed %d bytes starting %.40q, stderr %q; want %d bytes and %q", stdout.Len(), stdout.String(), stderr.String(), len(want), test.stderr)
+			if want := test.stdout + "\n"; replyText(stdout.String()) != want || stderr.String() != test.stderr {
+				t.Fatalf("wait printed %d bytes ending %.40q, stderr %q; want the reply's %d bytes last and %q", stdout.Len(), stdout.String()[max(stdout.Len()-40, 0):], stderr.String(), len(want), test.stderr)
 			}
 		})
 	}

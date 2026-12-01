@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,28 @@ func (h initHost) init(t *testing.T, args ...string) (string, string) {
 		t.Fatalf("host init: %v\n%s", err, prompts.String())
 	}
 	return stdout.String(), prompts.String()
+}
+
+// keyIDOf is the key ID host init's first line, key_id=<id> registered, names.
+func keyIDOf(t *testing.T, stdout string) string {
+	t.Helper()
+	line, _, _ := strings.Cut(stdout, "\n")
+	id, ok := strings.CutPrefix(line, "key_id=")
+	id, verb, _ := strings.Cut(id, " ")
+	if !ok || verb != "registered" {
+		t.Fatalf("host init printed %q; want key_id=<id> registered first", stdout)
+	}
+	return id
+}
+
+// hasRow reports whether text holds a line whose whitespace-separated fields are want.
+func hasRow(text string, want ...string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if slices.Equal(strings.Fields(line), want) {
+			return true
+		}
+	}
+	return false
 }
 
 // written is the config init wrote, as written.
@@ -158,17 +181,18 @@ func TestHostInitWithoutATerminal(t *testing.T) {
 	h := newInitHost(t, map[string]operator.Terms{"pool-a": terms})
 	noTerminal(t)
 	stdout, prompts := h.init(t, h.bundle)
-	h.registered(t, strings.TrimSpace(stdout))
+	h.registered(t, keyIDOf(t, stdout))
 	for _, asked := range []string{"Source for", "found MODEL_API_KEY", "Git URL prefix", "Credential holding"} {
 		if strings.Contains(prompts, asked) {
 			t.Errorf("init without a terminal printed\n%s\nwant nothing asked", prompts)
 		}
 	}
 	// MODEL_API_KEY is set, but no catalog entry reads it, so the agent is not ready until the configuration names a source.
-	for _, want := range []string{"pool pool-a agent claude: not ready; credential model (MODEL_API_KEY) has no source; or add to " + h.config + ": credentials: {model: {command: [your-secret-tool, get, <name>]}}\n", "git host git.example.test", "storage of pool pool-a"} {
-		if !strings.Contains(prompts, want) {
-			t.Errorf("init without a terminal printed\n%s\nwant %q listed", prompts, want)
-		}
+	if !hasRow(stdout, "pool-a", "claude", "false", "model", "env:MODEL_API_KEY", "-", "missing") || !strings.Contains(stdout, "  config: "+h.config+"\n") {
+		t.Errorf("init without a terminal printed\n%s\nwant the config and model's row, missing", stdout)
+	}
+	if want := "Warning: git_host=git.example.test has no source\nWarning: storage=pool-a has no source\n"; !strings.HasSuffix(prompts, want) {
+		t.Errorf("init without a terminal printed\n%s\nwant %q last", prompts, want)
 	}
 	if strings.Contains(prompts, "model-key-value") {
 		t.Fatal("init printed the variable's value")
@@ -196,11 +220,11 @@ func TestHostInitWithoutAnEntitlement(t *testing.T) {
 	h := newInitHost(t, nil)
 	noTerminal(t)
 	stdout, prompts := h.init(t, h.bundle)
-	h.registered(t, strings.TrimSpace(stdout))
+	h.registered(t, keyIDOf(t, stdout))
 	if _, err := operator.ReadBundle(filepath.Join(h.dir, "bundle.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(prompts, "entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>") {
+	if !strings.Contains(prompts, "Warning: this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>") {
 		t.Fatalf("init printed\n%s\nwant it told to run again once entitled", prompts)
 	}
 }
@@ -234,10 +258,10 @@ func TestHostInitKeepsConfigurationsApart(t *testing.T) {
 	t.Setenv("WHERRY_CONFIG", b)
 	keyB, _ := h.init(t, bundleB)
 	t.Setenv("WHERRY_CONFIG", "")
-	if strings.TrimSpace(keyA) == strings.TrimSpace(keyB) {
-		t.Fatalf("both configurations registered key %s; want a key each", strings.TrimSpace(keyA))
+	if keyIDOf(t, keyA) == keyIDOf(t, keyB) {
+		t.Fatalf("both configurations registered key %s; want a key each", keyIDOf(t, keyA))
 	}
-	for _, c := range []struct{ path, host, keyID string }{{a, "host-a", strings.TrimSpace(keyA)}, {b, "host-b", strings.TrimSpace(keyB)}} {
+	for _, c := range []struct{ path, host, keyID string }{{a, "host-a", keyIDOf(t, keyA)}, {b, "host-b", keyIDOf(t, keyB)}} {
 		bundle, err := operator.ReadBundle(c.path + ".bundle.yaml")
 		if err != nil || bundle.Principal != operator.TenantPrincipal("tenant-a", c.host) {
 			t.Fatalf("%s.bundle.yaml holds %+v, %v; want %s's bundle", c.path, bundle, err, c.host)
@@ -263,8 +287,8 @@ func TestHostInitDefaultPathKeepsItsFiles(t *testing.T) {
 	bundleB := h.addHost(t, "host-b")
 	noTerminal(t)
 	t.Chdir(h.dir)
-	keyID, _ := h.init(t, h.bundle, "--config-file", "config.yaml")
-	h.registered(t, strings.TrimSpace(keyID))
+	stdout, _ := h.init(t, h.bundle, "--config-file", "config.yaml")
+	h.registered(t, keyIDOf(t, stdout))
 	if _, err := operator.ReadBundle(filepath.Join(h.dir, "bundle.yaml")); err != nil {
 		t.Fatal(err)
 	}
@@ -272,8 +296,8 @@ func TestHostInitDefaultPathKeepsItsFiles(t *testing.T) {
 	if err := os.Symlink(h.config, link); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := h.init(t, "--config-file", link); again != keyID {
-		t.Fatalf("init through a symlink registered %s; want the host's key %s kept", strings.TrimSpace(again), strings.TrimSpace(keyID))
+	if again, _ := h.init(t, "--config-file", link); keyIDOf(t, again) != keyIDOf(t, stdout) {
+		t.Fatalf("init through a symlink registered %s; want the host's key %s kept", keyIDOf(t, again), keyIDOf(t, stdout))
 	}
 	for _, stray := range []string{filepath.Join(h.dir, "config.yaml.host.key"), filepath.Join(h.dir, "config.yaml.bundle.yaml"), link + ".host.key", link + ".bundle.yaml"} {
 		absent(t, stray)
@@ -284,7 +308,7 @@ func TestHostInitDefaultPathKeepsItsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyB, _ := h.init(t, bundleB, "--config-file", own)
-	h.registeredAt(t, "host-b", keyPath, strings.TrimSpace(keyB))
+	h.registeredAt(t, "host-b", keyPath, keyIDOf(t, keyB))
 	absent(t, own+".host.key")
 	var config busclient.Config
 	if err := readYAML(own, &config); err != nil || config.HostKey != keyPath || config.Bundle != own+".bundle.yaml" {
@@ -305,7 +329,7 @@ func TestHostInitKeepsAnExplicitBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyID, _ := h.init(t, h.bundle, "--config-file", own)
-	h.registeredAt(t, "host-a", own+".host.key", strings.TrimSpace(keyID))
+	h.registeredAt(t, "host-a", own+".host.key", keyIDOf(t, keyID))
 	if contents, err := operator.ReadBundle(bundle); err != nil || contents.Principal != operator.TenantPrincipal("tenant-a", "host-a") {
 		t.Fatalf("%s holds %+v, %v; want host-a's bundle copied to the bundle the configuration names", bundle, contents, err)
 	}
@@ -314,8 +338,8 @@ func TestHostInitKeepsAnExplicitBundle(t *testing.T) {
 	if err := readYAML(own, &config); err != nil || config.Bundle != "~/bundles/mine.bundle" {
 		t.Fatalf("%s holds %+v, %v; want bundle kept as written", own, config, err)
 	}
-	if again, _ := h.init(t, h.bundle, "--config-file", own); again != keyID {
-		t.Fatalf("rerun registered %s; want the host's key %s kept", strings.TrimSpace(again), strings.TrimSpace(keyID))
+	if again, _ := h.init(t, h.bundle, "--config-file", own); keyIDOf(t, again) != keyIDOf(t, keyID) {
+		t.Fatalf("rerun registered %s; want the host's key %s kept", keyIDOf(t, again), keyIDOf(t, keyID))
 	}
 	other, taken := filepath.Join(dir, "other.yaml"), filepath.Join(dir, "taken")
 	if err := os.Mkdir(taken, 0o700); err != nil {
@@ -380,8 +404,8 @@ func TestHostInitRefusesADanglingLinkAtADerivedPath(t *testing.T) {
 	if err := os.Symlink(moved, a+".host.key"); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := h.init(t, "--config-file", a); again != keyID {
-		t.Fatalf("rerun through a link to the host key registered %s; want the host's key %s kept", strings.TrimSpace(again), strings.TrimSpace(keyID))
+	if again, _ := h.init(t, "--config-file", a); keyIDOf(t, again) != keyIDOf(t, keyID) {
+		t.Fatalf("rerun through a link to the host key registered %s; want the host's key %s kept", keyIDOf(t, again), keyIDOf(t, keyID))
 	}
 }
 
@@ -397,7 +421,7 @@ func TestHostInitKeepsItsIdentityThroughALinkToTheDefaultPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyID, _ := h.init(t, h.bundle, "--config-file", alias)
-	h.registeredAt(t, "host-a", alias+".host.key", strings.TrimSpace(keyID))
+	h.registeredAt(t, "host-a", alias+".host.key", keyIDOf(t, keyID))
 	absent(t, filepath.Join(h.dir, "host.key"))
 	absent(t, filepath.Join(h.dir, "bundle.yaml"))
 	if _, err := operator.ReadBundle(alias + ".bundle.yaml"); err != nil {
@@ -414,8 +438,8 @@ func TestHostInitKeepsItsIdentityThroughALinkToTheDefaultPath(t *testing.T) {
 		if config.HostKey != alias+".host.key" || config.StateDir != alias+".state" {
 			t.Fatalf("LoadConfig(%s) = host_key %s, state_dir %s; want the files beside %s", path, config.HostKey, config.StateDir, alias)
 		}
-		if again, _ := h.init(t, "--config-file", path); again != keyID {
-			t.Fatalf("rerun through %s registered %s; want the host's key %s kept", path, strings.TrimSpace(again), strings.TrimSpace(keyID))
+		if again, _ := h.init(t, "--config-file", path); keyIDOf(t, again) != keyIDOf(t, keyID) {
+			t.Fatalf("rerun through %s registered %s; want the host's key %s kept", path, keyIDOf(t, again), keyIDOf(t, keyID))
 		}
 	}
 	absent(t, filepath.Join(h.dir, "host.key"))
@@ -531,10 +555,10 @@ func TestHostInitRefusesAnotherConfigurationsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyID, _ := h.init(t, h.bundle, "--config-file", a)
-	h.registeredAt(t, "host-a", foreign, strings.TrimSpace(keyID))
+	h.registeredAt(t, "host-a", foreign, keyIDOf(t, keyID))
 	for _, args := range [][]string{{h.bundle, "--config-file", a}, {"--config-file", a}} {
-		if again, _ := h.init(t, args...); again != keyID {
-			t.Fatalf("rerun %v registered %s; want the host's key %s kept", args, strings.TrimSpace(again), strings.TrimSpace(keyID))
+		if again, _ := h.init(t, args...); keyIDOf(t, again) != keyIDOf(t, keyID) {
+			t.Fatalf("rerun %v registered %s; want the host's key %s kept", args, keyIDOf(t, again), keyIDOf(t, keyID))
 		}
 	}
 }
@@ -563,7 +587,7 @@ func TestHostInitAsksNothingForACatalogVariable(t *testing.T) {
 	// Questions come by name: deploy-key, Skip; then model, Environment variable and the found MODEL_API_KEY.
 	scriptForms(t, keys(down+down+down+"\r"), keys("\r"), keys("\r"))
 	stdout, out := h.init(t, h.bundle)
-	h.registered(t, strings.TrimSpace(stdout))
+	h.registered(t, keyIDOf(t, stdout))
 	if credentials := h.written(t).Credentials; len(credentials) != 1 || credentials["model"].Env != "MODEL_API_KEY" {
 		t.Fatalf("written credentials %+v; want model's source alone, none for the catalog variable", credentials)
 	}
@@ -572,13 +596,21 @@ func TestHostInitAsksNothingForACatalogVariable(t *testing.T) {
 			t.Errorf("init asked for the catalog variable's credential:\n%s", out)
 		}
 	}
-	for _, want := range []string{"? model  Environment variable MODEL_API_KEY", "? deploy-key (optional)  Skipped",
-		"pool pool-a agent claude: ready; anthropic-api-key from ANTHROPIC_API_KEY; model from env MODEL_API_KEY; deploy-key (optional), no source"} {
+	for _, want := range []string{"? model  Environment variable MODEL_API_KEY", "? deploy-key (optional)  Skipped"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("init printed\n%s\nwant %q", out, want)
 		}
 	}
-	if strings.Contains(out, "anthropic-key-value") || strings.Contains(out, "model-key-value") {
+	for _, want := range [][]string{
+		{"pool-a", "claude", "true", "anthropic-api-key", "env:ANTHROPIC_API_KEY", "variable", "ready"},
+		{"pool-a", "claude", "true", "model", "env:MODEL_API_KEY", "env", "ready"},
+		{"pool-a", "claude", "true", "deploy-key", "file:id_ed25519", "-", "missing"},
+	} {
+		if !hasRow(stdout, want...) {
+			t.Errorf("init printed\n%s\nwant the row %q", stdout, want)
+		}
+	}
+	if strings.Contains(stdout+out, "anthropic-key-value") || strings.Contains(stdout+out, "model-key-value") {
 		t.Fatal("init printed a variable's value")
 	}
 }
@@ -590,27 +622,28 @@ func TestHostInitReportsACatalogAgentsVariables(t *testing.T) {
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "google"}}, DefaultAgent: "google", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 10}
 	h := newInitHost(t, map[string]operator.Terms{"pool-a": terms})
 	noTerminal(t)
-	_, prompts := h.init(t, h.bundle)
-	want := "pool pool-a agent google: not ready; set one of GOOGLE_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, GEMINI_API_KEY where submits run (https://ai.google.dev/gemini-api/docs/models); or add to " +
-		h.config + ": credentials: {google-api-key: {command: [your-secret-tool, get, <name>]}}\n"
-	if !strings.Contains(prompts, want) {
-		t.Fatalf("init printed\n%s\nwant %q", prompts, want)
+	stdout, prompts := h.init(t, h.bundle)
+	for _, variable := range []string{"GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"} {
+		name := strings.ReplaceAll(strings.ToLower(variable), "_", "-")
+		if !hasRow(stdout, "pool-a", "google", "false", name, "env:"+variable, "variable", "missing") {
+			t.Errorf("init printed\n%s\nwant %s's row, missing", stdout, name)
+		}
 	}
-	if strings.Contains(prompts, "op://") || strings.Contains(prompts, "op, read") {
-		t.Fatalf("init printed\n%s\nwant a vendor-neutral example command", prompts)
+	if want := "\n  doc: " + docURL(credentialSources) + "\n"; !strings.HasSuffix(stdout, want) {
+		t.Fatalf("init printed\n%s\nwant %q last", stdout, want)
 	}
-	if strings.Contains(prompts, "has no source for") {
+	if strings.Contains(prompts, "has no source") {
 		t.Fatalf("init printed\n%s\nwant no missing list for the catalog variables", prompts)
 	}
 	t.Setenv("GEMINI_API_KEY", "gemini-key-value")
-	_, prompts = h.init(t, h.bundle)
-	if want := "pool pool-a agent google: ready; google-api-key (optional), GOOGLE_API_KEY unset; google-generative-ai-api-key (optional), GOOGLE_GENERATIVE_AI_API_KEY unset; gemini-api-key (optional) from GEMINI_API_KEY\n"; !strings.Contains(prompts, want) {
-		t.Fatalf("init printed\n%s\nwant %q", prompts, want)
+	stdout, _ = h.init(t, h.bundle)
+	if !hasRow(stdout, "pool-a", "google", "true", "gemini-api-key", "env:GEMINI_API_KEY", "variable", "ready") || strings.Contains(stdout, "doc:") {
+		t.Fatalf("init printed\n%s\nwant google ready from GEMINI_API_KEY and no doc", stdout)
 	}
 	if credentials := h.written(t).Credentials; len(credentials) != 0 {
 		t.Fatalf("written credentials %+v; want none for a detected variable", credentials)
 	}
-	if strings.Contains(prompts, "gemini-key-value") {
+	if strings.Contains(stdout, "gemini-key-value") {
 		t.Fatal("init printed the variable's value")
 	}
 }
@@ -623,20 +656,19 @@ func TestHostInitNamesTheExplicitSourcesVariableOverTheCatalogs(t *testing.T) {
 	t.Setenv("WHERRY_TEST_CODEX_SOURCE", "")
 	codex := operator.AgentCredential{TaskCredential: wire.TaskCredential{Name: "codex-api-key", Env: "CODEX_API_KEY"}, Description: "OpenAI Codex"}
 	pools := map[string]operator.Terms{"pool-a": {Agents: []operator.AgentTerms{{Name: "codex", Credentials: []operator.AgentCredential{codex}}}}}
-	lines, err := agentLines("config.yaml", busclient.Config{Credentials: map[string]credential.Source{"codex-api-key": {Env: "WHERRY_TEST_CODEX_SOURCE"}}}, pools)
+	listed, err := initPools(busclient.Config{Credentials: map[string]credential.Source{"codex-api-key": {Env: "WHERRY_TEST_CODEX_SOURCE"}}}, pools)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "pool pool-a agent codex: not ready; credential codex-api-key (OpenAI Codex, CODEX_API_KEY): its env source WHERRY_TEST_CODEX_SOURCE is unset; or add to config.yaml: credentials: {codex-api-key: {command: [your-secret-tool, get, <name>]}}"
-	if len(lines) != 1 || lines[0] != want {
-		t.Fatalf("init lines %q; want %q", lines, want)
+	if len(listed) != 1 || listed[0].Ready || len(listed[0].Credentials) != 1 || listed[0].Credentials[0].Source != "env" || listed[0].Credentials[0].Variable != "WHERRY_TEST_CODEX_SOURCE" || listed[0].Credentials[0].Status != "unset" {
+		t.Fatalf("init pools %+v; want codex not ready on its unset env source WHERRY_TEST_CODEX_SOURCE", listed)
 	}
-	lines, err = agentLines("config.yaml", busclient.Config{}, pools)
+	listed, err = initPools(busclient.Config{}, pools)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "set CODEX_API_KEY where submits run"; len(lines) != 1 || !strings.Contains(lines[0], want) || strings.Contains(lines[0], "WHERRY_TEST_CODEX_SOURCE") {
-		t.Fatalf("init lines %q; want %q and no explicit variable", lines, want)
+	if len(listed) != 1 || listed[0].Ready || len(listed[0].Credentials) != 1 || listed[0].Credentials[0].Source != "variable" || listed[0].Credentials[0].Variable != "CODEX_API_KEY" {
+		t.Fatalf("init pools %+v; want codex not ready on its catalog variable CODEX_API_KEY", listed)
 	}
 }
 
@@ -686,9 +718,9 @@ func TestHostInitWithAVariableThenSubmitWithoutIt(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "anthropic-key-value")
 	h := newInitHost(t, map[string]operator.Terms{"pool-a": agentTerms(envCredential("anthropic-api-key", "ANTHROPIC_API_KEY"))})
 	noTerminal(t)
-	_, prompts := h.init(t, h.bundle)
-	if !strings.Contains(prompts, "pool pool-a agent claude: ready; anthropic-api-key from ANTHROPIC_API_KEY\n") || len(h.written(t).Credentials) != 0 {
-		t.Fatalf("init printed\n%s\nand wrote %+v; want the agent ready from the variable and no credential line", prompts, h.written(t).Credentials)
+	stdout, prompts := h.init(t, h.bundle)
+	if !hasRow(stdout, "pool-a", "claude", "true", "anthropic-api-key", "env:ANTHROPIC_API_KEY", "variable", "ready") || len(h.written(t).Credentials) != 0 {
+		t.Fatalf("init printed\n%s\nand wrote %+v; want the agent ready from the variable and no credential line", stdout, h.written(t).Credentials)
 	}
 	h.receiver(t, testCA.pem, "claude")
 	config, err := busclient.LoadConfig(h.config)

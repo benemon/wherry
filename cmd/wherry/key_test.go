@@ -115,7 +115,7 @@ func TestKeyRotateReplacesTheHostKey(t *testing.T) {
 	if !state.Current.Equal(next.Public()) || len(records) != 2 {
 		t.Fatalf("key topic of %d records names %s current; want the rotation to the key file's key", len(records), signed.KeyID(state.Current))
 	}
-	if want := "old_key_id=" + keyID(old) + " new_key_id=" + keyID(next) + "\n"; stdout.String() != want {
+	if want := "key_id=" + keyID(next) + " rotated\n  old_key_id: " + keyID(old) + "\n"; stdout.String() != want {
 		t.Fatalf("stdout %q, want %q", stdout.String(), want)
 	}
 	// A command after a finished rotation changes nothing.

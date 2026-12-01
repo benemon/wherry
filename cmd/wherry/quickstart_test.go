@@ -73,26 +73,25 @@ func TestQuickstartFiles(t *testing.T) {
 	documented(t, "install-operator.md", "quickstart/acme-agents.yaml")
 	documented(t, "install-host.md", "quickstart/host-config.yaml")
 
-	// The guide's ready lines are host init's, for the configuration at the guide's path, with the variable set and unset.
+	// The guide's tables are host init's, for the configuration at the guide's path, with the variable set and unset.
 	page := docRead(t, "../../docs/install-host.md")
 	pools := map[string]operator.Terms{"acme-agents": terms}
-	for _, step := range []struct {
-		value string
-		want  string
-	}{
-		{"token-value", "pool acme-agents agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN"},
-		{"", "pool acme-agents agent claude-code: not ready; set CLAUDE_CODE_OAUTH_TOKEN where submits run (https://code.claude.com/docs/en/authentication); or add to /home/me/.config/wherry/config.yaml: credentials: {claude-code-oauth-token: {command: [your-secret-tool, get, <name>]}}"},
-	} {
-		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", step.value)
-		lines, err := agentLines("/home/me/.config/wherry/config.yaml", host, pools)
+	for _, value := range []string{"token-value", ""} {
+		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", value)
+		listed, err := initPools(host, pools)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(lines) != 1 || lines[0] != step.want {
-			t.Errorf("host init lines %q; want %q", lines, step.want)
+		if len(listed) != 1 || listed[0].Ready != (value != "") {
+			t.Fatalf("host init pools %+v; want claude-code ready only with the variable set", listed)
 		}
-		if !strings.Contains(page, "\n"+step.want+"\n```\n") {
-			t.Errorf("docs/install-host.md has no code block ending in %q", step.want)
+		var out strings.Builder
+		if err := writeInitialised(&out, hostInitialised{KeyID: "k", KeyAction: "registered", Config: "/home/me/.config/wherry/config.yaml", Pools: listed}); err != nil {
+			t.Fatal(err)
+		}
+		_, table, _ := strings.Cut(out.String(), "\n\n")
+		if !strings.Contains(page, "\n"+table+"```\n") {
+			t.Errorf("docs/install-host.md has no code block ending in\n%s", table)
 		}
 	}
 }

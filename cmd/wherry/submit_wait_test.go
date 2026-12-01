@@ -34,8 +34,20 @@ func (w *submitWriter) Write(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// WriteString writes through Write, which io.WriteString would bypass for the embedded Buffer's.
+func (w *submitWriter) WriteString(s string) (int, error) {
+	return w.Write([]byte(s))
+}
+
+// collectLater reports whether err's next: hint is command, which collects the run later.
+func collectLater(err error, command string) bool {
+	hinted := (*hintedError)(nil)
+	return errors.As(err, &hinted) && len(hinted.next) == 1 && hinted.next[0] == hint{Command: command}
+}
+
 func submittedID(line string) string {
-	id, _, _ := strings.Cut(strings.TrimPrefix(line, "run_id="), " ")
+	id, _, _ := strings.Cut(strings.TrimPrefix(line, "run="), " ")
 	return id
 }
 func (b *bus) claimSubmitted(t *testing.T, id string) task {
@@ -72,8 +84,8 @@ func TestSubmitWaitSuccess(t *testing.T) {
 	var stderr bytes.Buffer
 	stdout := &submitWriter{}
 	stdout.first = func(line string) {
-		if !strings.HasSuffix(line, "\n") || strings.Count(line, "\n") != 1 {
-			t.Fatalf("ID must be one complete write: %q", line)
+		if !strings.HasPrefix(line, "run=") || !strings.HasSuffix(line, "\n") || strings.Count(line, "\n") != 2 {
+			t.Fatalf("the action line and its pool must be one complete write: %q", line)
 		}
 		admitted := b.claimSubmitted(t, submittedID(line))
 		b.outputResult(t, admitted, "report.md", "answer", hashOf("answer"))
@@ -82,7 +94,7 @@ func TestSubmitWaitSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, stderr.String())
 	}
-	if !strings.HasPrefix(stdout.String(), "run_id=") || !strings.Contains(stdout.String(), "\noutput=report.md ") {
+	if !strings.HasPrefix(stdout.String(), "run=") || !strings.Contains(stdout.String(), "\nreport.md ") {
 		t.Fatalf("output order: %s", stdout.String())
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "report.md")); err != nil || string(data) != "answer" {
@@ -157,7 +169,7 @@ func TestSubmitWaitBound(t *testing.T) {
 				t.Fatal("publish delay was not applied")
 			}
 			var exit *exitError
-			if !errors.As(err, &exit) || exit.code != 6 || !strings.Contains(stderr.String(), "collect it later with: wherry result "+submittedID(strings.Split(stdout.String(), "\n")[0])) {
+			if !errors.As(err, &exit) || exit.code != 6 || !collectLater(err, "wherry result "+submittedID(stdout.String())) {
 				t.Fatalf("%v %s", err, stderr.String())
 			}
 			if time.Now().After(deadline.Add(500 * time.Millisecond)) {
@@ -180,7 +192,7 @@ func TestSubmitWaitExpiredBudget(t *testing.T) {
 		t.Fatal("publish delay was not applied")
 	}
 	var exit *exitError
-	if !errors.As(err, &exit) || exit.code != 6 || !strings.Contains(stderr.String(), "collect it later with:") {
+	if !errors.As(err, &exit) || exit.code != 6 || !collectLater(err, "wherry result "+submittedID(stdout.String())) {
 		t.Fatalf("expired: %v %s", err, stderr.String())
 	}
 }
@@ -268,7 +280,7 @@ func TestMCPSubmitWait(t *testing.T) {
 			if (mode == "delayed" || mode == "expired") && (delayed == nil || !delayed.Load()) {
 				t.Fatal("publish delay was not applied")
 			}
-			if reply.ID == "" || reply.Pool != "pool-a" || reply.Command != "wherry result "+reply.ID {
+			if reply.ID == "" || reply.Pool != "pool-a" || len(reply.Next) != 1 || reply.Next[0] != (hint{Command: "wherry result " + reply.ID}) {
 				t.Fatalf("identity: %+v", reply)
 			}
 			switch mode {
@@ -330,7 +342,7 @@ func TestSubmitWaitResubmission(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, stderr.String())
 	}
-	if submittedID(strings.Split(stdout.String(), "\n")[0]) != original || !strings.Contains(stderr.String(), "resubmitted as run "+replacement) || !strings.Contains(stdout.String(), "\ndone\n") {
+	if submittedID(strings.Split(stdout.String(), "\n")[0]) != original || !strings.Contains(stderr.String(), "Warning: "+original+" resubmitted as "+replacement+"\n") || !strings.Contains(stdout.String(), "\ndone\n") {
 		t.Fatalf("stdout %s stderr %s", stdout.String(), stderr.String())
 	}
 }

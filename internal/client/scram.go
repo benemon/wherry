@@ -10,7 +10,6 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"os"
@@ -132,15 +131,32 @@ func requestStatus(state operator.State, principal string, request operator.Cred
 // files, and at "promoted", between a promotion's two file writes; tests replace it.
 var scramStep = func(string) {}
 
+// SCRAMEvent is a credential request's state as syncSCRAM reports it. Action is sent (Resent when the pending request was
+// sent again), approving, approved once its credential is in use, or the decision that voided it, else superseded.
+type SCRAMEvent struct {
+	Request string
+	Action  string
+	Resent  bool
+}
+
+// String is the event as a line: request=<id> and its action, resent for a request sent again.
+func (e SCRAMEvent) String() string {
+	if e.Resent {
+		return "request=" + e.Request + " resent"
+	}
+	return "request=" + e.Request + " " + e.Action
+}
+
 // syncSCRAM is the rows of section 5.1 that write the bundle or scram.next, under the host lock: promotion and removal
-// by the request's status, and, with rotate (host rotate --scram), a new request or the pending one sent again.
-func (h *Host) syncSCRAM(ctx context.Context, rotate bool, out io.Writer) error {
+// by the request's status, and, with rotate (host rotate --scram), a new request or the pending one sent again. Each
+// request state it finds or makes goes to report.
+func (h *Host) syncSCRAM(ctx context.Context, rotate bool, report func(SCRAMEvent)) error {
 	scramStep("lock")
 	release, err := LockFile(ctx, ScramLockPath(h.bundlePath), nil)
 	if err != nil {
 		return err
 	}
-	produce, err := h.scramRow(ctx, rotate, out)
+	produce, err := h.scramRow(ctx, rotate, report)
 	release()
 	if err != nil || produce == nil {
 		return err
@@ -149,7 +165,7 @@ func (h *Host) syncSCRAM(ctx context.Context, rotate bool, out io.Writer) error 
 }
 
 // scramRow decides from a read of wherry.operator made holding the host lock, and returns the request to produce.
-func (h *Host) scramRow(ctx context.Context, rotate bool, out io.Writer) ([]byte, error) {
+func (h *Host) scramRow(ctx context.Context, rotate bool, report func(SCRAMEvent)) ([]byte, error) {
 	readCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
 	state, err := h.reader.Load(readCtx)
@@ -184,7 +200,7 @@ func (h *Host) scramRow(ctx context.Context, rotate bool, out io.Writer) ([]byte
 		if err := writeSCRAMNext(h.bundlePath, next); err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(out, "request %s sent\n", id)
+		report(SCRAMEvent{Request: id, Action: "sent"})
 		return []byte(next.Request), nil
 	}
 	request, payload, err := operator.DecodeCredentialRequest([]byte(next.Request))
@@ -198,7 +214,7 @@ func (h *Host) scramRow(ctx context.Context, rotate bool, out io.Writer) ([]byte
 			if err := operator.ReplaceBundle(h.bundlePath, bundle); err != nil {
 				return nil, err
 			}
-			fmt.Fprintf(out, "credential %s approved; now in use\n", request.ID)
+			report(SCRAMEvent{Request: request.ID, Action: "approved"})
 		}
 		scramStep("promoted")
 		return nil, RemoveSCRAMNext(h.bundlePath)
@@ -210,11 +226,11 @@ func (h *Host) scramRow(ctx context.Context, rotate bool, out io.Writer) ([]byte
 		if decision == "" {
 			decision = "superseded"
 		}
-		fmt.Fprintf(out, "request %s %s\n", request.ID, decision)
+		report(SCRAMEvent{Request: request.ID, Action: decision})
 		return nil, nil
 	}
 	if h.connectedWith == request.ID {
-		fmt.Fprintf(out, "approval of %s is in progress\n", request.ID)
+		report(SCRAMEvent{Request: request.ID, Action: "approving"})
 	}
 	if !rotate {
 		return nil, nil
@@ -231,13 +247,14 @@ func (h *Host) scramRow(ctx context.Context, rotate bool, out io.Writer) ([]byte
 			return nil, err
 		}
 	}
-	fmt.Fprintf(out, "request %s is pending; sent again\n", request.ID)
+	report(SCRAMEvent{Request: request.ID, Action: "sent", Resent: true})
 	return []byte(next.Request), nil
 }
 
-// RotateSCRAM is host rotate --scram: it files a request, or sends the pending one again.
-func (h *Host) RotateSCRAM(ctx context.Context, out io.Writer) error {
-	return h.syncSCRAM(ctx, true, out)
+// RotateSCRAM is host rotate --scram: it files a request, or sends the pending one again, reporting each request state
+// to report.
+func (h *Host) RotateSCRAM(ctx context.Context, report func(SCRAMEvent)) error {
+	return h.syncSCRAM(ctx, true, report)
 }
 
 // refusedLogin names a broker that refuses the host's login. Brokers apply an approved credential in turn, and kgo

@@ -190,7 +190,7 @@ func TestMCPToolsList(t *testing.T) {
 	if err := json.Unmarshal(encoded, &wait); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"id", "state", "retry_after", "message", "artifacts"} {
+	for _, field := range []string{"run", "state", "retry_after", "message", "artifacts"} {
 		if _, ok := wait.Properties[field]; !ok {
 			t.Errorf("wait output schema lacks %s", field)
 		}
@@ -200,7 +200,7 @@ func TestMCPToolsList(t *testing.T) {
 	if err := json.Unmarshal(encoded, &wait); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"id", "pool", "command", "result", "error"} {
+	for _, field := range []string{"run", "pool", "action", "next", "result", "error"} {
 		if _, ok := wait.Properties[field]; !ok {
 			t.Errorf("submit output schema lacks %s", field)
 		}
@@ -264,7 +264,7 @@ func TestBoundsTakeATimeOrADurationAndDefault(t *testing.T) {
 			t.Fatal(err)
 		}
 		cliAfter := time.Now()
-		cli, _, _ := strings.Cut(strings.TrimPrefix(stdout.String(), "run_id="), " ")
+		cli := submittedID(stdout.String())
 		for lane, runID := range map[string]string{"MCP": custom.ID, "CLI": cli} {
 			task := b.tasks(t, runID)[0].submission.Wherry
 			before, after := mcpBefore, mcpAfter
@@ -300,7 +300,7 @@ func TestBoundsTakeATimeOrADurationAndDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := time.Now()
-	cli, _, _ := strings.Cut(strings.TrimPrefix(stdout.String(), "run_id="), " ")
+	cli := submittedID(stdout.String())
 	for lane, runID := range map[string]string{"MCP": submitted.ID, "CLI": cli} {
 		lo, hi := before, mcpAfter
 		if lane == "CLI" {
@@ -481,7 +481,7 @@ func TestMCPWaitBoundedRetry(t *testing.T) {
 	if elapsed < waitBound || elapsed > waitBound+10*time.Second {
 		t.Fatalf("wait returned after %s, want the %s bound", elapsed, waitBound)
 	}
-	if !reflect.DeepEqual(reply, map[string]any{"id": submitted.ID, "state": string(wire.TaskStateSubmitted), "retry_after": float64(retryAfter), "message": "queued: lab on receiver-a advertises room"}) {
+	if !reflect.DeepEqual(reply, map[string]any{"run": submitted.ID, "state": string(wire.TaskStateSubmitted), "retry_after": float64(retryAfter), "message": "queued: lab on receiver-a advertises room"}) {
 		t.Fatalf("wait %s", encoded)
 	}
 	if progress.Load() == 0 {
@@ -496,7 +496,7 @@ func TestMCPWaitUnfinishedCarriesTheWorkingLine(t *testing.T) {
 	session := mcpSession(t, b.connect(t), nil)
 	var reply map[string]any
 	callTool(t, b.ctx, session, "result", map[string]any{"id": runID}, &reply)
-	if want := map[string]any{"id": runID, "state": string(wire.TaskStateWorking), "message": workingLine, "retry_after": float64(retryAfter)}; !reflect.DeepEqual(reply, want) {
+	if want := map[string]any{"run": runID, "state": string(wire.TaskStateWorking), "message": workingLine, "retry_after": float64(retryAfter)}; !reflect.DeepEqual(reply, want) {
 		t.Fatalf("wait %#v, want %#v", reply, want)
 	}
 	var status statusOutput
@@ -536,7 +536,7 @@ func TestMCPWaitAndStatusReportAnUnclaimedRunPastItsStartBy(t *testing.T) {
 	}
 	message, _ := reply["message"].(string)
 	if !strings.HasPrefix(message, "not started by task_started_by (") || !strings.HasSuffix(message, "): no receiver claimed the task; now: lab on receiver-a advertises room") ||
-		!reflect.DeepEqual(reply, map[string]any{"id": submitted.ID, "state": string(wire.TaskStateSubmitted), "message": message}) {
+		!reflect.DeepEqual(reply, map[string]any{"run": submitted.ID, "state": string(wire.TaskStateSubmitted), "message": message}) {
 		t.Fatalf("wait %#v, want the passed task_started_by without retry_after", reply)
 	}
 	var status statusOutput
@@ -554,7 +554,7 @@ func TestMCPCancel(t *testing.T) {
 		session := mcpSession(t, b.connect(t), nil)
 		var cancelled cancelOutput
 		callTool(t, ctx, session, "cancel", map[string]any{"id": runID}, &cancelled)
-		if cancelled.ID != runID || cancelled.Cancel != "requested" {
+		if cancelled.ID != runID || cancelled.Action != "requested" {
 			t.Fatalf("cancel %#v", cancelled)
 		}
 		b.cancelRun(t, admitted)
@@ -842,7 +842,7 @@ func TestWaitWritesNoTranscript(t *testing.T) {
 	dir := filepath.Join(b.stateDir, "runs", runID, "outputs")
 	var stdout, stderr bytes.Buffer
 	err := runWait(b.ctx, b.client, []string{runID, "--timeout", "5s"}, &stdout, &stderr)
-	if err == nil || err.Error() != "run ended in TASK_STATE_CANCELED" || stdout.Len() != 0 {
+	if err == nil || err.Error() != "run ended in task_state_canceled" || keyValues(stdout.String())["state"] != "task_state_canceled" || replyText(stdout.String()) != "" {
 		t.Fatalf("wait = %v, stdout %q; want the state alone", err, stdout.String())
 	}
 	if _, err := os.Stat(filepath.Join(dir, "transcript.jsonl")); !errors.Is(err, os.ErrNotExist) {

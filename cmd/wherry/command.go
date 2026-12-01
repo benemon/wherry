@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -104,18 +103,22 @@ func runHost(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, hostUsage)
 		return flag.ErrHelp
 	case "init":
-		const initUsage = "usage: wherry host init [<bundle>] [--config-file <file>] [--ca-cert <pem>|@<file>|@-]"
+		const initUsage = "usage: wherry host init [<bundle>] [--config-file <file>] [--ca-cert <pem>|@<file>|@-] [--format json|yaml]"
 		flags := flag.NewFlagSet("host init", flag.ContinueOnError)
 		flags.SetOutput(stderr)
 		configFile := flags.String("config-file", "", "host configuration file")
 		caCert := flags.String("ca-cert", "", "PEM of a CA the host's Kafka and S3 connections trust beside the machine's trust store, written as ca_cert: the text, @<file> or @-")
-		shorten(flags, "c")
+		format := formatFlag(flags)
+		shorten(flags, "F", "c")
 		positional, err := parseAnywhere(flags, args[1:])
 		if err != nil {
 			return err
 		}
 		if len(positional) > 1 {
 			return errors.New(initUsage)
+		}
+		if err := checkFormat(*format); err != nil {
+			return err
 		}
 		path, err := configPath(*configFile)
 		if err != nil {
@@ -129,39 +132,9 @@ func runHost(args []string, stdout, stderr io.Writer) error {
 			}
 			ca = &text
 		}
-		return hostInit(context.Background(), path, strings.Join(positional, ""), ca, stdout, stderr)
+		return inFormat(hostInit(context.Background(), path, strings.Join(positional, ""), ca, *format, stdout, stderr), *format)
 	case "rotate":
-		const rotateUsage = "usage: wherry host rotate --key|--scram [--config-file <file>]"
-		flags := flag.NewFlagSet("host rotate", flag.ContinueOnError)
-		flags.SetOutput(stderr)
-		configFile := flags.String("config-file", "", "host configuration file")
-		key := flags.Bool("key", false, "replace the host's signing key")
-		scram := flags.Bool("scram", false, "request a new SCRAM credential")
-		shorten(flags, "c")
-		if err := flags.Parse(args[1:]); err != nil {
-			return err
-		}
-		if flags.NArg() != 0 || *key == *scram {
-			return errors.New(rotateUsage)
-		}
-		config, err := loadConfig(*configFile)
-		if err != nil {
-			return err
-		}
-		if *scram {
-			host, err := busclient.Connect(config, log.New(stderr, "", 0))
-			if err != nil {
-				return err
-			}
-			defer host.Close()
-			return host.RotateSCRAM(context.Background(), stdout)
-		}
-		old, next, err := busclient.RotateKey(context.Background(), config)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "old_key_id=%s new_key_id=%s\n", old, next)
-		return nil
+		return hostRotate(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(context.Background(), args[1:], stderr)
 	case "receivers":
@@ -219,18 +192,22 @@ func commandClient(client *busclient.Host, configFile string, stderr io.Writer) 
 	return client, client.Close, nil
 }
 
-func runReceivers(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
+func runReceivers(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {
 	flags := flag.NewFlagSet("receivers", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
-	jsonOutput := flags.Bool("json", false, "emit JSON")
-	shorten(flags, "c")
+	format := formatFlag(flags)
+	shorten(flags, "F", "c")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: wherry host receivers [--json] [--config-file <file>]")
+		return errors.New("usage: wherry host receivers [--format json|yaml] [--config-file <file>]")
 	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	defer func() { err = inFormat(err, *format) }()
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
 		return err
@@ -240,68 +217,27 @@ func runReceivers(ctx context.Context, client *busclient.Host, args []string, st
 	if err != nil {
 		return err
 	}
-	if *jsonOutput {
-		encoded, err := json.Marshal(receivers, json.Deterministic(true))
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(stdout, string(encoded))
-	} else {
-		for _, receiver := range receivers {
-			age := "-"
-			if !receiver.LastAdvertised.IsZero() {
-				age = max(time.Since(receiver.LastAdvertised), 0).Round(time.Second).String()
-			}
-			fmt.Fprintf(stdout, "receiver=%s pool=%s capacity=%d in_flight=%d advertisement_age=%s status=%s",
-				receiver.ReceiverID, receiver.Pool, receiver.Capacity, receiver.InFlight, age, receiver.Status)
-			if receiver.Gated != "" {
-				fmt.Fprintf(stdout, " gated=%s", receiver.Gated)
-			}
-			fmt.Fprintln(stdout)
-			for _, profile := range receiver.Profiles {
-				fmt.Fprintf(stdout, "  profile=%s plugin=%s agent=%s ready=%t labels=%s", profile.Name, profile.Plugin, profile.Agent, profile.Ready, wire.TermsText(profile.Labels))
-				if profile.Ready {
-					fmt.Fprintf(stdout, " replicas=%d in_flight=%d", profile.Replicas, profile.InFlight)
-				}
-				if profile.InlineLimit > 0 {
-					fmt.Fprintf(stdout, " inline_limit=%d", profile.InlineLimit)
-				}
-				if len(profile.Models) > 0 {
-					fmt.Fprintf(stdout, " models=%s default_model=%s", strings.Join(profile.Models, ","), profile.DefaultModel)
-				}
-				fmt.Fprintln(stdout)
-				for _, credential := range profile.Credentials {
-					target := "env:" + credential.Env
-					if credential.File != "" {
-						target = "file:" + credential.File
-					}
-					fmt.Fprintf(stdout, "    credential=%s target=%s status=%s", credential.Name, target, credential.Status)
-					if credential.Optional {
-						fmt.Fprint(stdout, " optional=true")
-					}
-					if credential.Description != "" {
-						fmt.Fprintf(stdout, " description=%q", credential.Description)
-					}
-					fmt.Fprintln(stdout)
-				}
-			}
-		}
-	}
-	return nil
+	output := receiversOf(receivers)
+	return render(stdout, *format, output, func(w io.Writer) error { return writeReceivers(w, stderr, output) })
 }
 
-func runCancel(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
+func runCancel(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {
 	flags := flag.NewFlagSet("cancel", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
-	shorten(flags, "c")
+	format := formatFlag(flags)
+	shorten(flags, "F", "c")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: wherry host cancel <run-id> [--config-file <file>]")
+		return errors.New("usage: wherry host cancel <run-id> [--format json|yaml] [--config-file <file>]")
 	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	defer func() { err = inFormat(err, *format) }()
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
 		return err
@@ -311,12 +247,17 @@ func runCancel(ctx context.Context, client *busclient.Host, args []string, stdou
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "run_id=%s cancel=requested\n", result.RunID)
-	warnSkipped(stderr, result.Skipped)
+	output := cancelOf(result)
+	if err := render(stdout, *format, output, func(w io.Writer) error {
+		return writeAction(w, []pair{{"run", output.ID}}, "cancel "+output.Action, nil, nil, nil)
+	}); err != nil {
+		return err
+	}
+	warnSkipped(stderr, output.Skipped)
 	return nil
 }
 
-func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
+func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {
 	flags := flag.NewFlagSet("submit", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	wait := flags.Bool("wait", false, "collect the result after submitting")
@@ -359,13 +300,18 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 	flags.Func("output", "<name>: a file the agent must leave in its output directory; one over the pool's output limit returns through the pool's bucket (repeatable)", outputFlag(&outputs))
 	startBy := flags.String("start-by", busclient.DefaultStartBy.String(), "task_started_by: an RFC 3339 time or a Go duration from now by which the agent's job starts")
 	endBy := flags.String("end-by", busclient.DefaultEndBy.String(), "task_ended_by: an RFC 3339 time or a Go duration from now by which the task ends")
-	shorten(flags, "a", "c", "l", "m", "p", "w")
+	format := formatFlag(flags)
+	shorten(flags, "F", "a", "c", "l", "m", "p", "w")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: wherry host submit [--agent <name>] [--model <name>] [--selector <requirements>] --prompt <text>|@<file>|@- [--git <remote>[@<ref>]|. [--git-path <path>] [--git-changes bundle|patch|none] | --continue <run-id>] [--input <file>|<dir>]... [--credential <name>|<name>:file=<file>|<name>:env=<variable>]... [--output <name>]... [--start-by <time>|<duration>] [--end-by <time>|<duration>] [--wait [--outputs-dir <dir>]] [--config-file <file>]")
+		return errors.New("usage: wherry host submit [--agent <name>] [--model <name>] [--selector <requirements>] --prompt <text>|@<file>|@- [--git <remote>[@<ref>]|. [--git-path <path>] [--git-changes bundle|patch|none] | --continue <run-id>] [--input <file>|<dir>]... [--credential <name>|<name>:file=<file>|<name>:env=<variable>]... [--output <name>]... [--start-by <time>|<duration>] [--end-by <time>|<duration>] [--wait [--outputs-dir <dir>]] [--format json|yaml] [--config-file <file>]")
 	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	defer func() { err = inFormat(err, *format) }()
 	if wasSet(flags, "outputs-dir") && !*wait {
 		return errors.New("--outputs-dir requires --wait")
 	}
@@ -373,6 +319,7 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 	var files []busclient.InputFile
 	// hidden is the line for each --input DIR that skipped hidden entries, printed once the run is submitted.
 	var hidden []string
+	skippedHidden := 0
 	for _, path := range inputs {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -412,7 +359,8 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 		}
 		files = append(files, walked...)
 		if skipped > 0 {
-			hidden = append(hidden, fmt.Sprintf("skipped %d hidden entries under %s", skipped, path))
+			hidden = append(hidden, fmt.Sprintf("%d hidden entries under %s skipped", skipped, path))
+			skippedHidden += skipped
 		}
 	}
 	var git *wire.GitInput
@@ -463,28 +411,35 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 	if err != nil {
 		return err
 	}
-	unsupplied := ""
-	if len(result.Unsupplied) > 0 {
-		unsupplied = " unsupplied=" + strings.Join(result.Unsupplied, ",")
-	}
-	if _, err := fmt.Fprintf(stdout, "run_id=%s pool=%s%s\n", result.RunID, result.Pool, unsupplied); err != nil {
+	command, err := waitCommand(*configFile)
+	if err != nil {
 		return err
 	}
-	for _, line := range hidden {
-		fmt.Fprintln(stderr, line)
-	}
-	if *wait {
-		err := runWait(ctx, client, []string{result.RunID, "--outputs-dir", *outputsDir}, stdout, stderr)
-		var exit *exitError
-		if errors.As(err, &exit) && exit.code == timeoutCode {
-			command, commandErr := waitCommand(*configFile)
-			if commandErr == nil {
-				fmt.Fprintln(stderr, "collect it later with: "+command(result.RunID))
-			}
+	output := submitted(result, skippedHidden, command)
+	// The run's ID prints before the wait in text, so a caller holds it however the wait ends.
+	if !*wait || *format == "" {
+		if err := render(stdout, *format, output, func(w io.Writer) error { return writeSubmitted(w, stderr, output, hidden) }); err != nil || !*wait {
+			return err
 		}
-		return err
 	}
-	return nil
+	reply, notes, err := awaitRun(ctx, client, result.RunID, 0, false, *outputsDir)
+	if reply.ID != "" {
+		output.Result = &reply
+	} else if err != nil {
+		output.Error = waitFailure(err)
+	}
+	// A run still going at the wait's end is collected later with the command submit's value names.
+	if exit := (*exitError)(nil); errors.As(err, &exit) && exit.code == timeoutCode {
+		err = &exitError{timeoutCode, &hintedError{err: exit.err, next: output.Next}}
+	}
+	renderErr := render(stdout, *format, output, func(w io.Writer) error {
+		if output.Result == nil {
+			return nil
+		}
+		fmt.Fprintln(w)
+		return writeReply(w, stderr, *output.Result, notes)
+	})
+	return cmp.Or(err, renderErr)
 }
 
 // outputFlag parses NAME into outputs, refusing the suffixes earlier versions took with the hint for each.
@@ -574,14 +529,15 @@ var stateCodes = map[wire.TaskState]int{
 
 const timeoutCode = 6
 
-func runWait(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
-	const waitUsage = "usage: wherry host result <run-id> [--timeout <duration>] [--outputs-dir <dir>] [--config-file <file>]"
+func runWait(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {
+	const waitUsage = "usage: wherry host result <run-id> [--timeout <duration>] [--outputs-dir <dir>] [--format json|yaml] [--config-file <file>]"
 	flags := flag.NewFlagSet("result", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
 	timeout := flags.Duration("timeout", 0, "wait timeout (default: the run's task_ended_by plus 10m30s, at least 1m; 2h10m from its submission without a recorded task_ended_by, from now without a record of the run)")
 	outputsDir := flags.String("outputs-dir", "", "directory for the run's outputs (default: <state_dir>/runs/<run-id>/outputs)")
-	shorten(flags, "c")
+	format := formatFlag(flags)
+	shorten(flags, "F", "c")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, waitUsage)
 		printFlags(flags)
@@ -593,166 +549,140 @@ func runWait(ctx context.Context, client *busclient.Host, args []string, stdout,
 	if len(positional) != 1 {
 		return errors.New(waitUsage)
 	}
-	runID := positional[0]
 	explicit := wasSet(flags, "timeout")
 	if explicit && *timeout <= 0 {
 		return errors.New("timeout must be positive")
 	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	defer func() { err = inFormat(err, *format) }()
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
 		return err
 	}
 	defer closeClient()
-	submitted, endBy := client.RecordedBounds(runID)
-	if !explicit {
-		*timeout = resultBound(submitted, endBy)
-	}
-	result, err := client.Await(ctx, runID, *timeout)
-	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		if status, statusErr := client.LastStatus(ctx, runID); statusErr == nil {
-			for _, note := range []string{status.Waiting, status.CancelRequested} {
-				if note != "" {
-					fmt.Fprintln(stderr, note)
-				}
-			}
-		}
-		if !explicit && !resultDeadline(submitted, endBy).IsZero() {
-			err = fmt.Errorf("%s: %w", resultTimeout(submitted, endBy), err)
-		}
-		return &exitError{timeoutCode, err}
-	}
-	if err != nil {
+	reply, notes, err := awaitRun(ctx, client, positional[0], *timeout, explicit, *outputsDir)
+	if reply.ID == "" {
 		return err
 	}
-	collected, collectErr := client.Collect(ctx, runID, result, *outputsDir)
-	for i := 1; i < len(result.Runs); i++ {
-		fmt.Fprintf(stderr, "run %s lost its pool key before it started; resubmitted as run %s\n", result.Runs[i-1], result.Runs[i])
+	renderErr := render(stdout, *format, reply, func(w io.Writer) error { return writeReply(w, stderr, reply, notes) })
+	return cmp.Or(err, renderErr)
+}
+
+// awaitRun waits for runID to end, up to timeout when explicit, else to its resultBound, and collects its outputs into
+// outputsDir. It returns the run's reply, its message the whole reply text, with the error result exits with: the
+// timeout's, a state other than COMPLETED's, the unclaimed note, or a failed collect's; a reply with no run is a failure
+// with nothing to print. A run unfinished at the wait's end has its message begin not ended by <instant>.
+func awaitRun(ctx context.Context, client *busclient.Host, runID string, timeout time.Duration, explicit bool, outputsDir string) (waitReply, waitNotes, error) {
+	submitted, endBy := client.RecordedBounds(runID)
+	if !explicit {
+		timeout = resultBound(submitted, endBy)
 	}
-	if result.Unclaimed != "" {
-		if result.CancelRequested != "" {
-			fmt.Fprintln(stderr, result.CancelRequested)
+	end := time.Now().Add(timeout)
+	result, err := client.Await(ctx, runID, timeout)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		reply, pending := waitReply{ID: runID}, waitNotes{pending: true}
+		if status, statusErr := client.LastStatus(ctx, runID); statusErr == nil {
+			reply, pending.waiting, pending.cancel = pendingReply(runID, status), status.Waiting, status.CancelRequested
 		}
-		return errors.New(result.Unclaimed)
+		late := "not ended by " + end.UTC().Format(time.RFC3339)
+		reply.Message = notes(late, reply.Message)
+		return reply, pending, &exitError{timeoutCode, errors.New(late)}
 	}
+	if err != nil {
+		return waitReply{}, waitNotes{}, err
+	}
+	collected, collectErr := client.Collect(ctx, runID, result, outputsDir)
 	// A collect that wrote its outputs but could not record them lists them all the same; its error follows.
-	if collectErr == nil || len(collected.Outputs) > 0 {
-		for _, output := range collected.Outputs {
-			fmt.Fprintf(stdout, "output=%s path=%s sha256=%s size=%d\n", output.Name, output.Path, output.SHA256, output.Size)
-			switch output.Name {
-			case wire.GitPatch:
-				fmt.Fprintf(stderr, "apply with: git am %s\n", output.Path)
-			case wire.GitBundle:
-				switch {
-				case collected.Fetched != "":
-					fmt.Fprintf(stderr, "fetched into %s: git merge %s\n", collected.Fetched, collected.Fetched)
-				case collected.NotFetched != "":
-					fmt.Fprintf(stderr, "not fetched (%s); fetch with: git fetch %s HEAD\n", collected.NotFetched, output.Path)
-				default:
-					fmt.Fprintf(stderr, "fetch with: git fetch %s HEAD\n", output.Path)
-				}
-			}
-		}
-		for _, output := range append(result.NotReturned, collected.Rejected...) {
-			fmt.Fprintf(stderr, "output %s not returned: %s\n", output.Name, output.Reason)
-		}
+	if collectErr != nil && len(collected.Outputs) == 0 {
+		return waitReply{}, waitNotes{}, collectErr
 	}
-	if result.Model != "" {
-		fmt.Fprintf(stderr, "model=%s\n", result.Model)
-	}
-	// The reply prints last, so a caller that keeps only the tail of a long output list still sees it.
+	reply := awaitedReply(runID, result, collected)
 	if result.Status.Message != nil {
+		texts := make([]string, 0, len(result.Status.Message.Parts))
 		for _, part := range result.Status.Message.Parts {
 			if replyPreview(result, part) {
-				fmt.Fprintln(stdout, string(result.Reply.Data))
+				texts = append(texts, string(result.Reply.Data))
 				continue
 			}
-			fmt.Fprintln(stdout, partText(part))
+			texts = append(texts, partText(part))
 		}
+		reply.Message = strings.Join(texts, "\n")
 	}
-	switch {
-	case result.Reply == nil:
-	case result.Reply.Rejected != "":
-		fmt.Fprintf(stderr, "reply rejected by this host: %s; printed its preview\n", result.Reply.Rejected)
-	case result.Reply.Cut:
-		fmt.Fprintln(stderr, "reply cut at the pool's reply limit")
+	if whole := result.Reply; whole != nil {
+		reply.Reply = &replyFile{SHA256: whole.SHA256, Size: whole.Size, Cut: whole.Cut, Rejected: whole.Rejected}
 	}
-	if collectErr != nil {
-		return collectErr
-	}
-	warnRedacted(stderr, result.Redacted)
-	warnSkipped(stderr, result.Skipped)
-	if state := result.Status.State; state != wire.TaskStateCompleted {
+	switch state := result.Status.State; {
+	case result.Unclaimed != "":
+		return reply, waitNotes{pending: true, cancel: result.CancelRequested}, errors.New(result.Unclaimed)
+	case collectErr != nil:
+		return reply, waitNotes{}, collectErr
+	case state != wire.TaskStateCompleted:
 		code, ok := stateCodes[state]
 		if !ok {
 			code = 1
 		}
-		return &exitError{code, fmt.Errorf("run ended in %s", state)}
+		return reply, waitNotes{}, &exitError{code, fmt.Errorf("run ended in %s", textState(string(state)))}
+	case len(collected.Rejected) > 0:
+		return reply, waitNotes{}, fmt.Errorf("%d outputs failed verification", len(collected.Rejected))
 	}
-	if len(collected.Rejected) > 0 {
-		return fmt.Errorf("%d outputs failed verification", len(collected.Rejected))
-	}
-	return nil
+	return reply, waitNotes{}, nil
 }
 
-func runStatus(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
+// waitNotes are what text prints for a run with no reply, unfinished at the wait's end or unclaimed, in place of its
+// message: why it waits and the cancel waiting for a claim, as status prints them.
+type waitNotes struct {
+	pending         bool
+	waiting, cancel string
+}
+
+// waitFailure is a failed wait as submit's value carries it, as the MCP tool's does.
+func waitFailure(err error) *toolError {
+	mapped := toolFailure(err)
+	if errors.As(err, new(*busclient.CollectError)) {
+		mapped = collectFailure(err)
+	}
+	failed, _ := mapped.(*toolError)
+	return failed
+}
+
+func runStatus(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {
 	flags := flag.NewFlagSet("status", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
-	shorten(flags, "c")
+	format := formatFlag(flags)
+	shorten(flags, "F", "c")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
 	}
 	if len(positional) > 1 {
-		return errors.New("usage: wherry host status [<run-id>] [--config-file <file>]")
+		return errors.New("usage: wherry host status [<run-id>] [--format json|yaml] [--config-file <file>]")
 	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	defer func() { err = inFormat(err, *format) }()
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
 		return err
 	}
 	defer closeClient()
-	switch len(positional) {
-	case 0:
-		result, err := client.Runs(ctx)
+	if len(positional) == 0 {
+		runs, err := client.Runs(ctx)
 		if err != nil {
 			return err
 		}
-		for _, run := range result.Runs {
-			model := ""
-			if run.Model != "" {
-				model = " model=" + run.Model
-			}
-			fmt.Fprintf(stdout, "%s pool=%s%s %s\n", run.RunID, run.Pool, model, run.Status.State)
-		}
-		warnSkipped(stderr, result.Skipped)
-		return nil
-	case 1:
-		result, err := client.Status(ctx, positional[0])
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(stdout, result.Status.State)
-		if result.Model != "" {
-			fmt.Fprintf(stdout, "model=%s\n", result.Model)
-		}
-		if result.Status.Message != nil {
-			for _, part := range result.Status.Message.Parts {
-				fmt.Fprintln(stdout, partText(part))
-			}
-		}
-		for _, note := range []string{result.Unclaimed, result.Waiting, result.CancelRequested} {
-			if note != "" {
-				fmt.Fprintln(stdout, note)
-			}
-		}
-		if result.Replacement != "" {
-			fmt.Fprintf(stdout, "replaced_by=%s\n", result.Replacement)
-		}
-		warnRedacted(stderr, result.Redacted)
-		warnSkipped(stderr, result.Skipped)
-		return nil
+		output := statusOf(runs)
+		return render(stdout, *format, output, func(w io.Writer) error { return writeRuns(w, stderr, output) })
 	}
-	return errors.New("usage: wherry host status [<run-id>] [--config-file <file>]")
+	result, err := client.Status(ctx, positional[0])
+	if err != nil {
+		return err
+	}
+	output := statusOf(busclient.RunsResult{Runs: []busclient.StatusResult{result}, Skipped: result.Skipped})
+	return render(stdout, *format, output, func(w io.Writer) error { return writeRun(w, stderr, result) })
 }
 
 // replyPreview reports whether part is the preview of result's verified reply, which prints whole in its place.
@@ -775,18 +705,23 @@ func partText(part wire.Part) string {
 	return part.Text
 }
 
-func runEvents(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
+func runEvents(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {
 	flags := flag.NewFlagSet("events", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
-	shorten(flags, "c")
+	format := formatFlag(flags)
+	shorten(flags, "F", "c")
 	positional, err := parseAnywhere(flags, args)
 	if err != nil {
 		return err
 	}
 	if len(positional) != 1 {
-		return errors.New("usage: wherry host events <run-id> [--config-file <file>]")
+		return errors.New("usage: wherry host events <run-id> [--format json|yaml] [--config-file <file>]")
 	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	defer func() { err = inFormat(err, *format) }()
 	client, closeClient, err := commandClient(client, *configFile, stderr)
 	if err != nil {
 		return err
@@ -796,27 +731,8 @@ func runEvents(ctx context.Context, client *busclient.Host, args []string, stdou
 	if err != nil {
 		return err
 	}
-	for _, record := range result.Statuses {
-		status := record.StatusUpdate.Status
-		fmt.Fprintf(stdout, "attempt=%d kind=%s state=%s receiver=%s time=%s",
-			record.Wherry.Attempt, record.Wherry.Kind, status.State, record.Wherry.Receiver, status.Timestamp)
-		if status.Message != nil {
-			texts := make([]string, 0, len(status.Message.Parts))
-			for _, part := range status.Message.Parts {
-				texts = append(texts, partText(part))
-			}
-			fmt.Fprintf(stdout, " message=%q", strings.Join(texts, " "))
-		}
-		fmt.Fprintln(stdout)
-	}
-	attempts := slices.Collect(maps.Keys(result.Chunks))
-	slices.Sort(attempts)
-	for _, attempt := range attempts {
-		fmt.Fprintf(stdout, "attempt=%d transcript_chunks=%d\n", attempt, result.Chunks[attempt])
-	}
-	warnRedacted(stderr, result.Redacted)
-	warnSkipped(stderr, result.Skipped)
-	return nil
+	output := eventsOf(positional[0], result)
+	return render(stdout, *format, output, func(w io.Writer) error { return writeEvents(w, stderr, output) })
 }
 
 func runLogs(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) error {
@@ -851,7 +767,7 @@ func runLogs(ctx context.Context, client *busclient.Host, args []string, stdout,
 			case part.MediaType == wire.ReferenceMediaType:
 				var pointer wire.Reference
 				json.Unmarshal(part.Data, &pointer) // validation decoded it
-				fmt.Fprintf(stderr, "line at offset %d not stored: sha256=%s size=%d\n", line.Seq, pointer.SHA256, pointer.Size)
+				writeWarning(stderr, fmt.Sprintf("line at offset %d not stored (sha256 %s, %d bytes)", line.Seq, pointer.SHA256, pointer.Size), nil, nil)
 			case part.Raw != nil:
 				fmt.Fprintf(stdout, "%s\n", part.Raw)
 			default:
@@ -925,16 +841,4 @@ func wasSet(flags *flag.FlagSet, name string) bool {
 		}
 	})
 	return found
-}
-
-func warnRedacted(stderr io.Writer, counts map[string]int) {
-	for _, name := range slices.Sorted(maps.Keys(counts)) {
-		fmt.Fprintf(stderr, "%s redacted %d times\n", name, counts[name])
-	}
-}
-
-func warnSkipped(stderr io.Writer, count int) {
-	if count > 0 {
-		fmt.Fprintf(stderr, "skipped %d unverifiable records\n", count)
-	}
 }
