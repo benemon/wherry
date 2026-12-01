@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bounds, byStateOf, eventSteps, incompleteBefore, lagText, matches, modelRows, playback, receiverHealth, replay, tally, windowNote } from './model';
+import { bounds, byStateOf, capacityText, custodianRows, eventSteps, incompleteBefore, lagText, matches, modeText, modelRows, playback, poolHealth, receiverHealth, receiverLine, replay, tally, windowNote } from './model';
 import type { Playback } from './model';
 import type { Model, RunDetail, RunSummary } from './types';
 import { clock } from './format';
@@ -11,7 +11,6 @@ const model = read<Model>('model.json');
 const failed = read<RunDetail>('run-failed.json');
 
 const now = Date.parse(model.now);
-const custodian = (pool: string) => model.custodians.find((c) => c.pool === pool);
 const pool = (name: string) => model.pools.find((p) => p.name === name);
 const receiver = (name: string) => model.receivers.find((r) => r.name === name)!;
 
@@ -23,26 +22,35 @@ describe('receiver health', () => {
     expect(r.gated).toBe('draining');
     expect(r.offers.every((o) => !('gated' in o))).toBe(true);
     // nomad-1 has a failed run 3 minutes ago, so its ring is red; with that failure aged out it is amber for its gate.
-    expect(receiverHealth(r, pool('nomad'), custodian('nomad'), t).color).toBe('danger');
+    expect(receiverHealth(r, pool('nomad'), t).color).toBe('danger');
     const later = tally(model.runs, now + 20 * 60 * 1000);
-    expect(receiverHealth(r, pool('nomad'), custodian('nomad'), later)).toEqual({ color: 'warning', label: 'gated: draining' });
+    expect(receiverHealth(r, pool('nomad'), later)).toEqual({ color: 'warning', label: 'not claiming: draining' });
     const ungated = { ...r, gated: undefined };
-    expect(receiverHealth(ungated, pool('openshift'), undefined, later)).toEqual({ color: 'success', label: 'live' });
+    expect(receiverHealth(ungated, pool('openshift'), later)).toEqual({ color: 'success', label: 'live' });
   });
 
-  it('is red for stale and silent, with the silent one never advertised', () => {
+  it('is red for stale and silent, by the status the server gives', () => {
     const t0 = tally([], now);
-    expect(receiverHealth(receiver('openshift-1'), pool('openshift'), undefined, t0).color).toBe('danger');
+    expect(receiverHealth(receiver('openshift-1'), pool('openshift'), t0)).toEqual({ color: 'danger', label: 'stale' });
     const silent = receiver('systemd-1');
     expect(silent.last_advertised).toBeUndefined();
-    expect(receiverHealth(silent, pool('systemd'), custodian('systemd'), t0)).toEqual({ color: 'danger', label: 'silent: never advertised' });
+    expect(receiverHealth(silent, pool('systemd'), t0)).toEqual({ color: 'danger', label: 'silent' });
   });
 
-  it('is amber for a suspended pool or custodian and grey when ended', () => {
+  it('is amber for a suspended pool and grey when ended', () => {
     const t0 = tally([], now);
-    expect(receiverHealth({ ...receiver('systemd-1'), status: 'live' }, pool('systemd'), custodian('systemd'), t0).color).toBe('warning');
-    expect(receiverHealth({ ...receiver('nomad-1'), gated: undefined }, { ...pool('nomad')!, suspended: false }, custodian('nomad'), t0)).toEqual({ color: 'warning', label: 'custodian suspended' });
-    expect(receiverHealth(receiver('nomad-2'), pool('nomad'), custodian('nomad'), t0).color).toBe('subdued');
+    expect(receiverHealth({ ...receiver('systemd-1'), status: 'live' }, pool('systemd'), t0)).toEqual({ color: 'warning', label: 'pool suspended' });
+    expect(receiverHealth(receiver('nomad-2'), pool('nomad'), t0).color).toBe('subdued');
+  });
+
+  it('shows a custodian suspended only as its pool, which is suspended too', () => {
+    for (const c of model.custodians) {
+      expect(!!c.suspended).toBe(!!pool(c.pool)!.suspended);
+    }
+    const t0 = tally([], now);
+    expect(poolHealth(pool('systemd')!, [], t0)).toEqual({ color: 'warning', label: 'suspended' });
+    expect(poolHealth(pool('nomad')!, [{ ...receiver('nomad-1'), status: 'live' }], t0)).toEqual({ color: 'warning', label: 'nomad-1 not claiming: draining' });
+    expect(poolHealth(pool('openshift')!, [receiver('openshift-1')], t0)).toEqual({ color: 'danger', label: 'openshift-1 stale' });
   });
 
   it('counts a failure as recent only within 15 minutes of the moment shown', () => {
@@ -78,8 +86,8 @@ describe('bounds', () => {
 describe('contract states', () => {
   it('shows pool no_terminal, lag error and unavailable', () => {
     expect(pool('nomad')!.no_terminal).toBe(1);
-    expect(lagText(pool('openshift')!)).toBe('error reading lag: timeout');
-    expect(lagText(pool('systemd')!)).toBe('unavailable: the broker did not report it');
+    expect(lagText(pool('openshift')!)).toBe('error: timeout');
+    expect(lagText(pool('systemd')!)).toBe('unavailable');
   });
 
   it('carries the topic states and the model errors', () => {
@@ -98,7 +106,7 @@ describe('contract states', () => {
     expect(failed.storage_unknown).toBe(true);
     expect(failed.cancels).toHaveLength(1);
     expect(failed.attempts[0].start_failure?.class).toBe('dispatch');
-    expect(failed.opens[0].answer).toBeUndefined();
+    expect(failed.opens[0].answer).toBe('refusal');
     expect(failed.opens[0].reason).toBe('pool suspended');
   });
 });
@@ -189,7 +197,7 @@ describe('the info panel', () => {
     expect(JSON.stringify(got)).not.toMatch(/version|\bv7\b|duplicate|159/i);
     expect(got).toEqual([
       { title: 'Start', lines: ['23 Nov 17:51 UTC'] },
-      { title: 'End', lines: ['now'] },
+      { title: 'End', lines: ['current'] },
       { title: 'Duration', lines: ['24 h'] },
       { title: 'Loaded', lines: ['3 h ago'] },
       { title: 'Runs', lines: ['7 (7 shown)'] },
@@ -205,14 +213,14 @@ describe('the info panel', () => {
     const w0 = Date.parse(model.window_start);
     const at = (t: number, runs: number, m: Model = model) => Object.fromEntries(modelRows(m, now, { t, runs }).map((r) => [r.title, r.lines]));
     const r = at(w0 + (3 * 60 + 25) * 60000, 2, { ...model, truncated: false });
-    expect(r).toEqual({ Start: ['23 Nov 17:51 UTC'], End: ['23 Nov 21:16 UTC'], Duration: ['3 h 25 min'], Runs: ['2'] });
+    expect(r).toEqual({ Start: ['23 Nov 17:51 UTC'], End: ['23 Nov 21:16:00 UTC'], Duration: ['3 h 25 min'], Runs: ['2'] });
     expect(at(w0 + 40 * 60000, 0, { ...model, truncated: false }).Duration).toEqual(['40 min']);
     expect(Object.keys(at(w0 + 60 * 60000, 2))).toEqual(['Start', 'End', 'Duration']);
   });
 
   it('reads the runs, the load and the waiting records', () => {
     const r = rows({ ...model, runs_total: 9, truncated: false, rebuilt: false, counts: { pending: 3 }, bounds: [], errors: [] });
-    expect(r).toEqual({ Start: ['23 Nov 17:51 UTC'], End: ['now'], Duration: ['24 h'], Loaded: ['rebuilding'], Runs: ['9'], 'Records waiting': ['3'], Errors: ['0'] });
+    expect(r).toEqual({ Start: ['23 Nov 17:51 UTC'], End: ['current'], Duration: ['24 h'], Loaded: ['loading'], Runs: ['9'], 'Records waiting': ['3'], Errors: ['0'] });
     expect(rows({ ...model, errors: Array(12).fill('x') }).Errors).toEqual(['10+']);
   });
 
@@ -254,5 +262,53 @@ describe('the info panel', () => {
       { title: 'new_cap', lines: ['9'] },
       { title: 'Errors', lines: ['0'] },
     ]);
+  });
+});
+
+describe('the receiver drawer', () => {
+  const t0 = tally([], now);
+  const line = (name: string) => {
+    const r = receiver(name);
+    return receiverLine(r, receiverHealth(r, pool(r.pool), t0));
+  };
+
+  it('prints an ended receiver ended once', () => {
+    const r = receiver('nomad-2');
+    expect(r.ended).toBe(true);
+    expect(Object.values(line('nomad-2')).join(' ').match(/ended/g)).toEqual(['ended']);
+  });
+
+  it('prints a health label equal to the status once, and the gate once', () => {
+    expect(line('openshift-1')).toEqual({ health: '', gate: '', status: 'stale' });
+    expect(line('nomad-1')).toEqual({ health: 'not claiming: draining', gate: '', status: 'live' });
+    const r = receiver('nomad-1');
+    expect(receiverLine(r, receiverHealth(r, pool('nomad'), tally(model.runs, now)))).toEqual({ health: 'failed runs in the last 15 min', gate: 'not claiming: draining', status: 'live' });
+  });
+
+  it('counts a receiver in flight when current and open while scrubbing, with the capacity apart', () => {
+    expect(capacityText(2, 4, false).join('')).toBe('2 of 4 in flight');
+    expect(capacityText(2, 4, true).join('')).toBe('2 open · capacity 4');
+    expect(capacityText(2, 4, true)[1]).toBe('4');
+  });
+});
+
+describe('the key custodian', () => {
+  it('reads Updated and Reason from the latest snapshot, with no suspension of its own', () => {
+    const c = model.custodians.find((x) => x.pool === 'nomad')!;
+    expect(custodianRows(c, now)).toEqual([
+      { title: 'Receiver', lines: ['nomad-1'] },
+      { title: 'Key ID', lines: [c.key_id] },
+      { title: 'Updated', lines: ['3 h ago'] },
+      { title: 'Reason', lines: ['rotation'] },
+    ]);
+  });
+});
+
+describe('the header', () => {
+  it('says Current, Loading or the moment shown to the second', () => {
+    expect(modeText(null, false, true)).toBe('Current');
+    expect(modeText(null, false, false)).toBe('Loading');
+    expect(modeText(Date.parse('2026-11-24T15:00:00Z'), false, true)).toBe('Paused at 15:00:00 UTC');
+    expect(modeText(Date.parse('2026-11-24T15:41:07Z'), true, true)).toBe('Playing at 15:41:07 UTC');
   });
 });

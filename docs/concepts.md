@@ -421,3 +421,66 @@ The operator ends its entitlements first.
 It then revokes its hosts before recording the tenant's end.
 Removal keeps retained data and host keys.
 See [Removal and retained data](security.md#removal-and-retained-data).
+
+## Terms
+
+The words the [operator view](operator-view.md) shows, each defined once. Where a value comes from the wire, the
+page, the CLI, the metrics and the logs carry it as the wire gives it.
+
+| Term | Meaning | Where it comes from |
+| --- | --- | --- |
+| `task_state_submitted` | the run waits for a receiver to claim it | A2A task state `TASK_STATE_SUBMITTED`, lower-cased |
+| `task_state_working` | the run is claimed and not ended | A2A task state `TASK_STATE_WORKING`, lower-cased |
+| `task_state_completed` | the run ended and its agent succeeded | A2A task state `TASK_STATE_COMPLETED`, lower-cased |
+| `task_state_failed` | the run ended and failed | A2A task state `TASK_STATE_FAILED`, lower-cased |
+| `task_state_canceled` | the run ended on its host's cancel | A2A task state `TASK_STATE_CANCELED`, lower-cased |
+| `task_state_rejected` | the receiver refused the submission | A2A task state `TASK_STATE_REJECTED`, lower-cased |
+| `task_state_input_required`, `task_state_auth_required`, `task_state_unspecified` | the other A2A task states; wherry writes none of them | A2A task states, lower-cased |
+| `claimed` | status kind: the receiver admitted the run | [Status](a2a-extension-v1.md#status) `kind` |
+| `placing` | status kind: the job is registered and the platform has not placed it | [Status](a2a-extension-v1.md#status) `kind` |
+| `started` | status kind: the job has started | [Status](a2a-extension-v1.md#status) `kind` |
+| `working` | status kind: an update from the agent's working file; not the task state `task_state_working` | [Status](a2a-extension-v1.md#status) `kind` |
+| `rejected` | status kind: the receiver refused the submission | [Status](a2a-extension-v1.md#status) `kind` |
+| `terminal` | status kind: the run has ended | [Status](a2a-extension-v1.md#status) `kind` |
+| `released` | status kind: the receiver gave back its claim | [Status](a2a-extension-v1.md#status) `kind` |
+| `adopting` | status kind: the receiver found the run's job before its open request | [Status](a2a-extension-v1.md#status) `kind` |
+| `reconciling` | status kind: the receiver holds the claim while its platform's Lookup does not answer | [Status](a2a-extension-v1.md#status) `kind` |
+| `live` (receiver health) | the receiver's latest advertisement is dated within 120 seconds of now | `operator.ReceiverStatus`; [Placement](#placement) |
+| `stale` (receiver health) | the receiver advertised, but not within 120 seconds of now | `operator.ReceiverStatus` |
+| `silent` | the receiver has never advertised | `operator.ReceiverStatus` |
+| `ended` | the receiver's or host's membership ended | `operator.ReceiverStatus`; the membership records on `wherry.operator` |
+| `not claiming` | the receiver advertises a gate, so it claims no task; the gate follows | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |
+| `suspended` (gate) | the receiver's pool is suspended | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |
+| `no_ready_offer` | no profile of the receiver is ready | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |
+| `pending_run` | a run the receiver holds waits for its platform to place it | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |
+| `draining` | the receiver stopped claiming while its held runs finish | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |
+| `claim granted`, `claim refused` | the key custodian's claim decision, served or not | [Claim decision](a2a-extension-v1.md#claim-decision) `served` |
+| `unchanged` | claim reason: no earlier holder, or the same receiver | [Claim decision](a2a-extension-v1.md#claim-decision) `reason` |
+| `released` (claim reason) | claim reason: the previous holder released the run | [Claim decision](a2a-extension-v1.md#claim-decision) `reason` |
+| `lease` | claim reason: the previous holder's advertisement is more than 120 seconds old or absent | [Claim decision](a2a-extension-v1.md#claim-decision) `reason` |
+| `live` (claim reason) | claim reason: the previous holder is live, so the claim is refused; not receiver health `live` | [Claim decision](a2a-extension-v1.md#claim-decision) `reason` |
+| `key refused` | the key custodian refused a claimant's open request; the refusal reason follows | [Open refusal](a2a-extension-v1.md#open-refusal) |
+| `not the current claimant` | refusal reason: the requester is not the run's current claimant | [The claim check](a2a-extension-v1.md#the-claim-check) |
+| `two live claimants` | refusal reason: the claim changed receivers while the previous holder is live | [The claim check](a2a-extension-v1.md#the-claim-check) |
+| `terminal` (refusal reason) | refusal reason: the run has a terminal status or a cancel | [The claim check](a2a-extension-v1.md#the-claim-check) |
+| `past its bound` | refusal reason: now is past the run's open bound, `task_started_by` or `task_ended_by` | [The claim check](a2a-extension-v1.md#the-claim-check) |
+| `key unavailable` | refusal reason: the key custodian holds no key that opens the envelope, and no re-key wrap came in time | [The claim check](a2a-extension-v1.md#the-claim-check) |
+| `envelope invalid` | refusal reason: the opened envelope fails its checks against the task | [The claim check](a2a-extension-v1.md#the-claim-check) |
+| `pool suspended` | refusal reason: the pool is suspended; also a receiver's health while its pool is suspended | [The claim check](a2a-extension-v1.md#the-claim-check); [Suspension](#suspension) |
+| `open` | runs with no terminal record in the window; unrelated to the spec's open request | the view's runs |
+| `in flight` | the runs a receiver advertises it has claimed and not let go, in total or for one profile | [Advertisement](a2a-extension-v1.md#advertisement) `in_flight` |
+| `stale · <stage>` | a run a receiver held whose holding may not be current: the receiver is not live, a later attempt or another receiver holds the run, or it is past the advertised count | the receiver's progress records |
+| `no terminal recorded`, `out of attempts` | a run released at or past its pool's delivery limit with no terminal | the view's runs; [Delivery budget](a2a-extension-v1.md#delivery-budget) |
+| key custodian (`custodian` where space is tight) | the receiver that holds the pool's current private key | [Pool keys and the key custodian](#pool-keys-and-the-key-custodian) |
+| claimant | the receiver that claims a run | [Open request](a2a-extension-v1.md#open-request) |
+| `admitted` | the run entered a pool: the receiver's echo on the tenant's feed | [Echo](a2a-extension-v1.md#echo) |
+| `cancel requested`, then `task_state_canceled` | the host's cancel, then the run's end on it | [Cancel](a2a-extension-v1.md#cancel) |
+| storage | the pool's S3 target for outputs, the pool terms' `storage` | [S3 inputs and outputs](a2a-extension-v1.md#s3-inputs-and-outputs) |
+| outputs, `to storage`, `inline` | the files a run returns, and whether each came back to storage or inline in the result | [Result](a2a-extension-v1.md#result) |
+| Current | the view shows the present; while scrubbing it shows a past moment instead | the operator view |
+| `current` (dimmed) | while scrubbing, a value that has no history and shows the present | the operator view |
+| following | the transcript of a run not yet ended, asked again for later lines | the operator view |
+| Loading | the view is reading its history from Kafka | the operator view |
+| Run histories trimmed, Run history trimmed | a cap cut the retained facts of runs, or of this run | the view's bounds `run_*` |
+| Transcripts cut, Transcript cut | a transcript bound cut a page, in total or of this transcript | the view's bounds `transcript_*` |
+| Traces cut, Trace cut | a trace bound cut a scan, in total or of this trace | the view's bounds `trace_*` |

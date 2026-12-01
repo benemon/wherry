@@ -115,7 +115,11 @@
       "receiver": "nomad-1",
       "at": "2026-11-24T17:39:09Z",
       "signer": "wherry.rcv.nomad-1",
-      "reason": "pool suspended"
+      "answer": "refusal",
+      "custodian": "nomad-1",
+      "reason": "pool suspended",
+      "answered_at": "2026-11-24T17:39:09.6Z",
+      "answer_signer": "wherry.rcv.nomad-1"
     },
     {
       "attempt": 2,

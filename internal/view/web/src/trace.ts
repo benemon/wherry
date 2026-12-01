@@ -29,12 +29,12 @@ interface SpanStatus {
 }
 
 // spanStatus reads a span's status as the server encodes it (internal/view/trace.go, allowlist.status): absent is
-// unset, a normal span that set no status, shown neutral; "ok" is success; "error: <class>" is a failure with its
+// unset, a normal span that set no status, shown as nothing; "ok" is success; "error: <class>" is a failure with its
 // class, "[other]" for one outside the fixed set. Every server span has an end, so none is open.
 export function spanStatus(span: SpanNode): SpanStatus {
   const status = span.status || '';
   if (status === '') {
-    return { label: 'unset', color: 'subdued', error: false };
+    return { label: '', color: 'subdued', error: false };
   }
   if (status === 'ok') {
     return { label: 'ok', color: 'success', error: false };
@@ -49,22 +49,22 @@ export function spanStatus(span: SpanNode): SpanStatus {
 // span, outside wherry's topics, and the span shows as a root.
 export const noted = (m: string | undefined): m is string => !!m && m !== 'missing parent';
 
-// markerText is the sentence a forest's fixed marker code reads as.
+// markerText is the note a forest's fixed marker code reads as.
 export function markerText(marker: string): string {
   switch (marker) {
     case 'oversized record skipped':
-      return 'A record over the trace client’s limit was skipped.';
+      return 'Oversized record skipped';
     case 'malformed record skipped':
-      return 'A malformed record was skipped.';
+      return 'Malformed record skipped';
     case 'cycle cut':
-      return 'A cycle among the spans was cut.';
+      return 'Parent loop cut';
     case 'no trace topic':
-      return 'The tenant has no trace topic.';
+      return 'No trace topic';
     case 'attribute filtered':
-      return 'An attribute outside the allowlist was dropped.';
+      return 'Attribute hidden';
   }
   if (marker.startsWith('truncated: ')) {
-    return 'The scan was cut by its ' + marker.slice('truncated: '.length) + ' cap.';
+    return 'Trace cut';
   }
   return '[other]';
 }

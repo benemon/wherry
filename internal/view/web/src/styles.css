@@ -133,16 +133,19 @@ body {
   cursor: pointer;
   text-align: left;
 }
-.w-from {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border: 1px dashed var(--w-border-prominent);
-  border-radius: 10px;
-  font-size: 11px;
-  color: var(--w-text-subdued);
-  font-family: var(--w-font-code);
+/* A value with no history while scrubbing; each scheme's opacity keeps subdued text at 4.5:1 or more (measured 4.6:1
+   in both). The page's theme follows the same media query. */
+.w-current {
+  opacity: 0.88;
+}
+@media (prefers-color-scheme: dark) {
+  .w-current {
+    opacity: 0.75;
+  }
+}
+/* A task state wraps rather than truncates: it breaks after an underscore, and anywhere as a last resort. */
+.w-state {
+  overflow-wrap: anywhere;
 }
 .w-flow {
   position: absolute;

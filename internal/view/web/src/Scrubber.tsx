@@ -1,13 +1,13 @@
 import { EuiRange } from '@elastic/eui';
 import type { View } from './App';
 import { abs, clock } from './format';
-import { admittedAt, incompleteBefore, recentMs } from './model';
+import { admittedAt, incompleteBefore, modeText } from './model';
 
 const bins = 96;
 
 // Scrubber runs along the window: a histogram of admissions with the failed share in red, the moment shown, and the
 // band before which the window is incomplete. The range is in minutes from the window's start.
-export function Scrubber({ view, onScrub }: { view: View; onScrub: (t: number | null) => void }) {
+export function Scrubber({ view, playing, onScrub }: { view: View; playing: boolean; onScrub: (t: number | null) => void }) {
   const m = view.model;
   const w0 = view.windowStart;
   const span = Math.max(1, view.now - w0);
@@ -23,15 +23,11 @@ export function Scrubber({ view, onScrub }: { view: View; onScrub: (t: number | 
   const max = Math.max(1, ...counts);
   const pct = (ms: number) => ((100 * (ms - w0)) / span).toFixed(2) + '%';
   const cut = incompleteBefore(m);
-  const ago = (ms: number) => {
-    const min = Math.round((view.now - ms) / 60000);
-    return min < 60 ? min + ' min ago' : Math.floor(min / 60) + ' h ' + (min % 60) + ' min ago';
-  };
-  const atText = view.scrubbing ? 'Showing ' + clock(view.t) + ' UTC · ' + ago(view.t) : 'Live · red ring: failed in the last ' + recentMs / 60000 + ' min';
+  const atText = modeText(view.scrubbing ? view.t : null, playing, m.rebuilt);
   return (
     <>
       <div className="w-bins">
-        {cut !== null && <span className="w-cut" title={'The window is incomplete before ' + clock(cut) + ' UTC'} style={{ width: pct(cut) }} />}
+        {cut !== null && <span className="w-cut" title={'Incomplete before ' + clock(cut) + ' UTC'} style={{ width: pct(cut) }} />}
         {counts.map((n, i) => (
           <span key={i} className="w-bin" style={{ left: (100 * i) / bins + '%', width: 'calc(' + (100 / bins).toFixed(3) + '% - 1px)', height: n ? Math.max(2, Math.round((16 * n) / max)) : 0 }}>
             <span style={{ height: (n ? Math.round((100 * fails[i]) / n) : 0) + '%' }} />
@@ -51,12 +47,12 @@ export function Scrubber({ view, onScrub }: { view: View; onScrub: (t: number | 
           const ms = w0 + Number((e.target as HTMLInputElement).value) * 60000;
           onScrub(ms >= view.now - 30000 ? null : ms);
         }}
-        aria-label="Time in the window"
+        aria-label="Time"
         aria-valuetext={atText}
       />
       <div className="w-row" style={{ justifyContent: 'space-between', fontSize: 11 }}>
         <span className="w-subdued" title={abs(m.window_start)}>
-          {clock(w0)} UTC, window start
+          {clock(w0)} UTC
         </span>
         {cut !== null && <span style={{ color: 'var(--w-warning)' }}>incomplete before {clock(cut)}</span>}
         <span className="w-subdued" title={abs(new Date(view.t).toISOString())} style={view.scrubbing ? { color: 'var(--w-text-heading)', fontWeight: 600 } : undefined}>

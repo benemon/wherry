@@ -2,9 +2,9 @@ import { EuiBadge, EuiHealth, EuiIcon, EuiProgress } from '@elastic/eui';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type { View } from './App';
-import { bytes, grouped } from './format';
+import { bytes, grouped, rel } from './format';
 import type { Health } from './model';
-import { activeFilters, lagShort, matches, noHost, none, receiverHealth, recentMs } from './model';
+import { activeFilters, capacityText, lagShort, matches, noHost, none, receiverHealth, recentMs } from './model';
 import type { RunSummary } from './types';
 
 // The stage is laid out at a fixed width and scaled to the space the section has, so a drawer never makes the map
@@ -14,6 +14,20 @@ const stageWidth = 928;
 const ringColor: Record<Health['color'], string> = { danger: 'var(--w-danger)', warning: 'var(--w-warning)', success: 'var(--w-success)', subdued: 'var(--w-grey)', primary: 'var(--w-primary)' };
 
 const ring = (color: string, size: number) => ({ width: size, height: size, border: '3px solid ' + color });
+
+// NotReplayed marks a value that has no history while scrubbing: dimmed, and described as current to assistive
+// technology.
+export const NotReplayed = ({ on, children }: { on: boolean; children: ReactNode }) =>
+  on ? (
+    <span className="w-current" aria-description="current">
+      {children}
+    </span>
+  ) : (
+    <>{children}</>
+  );
+
+// The cue on an element that holds a value with no history while scrubbing.
+const currentCue = (view: View) => (view.scrubbing ? { 'aria-description': 'current' } : {});
 
 interface Layout {
   height: number;
@@ -70,16 +84,16 @@ export function ClusterMap({ view }: { view: View }) {
             live
           </EuiHealth>
           <EuiHealth color="warning" textSize="xs">
-            live but gated or suspended
+            live, not claiming
           </EuiHealth>
           <EuiHealth color="danger" textSize="xs">
             failed in last {recentMs / 60000} min, stale or silent
           </EuiHealth>
           <EuiHealth color="subdued" textSize="xs">
-            idle, ended or no health
+            idle or ended
           </EuiHealth>
           <span className="w-row" style={{ gap: 6 }}>
-            <EuiBadge color="danger">n</EuiBadge>failed in window
+            <EuiBadge color="danger">n</EuiBadge>failed runs
           </span>
           <span className="w-row" style={{ gap: 6 }}>
             <span style={{ width: 16, height: 3, background: 'var(--w-primary)' }} />
@@ -99,16 +113,13 @@ function selectedRun(view: View): RunSummary | undefined {
   return view.runs.find((r) => r.id === id) || view.model.runs.find((r) => r.id === id);
 }
 
-// hostRing is a host's colour: red for a recent failure, green while a run is in flight, grey when idle.
+// hostRing is a host's colour: red for a recent failure, green while a run is open, grey when idle.
 const hostRing = (view: View, name: string) => (view.tally.recentHost[name] ? 'var(--w-danger)' : view.tally.hostWorking[name] ? 'var(--w-success)' : 'var(--w-grey)');
 
+// custodianText is the pool's key line: the key custodian and the time of its latest snapshot.
 const custodianText = (view: View, pool: string) => {
   const c = view.custodianOf[pool];
-  if (!c) {
-    return 'no custodian';
-  }
-  const age = Math.floor((view.now - Date.parse(c.at)) / 3600000);
-  return 'custodian ' + c.receiver + (c.suspended ? ' · suspended' : ' · key ' + age + ' h') + (view.scrubbing ? ' · now' : '');
+  return c ? 'custodian ' + c.receiver + ' · updated ' + rel(view.now, c.at) : 'no custodian';
 };
 
 // fullLayout places every host and receiver as its own node.
@@ -131,7 +142,7 @@ function fullLayout(view: View): Layout {
         </span>
         <span className="w-nt">
           <b>{h.name}</b>
-          {ran ? ran + ' runs' + (working ? ' · ' + working + ' in flight' : '') : 'idle'}
+          {ran ? ran + ' runs' + (working ? ' · ' + working + ' open' : '') : 'idle'}
         </span>
       </button>
     );
@@ -148,25 +159,37 @@ function fullLayout(view: View): Layout {
       const r = view.receiverOf[name];
       const rtop = top + 56 + j * 64;
       recCy[name] = rtop + 24;
-      const health = r ? receiverHealth(r, p, view.custodianOf[p.name], view.tally) : { color: 'subdued' as const, label: 'unknown' };
+      const health = r ? receiverHealth(r, p, view.tally) : { color: 'subdued' as const, label: 'unknown' };
       const inFlight = view.scrubbing ? view.tally.receiverWorking[name] || 0 : r?.in_flight || 0;
       const capacity = r?.capacity || 0;
       const failed = view.tally.receiverFailed[name] || 0;
       const isEnded = !r || r.ended || r.status === 'ended';
       return (
         <span key={'r' + name}>
-          <button type="button" className="w-nb" style={{ left: 600, top: rtop, width: 196, opacity: isEnded ? 0.5 : 1 }} onClick={() => view.open({ k: 'recv', id: name })} aria-label={'Receiver ' + name} title={health.label}>
-            <span className="w-ring" style={ring(ringColor[health.color], 48)}>
+          <button type="button" className="w-nb" style={{ left: 600, top: rtop, width: 196, opacity: isEnded ? 0.5 : 1 }} onClick={() => view.open({ k: 'recv', id: name })} aria-label={'Receiver ' + name} title={health.label} {...currentCue(view)}>
+            <span className={'w-ring' + (view.scrubbing && !isEnded ? ' w-current' : '')} style={ring(ringColor[health.color], 48)}>
               <EuiIcon type="database" />
             </span>
-            {/* The button's aria-label names the card; hidden, EuiProgress's live region no longer announces each count change. */}
+            {/* The button's aria-label names the card and carries the not-replayed cue; hidden, EuiProgress's live region
+                no longer announces each count change. */}
             <span className="w-nt" style={{ flex: 1 }} aria-hidden="true">
               <b>{name}</b>
-              <EuiProgress size="s" value={inFlight} max={capacity} label="slots" valueText={inFlight + '/' + capacity} />
+              <EuiProgress
+                size="s"
+                value={inFlight}
+                max={capacity}
+                label={view.scrubbing ? 'open' : 'in flight'}
+                valueText={
+                  <>
+                    {inFlight + '/'}
+                    <span className={view.scrubbing && !isEnded ? 'w-current' : undefined}>{capacity}</span>
+                  </>
+                }
+              />
             </span>
           </button>
           {failed > 0 && (
-            <span title={failed + ' failed runs in the window'} style={{ position: 'absolute', left: 520, top: Math.round((360 + rtop + 24) / 2 - 10) }}>
+            <span title={failed + ' failed runs'} style={{ position: 'absolute', left: 520, top: Math.round((360 + rtop + 24) / 2 - 10) }}>
               <EuiBadge color="danger">{failed}</EuiBadge>
             </span>
           )}
@@ -182,12 +205,14 @@ function fullLayout(view: View): Layout {
         <button type="button" className={'w-box w-boxbutton' + (isSel ? ' w-selected' : '') + (p.suspended ? ' w-suspended' : '')} style={{ left: 580, top, width: 220, height: h }} onClick={() => view.open({ k: 'pool', id: p.name })} aria-label={'Pool ' + p.name} />
         <div className="w-nt" style={{ position: 'absolute', left: 594, top: top + 10, width: 194, display: 'flex', justifyContent: 'space-between', pointerEvents: 'none' }}>
           <span style={{ fontWeight: 600, color: 'var(--w-text-heading)' }}>Pool {p.name}</span>
-          <span style={{ color: lagBad ? 'var(--w-warning)' : undefined }}>{lagShort(p) + (view.scrubbing ? ' · now' : '')}</span>
+          <span style={{ color: lagBad ? 'var(--w-text-warning)' : undefined }}>
+            <NotReplayed on={view.scrubbing}>{lagShort(p)}</NotReplayed>
+          </span>
         </div>
         {recs}
-        <div className="w-nt" style={{ position: 'absolute', left: 594, top: top + h - 30, width: 200, display: 'flex', alignItems: 'center', gap: 6, pointerEvents: 'none', opacity: view.scrubbing ? 0.6 : 1 }}>
+        <div className="w-nt" style={{ position: 'absolute', left: 594, top: top + h - 42, width: 200, height: 32, display: 'flex', alignItems: 'center', gap: 6, pointerEvents: 'none' }}>
           <EuiIcon type="key" size="s" />
-          {custodianText(view, p.name)}
+          <NotReplayed on={view.scrubbing}>{custodianText(view, p.name)}</NotReplayed>
         </div>
       </span>
     );
@@ -203,10 +228,10 @@ function fullLayout(view: View): Layout {
         <EuiIcon type="storage" />
       </span>
       <span className="w-nt">
-        <b>S3</b>
+        <b>Storage</b>
         {s.bucket}
         <br />
-        {bytes(s.bytes) + ' · ' + s.outputs + ' files'}
+        {bytes(s.bytes) + ' · ' + s.outputs + ' outputs'}
         {s.unreturned > 0 && (
           <>
             <br />
@@ -317,14 +342,14 @@ function compactLayout(view: View): Layout {
         <div key={'t' + t.name} className={'w-box' + (isSel ? ' w-selected' : '')} style={{ left: 16, top, width: 300, minHeight: hgt, display: 'flex', alignItems: 'center', gap: 10, padding: '4px 10px', borderRadius: 8, opacity: t.ended ? 0.45 : 1 }}>
           <button type="button" className="w-textbutton" onClick={() => view.openList({ tenant: t.name })} title={'Show ' + t.name + ' runs in the run list'} style={{ width: 92, flex: 'none', fontSize: 11, lineHeight: '14px', color: 'var(--w-text-subdued)', overflow: 'hidden' }}>
             <b style={{ display: 'block', fontSize: 12, lineHeight: '16px', fontWeight: 600, color: 'var(--w-text-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</b>
-            {grouped(ran) + ' runs' + (working ? ' · ' + working + ' live' : '')}
+            {grouped(ran) + ' runs' + (working ? ' · ' + working + ' open' : '')}
           </button>
           <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {hs.map((h) => {
               const wk = view.tally.hostWorking[h.name] || 0;
               const isHostSel = (sel?.k === 'host' && sel.id === h.name) || selRun?.host === h.name;
               return (
-                <button key={h.name} type="button" className={'w-pill' + (isHostSel ? ' w-selected' : '')} title={h.name + ' · ' + (view.tally.hostRuns[h.name] || 0) + ' runs' + (wk ? ' · ' + wk + ' in flight' : '') + (h.ended ? ' · ended' : '')} aria-label={'Host ' + h.name} onClick={() => view.open({ k: 'host', id: h.name })} style={{ width: 18, height: 18, border: '3px solid ' + hostRing(view, h.name), opacity: h.ended ? 0.35 : 1 }} />
+                <button key={h.name} type="button" className={'w-pill' + (isHostSel ? ' w-selected' : '')} title={h.name + ' · ' + (view.tally.hostRuns[h.name] || 0) + ' runs' + (wk ? ' · ' + wk + ' open' : '') + (h.ended ? ' · ended' : '')} aria-label={'Host ' + h.name} onClick={() => view.open({ k: 'host', id: h.name })} style={{ width: 18, height: 18, border: '3px solid ' + hostRing(view, h.name), opacity: h.ended ? 0.35 : 1 }} />
               );
             })}
           </span>
@@ -359,26 +384,30 @@ function compactLayout(view: View): Layout {
     return (
       <span key={'p' + p.name}>
         <div className={'w-box' + (isSel ? ' w-selected' : '') + (p.suspended ? ' w-suspended' : '')} style={{ left: 580, top, width: 240, minHeight: hgt, display: 'flex', flexDirection: 'column', gap: 4, padding: '4px 10px 6px' }}>
-          <button type="button" className="w-textbutton" onClick={() => view.open({ k: 'pool', id: p.name })} aria-label={'Pool ' + p.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', width: '100%', padding: '2px 0' }}>
+          <button type="button" className="w-textbutton" onClick={() => view.open({ k: 'pool', id: p.name })} aria-label={'Pool ' + p.name} {...currentCue(view)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', width: '100%', padding: '2px 0' }}>
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--w-text-heading)' }}>Pool {p.name}</span>
-            <span style={{ fontSize: 11, color: lagBad ? 'var(--w-warning)' : 'var(--w-text-subdued)' }}>{lagShort(p) + (view.scrubbing ? ' · now' : '')}</span>
+            <span style={{ fontSize: 11, color: lagBad ? 'var(--w-text-warning)' : 'var(--w-text-subdued)' }}>
+              <NotReplayed on={view.scrubbing}>{lagShort(p)}</NotReplayed>
+            </span>
           </button>
           <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {p.receivers.map((n) => {
               const r = view.receiverOf[n];
-              const health = r ? receiverHealth(r, p, cust, view.tally) : { color: 'subdued' as const, label: 'unknown' };
+              const health = r ? receiverHealth(r, p, view.tally) : { color: 'subdued' as const, label: 'unknown' };
               const isC = cust?.receiver === n;
               const isEnded = !r || r.ended || r.status === 'ended';
               const isRecSel = (sel?.k === 'recv' && sel.id === n) || selRun?.receiver === n;
               const f = view.scrubbing ? view.tally.receiverWorking[n] || 0 : r?.in_flight || 0;
               return (
-                <button key={n} type="button" className={'w-pill' + (isRecSel ? ' w-selected' : '')} title={n + ' · ' + health.label + ' · ' + f + ' of ' + (r?.capacity || 0) + ' slots in use' + (isC ? ' · custodian' : '')} aria-label={'Receiver ' + n} onClick={() => view.open({ k: 'recv', id: n })} style={{ width: 24, height: 24, background: f ? 'var(--w-primary-bg)' : undefined, border: '3px solid ' + ringColor[health.color], opacity: isEnded ? 0.4 : 1 }}>
+                <button key={n} type="button" className={'w-pill' + (isRecSel ? ' w-selected' : '') + (view.scrubbing && !isEnded ? ' w-current' : '')} title={n + ' · ' + health.label + ' · ' + capacityText(f, r?.capacity || 0, view.scrubbing).join('') + (isC ? ' · key custodian' : '')} aria-label={'Receiver ' + n} {...currentCue(view)} onClick={() => view.open({ k: 'recv', id: n })} style={{ width: 24, height: 24, background: f ? 'var(--w-primary-bg)' : undefined, border: '3px solid ' + ringColor[health.color], opacity: isEnded ? 0.4 : undefined }}>
                   {isC && <EuiIcon type="key" size="s" />}
                 </button>
               );
             })}
           </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, lineHeight: '16px', color: cust?.suspended ? 'var(--w-warning)' : 'var(--w-text-subdued)', opacity: view.scrubbing ? 0.6 : 1 }}>{custodianText(view, p.name)}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, lineHeight: '16px', color: 'var(--w-text-subdued)' }}>
+            <NotReplayed on={view.scrubbing}>{custodianText(view, p.name)}</NotReplayed>
+          </span>
         </div>
       </span>
     );
@@ -388,7 +417,7 @@ function compactLayout(view: View): Layout {
   const badges = m.pools
     .filter((p) => view.tally.poolFailed[p.name])
     .map((p) => (
-      <span key={'b' + p.name} title={view.tally.poolFailed[p.name] + ' failed runs in the window'} style={{ position: 'absolute', left: 516, top: Math.round((centre + poolCy[p.name]) / 2 - 10) }}>
+      <span key={'b' + p.name} title={view.tally.poolFailed[p.name] + ' failed runs'} style={{ position: 'absolute', left: 516, top: Math.round((centre + poolCy[p.name]) / 2 - 10) }}>
         <EuiBadge color="danger">{view.tally.poolFailed[p.name]}</EuiBadge>
       </span>
     ));
@@ -403,10 +432,10 @@ function compactLayout(view: View): Layout {
         <EuiIcon type="storage" />
       </span>
       <span className="w-nt">
-        <b>S3</b>
+        <b>Storage</b>
         {s.bucket}
         <br />
-        {bytes(s.bytes) + ' · ' + grouped(s.outputs) + ' files'}
+        {bytes(s.bytes) + ' · ' + grouped(s.outputs) + ' outputs'}
         {s.unreturned > 0 && (
           <>
             <br />

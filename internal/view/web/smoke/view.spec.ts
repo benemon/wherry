@@ -63,12 +63,12 @@ test('the page renders every surface under its Content-Security-Policy', async (
   const slots = nomad.locator('progress');
   await expect(slots).toHaveAttribute('value', '2');
   await expect(slots).toHaveAttribute('max', '3');
-  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Current', { exact: true }).first()).toBeVisible();
 
   // A push drawer, with the map scaled to the space left: no sideways scroll at 1280 px.
   await page.getByRole('button', { name: 'Receiver nomad-1' }).click();
   await expect(page.getByRole('heading', { name: 'Receiver nomad-1' })).toBeVisible();
-  await expect(page.getByText('gated: draining').first()).toBeVisible();
+  await expect(page.getByText('not claiming: draining', { exact: true })).toHaveCount(1);
   const noSidewaysScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   expect(await noSidewaysScroll()).toBe(true);
   await page.setViewportSize({ width: 1024, height: 800 });
@@ -88,10 +88,13 @@ test('the page renders every surface under its Content-Security-Policy', async (
   await page.getByRole('row', { name: new RegExp(failedRun.slice(0, 16)) }).click();
   await expect(page.getByText(failedRun, { exact: true })).toBeVisible();
   await expect(page.getByText('agent exited with status 1', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('Run history trimmed', { exact: true })).toBeVisible();
+  await expect(page.getByText('key refused · nomad-1 · pool suspended', { exact: true })).toBeVisible();
+  await expect(page.getByText('terminal · task_state_failed', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Transcript' }).click();
   await expect(page.getByText('Starting again: running the integration tests.')).toBeVisible();
   await expect(page.getByText('[redacted:Zm9vYmFyYmF6cXV4]')).toBeVisible();
-  await expect(page.getByRole('separator')).toContainText('attempt 2 on nomad-1 continues from here');
+  await expect(page.getByRole('separator')).toContainText('attempt 2 · nomad-1');
   await page.getByRole('tab', { name: 'Prompt' }).click();
   await expect(page.getByText('Run make integration before you finish.', { exact: false })).toBeVisible();
   await expect(page.getByText('fixtures/dump.sql 45.8 MiB', { exact: true })).toBeVisible();
@@ -103,21 +106,21 @@ test('the page renders every surface under its Content-Security-Policy', async (
   await page.getByRole('tab', { name: 'Trace' }).click();
   await page.getByRole('button', { name: 'Load trace' }).click();
   await expect(page.getByRole('button', { name: /^task\.claim, receiver/ })).toBeVisible();
-  await expect(page.getByText('A cycle among the spans was cut. The scan was cut by its trace_spans cap.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Parent loop cut · Trace cut', { exact: true })).toBeVisible();
 
   await check();
 });
 
 // Playback steps from event to event, one per beat, on the page's own timers under a paused clock. The fixture's
 // steps after 15:00 are 15:41, 15:46, 16:01, 17:01, 17:11, 17:14, 17:39 and 17:48; its now is 17:51.
-test('playback steps from the scrubbed moment to the next event and back to live', async ({ page, baseURL }) => {
+test('playback steps from the scrubbed moment to the next event and back to current', async ({ page, baseURL }) => {
   const check = await watch(page, baseURL!);
   await page.clock.install({ time: new Date('2026-11-24T17:51:00Z') });
   await page.goto('/#t=' + token);
-  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Current', { exact: true }).first()).toBeVisible();
   await page.clock.pauseAt(new Date('2026-11-24T18:00:00Z'));
   const header = page.locator('.euiHeader .euiHealth');
-  const scrubber = page.getByRole('slider', { name: 'Time in the window' });
+  const scrubber = page.getByRole('slider', { name: 'Time', exact: true });
   const beat = () => page.clock.runFor(1000);
   // The range is in minutes from the window's start, 17:51 the day before.
   const scrubTo = (hhmm: string) => {
@@ -126,42 +129,78 @@ test('playback steps from the scrubbed moment to the next event and back to live
   };
 
   await scrubTo('15:00');
-  await expect(header).toHaveText('Paused at 15:00');
-  await page.getByRole('button', { name: 'Play from 15:00' }).click();
-  await expect(header).toHaveText('Playing at 15:41');
+  await expect(header).toHaveText('Paused at 15:00:00 UTC');
+  await page.getByRole('button', { name: 'Play from 15:00:00 UTC' }).click();
+  await expect(header).toHaveText('Playing at 15:41:00 UTC');
   await beat();
-  await expect(header).toHaveText('Playing at 15:46');
+  await expect(header).toHaveText('Playing at 15:46:00 UTC');
   await beat();
-  await expect(header).toHaveText('Playing at 16:01');
+  await expect(header).toHaveText('Playing at 16:01:00 UTC');
 
   await scrubTo('15:30');
-  await expect(header).toHaveText('Paused at 15:30');
+  await expect(header).toHaveText('Paused at 15:30:00 UTC');
+  await expect(page.getByRole('button', { name: 'Back to current' })).toBeVisible();
+  // The receiver card's capacity has no history: it is dimmed and described as current.
+  await expect(page.getByRole('button', { name: 'Receiver nomad-1' })).toHaveAttribute('aria-description', 'current');
   await beat();
   await beat();
-  await expect(header).toHaveText('Paused at 15:30');
+  await expect(header).toHaveText('Paused at 15:30:00 UTC');
   await page.getByRole('button', { name: 'Info' }).click();
-  await expect(page.getByText(/ 15:30 UTC$/)).toBeVisible();
+  await expect(page.getByText(/^24 Nov 15:30:00 UTC$/)).toBeVisible();
   await expect(page.getByText('Runs dropped', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Info' }).click();
   await page.clock.runFor(500);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Play from 15:30' }).click();
-  await expect(header).toHaveText('Playing at 15:41');
+  await page.getByRole('button', { name: 'Play from 15:30:00 UTC' }).click();
+  await expect(header).toHaveText('Playing at 15:41:00 UTC');
   await page.getByRole('button', { name: 'Pause' }).click();
-  await expect(header).toHaveText('Paused at 15:41');
+  await expect(header).toHaveText('Paused at 15:41:00 UTC');
   await beat();
   await beat();
-  await expect(header).toHaveText('Paused at 15:41');
+  await expect(header).toHaveText('Paused at 15:41:00 UTC');
 
-  await page.getByRole('button', { name: 'Play from 15:41' }).click();
+  await page.getByRole('button', { name: 'Play from 15:41:00 UTC' }).click();
   for (const step of ['15:46', '16:01', '17:01', '17:11', '17:14', '17:39', '17:48']) {
-    await expect(header).toHaveText('Playing at ' + step);
+    await expect(header).toHaveText('Playing at ' + step + ':00 UTC');
     await beat();
   }
-  await expect(header).toHaveText('Live');
+  await expect(header).toHaveText('Current');
   await expect(scrubber).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Back to live' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Back to current' })).toHaveCount(0);
+  await check();
+});
+
+// The longest task state, task_state_input_required, wraps rather than truncates where the page shows a state: the
+// pool drawer's badge, the run list's State column and the run header's badge. The screenshots record its width.
+test('the longest task state wraps rather than truncates', async ({ page, baseURL }, testInfo) => {
+  const check = await watch(page, baseURL!);
+  const model = fixture('model.json');
+  for (const r of model.runs) {
+    if (r.id === failedRun) {
+      r.state = 'TASK_STATE_INPUT_REQUIRED';
+    }
+  }
+  model.pools[0].by_state = { TASK_STATE_INPUT_REQUIRED: 1 };
+  await page.route('**/api/model', (route) => route.fulfill({ json: model }));
+  await page.goto('/#t=' + token);
+  const unclipped = (el: Element) => el.scrollWidth <= el.clientWidth;
+  await page.getByRole('button', { name: 'Pool nomad' }).click();
+  const badge = page.locator('.euiFlyoutBody .euiBadge__text', { hasText: 'task_state_input_required' });
+  await expect(badge).toHaveText('1 task_state_input_required');
+  expect(await badge.evaluate(unclipped)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('state-pool.png') });
+  await page.getByRole('button', { name: /^Runs \(/ }).click();
+  const cell = page.locator('.w-state', { hasText: 'task_state_input_required' });
+  await expect(cell).toBeVisible();
+  expect(await cell.evaluate(unclipped)).toBe(true);
+  expect(await cell.evaluate((el) => el.getBoundingClientRect().right <= el.closest('td')!.getBoundingClientRect().right)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('state-run-list.png') });
+  await page.getByRole('row', { name: new RegExp(failedRun.slice(0, 16)) }).click();
+  const header = page.locator('.euiFlyoutBody .euiBadge__text', { hasText: 'task_state_input_required' });
+  await expect(header).toBeVisible();
+  expect(await header.evaluate(unclipped)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('state-run-header.png') });
   await check();
 });
 

@@ -6,6 +6,8 @@ import { Section } from './Drawer';
 import { TranscriptPane } from './TranscriptPane';
 import { abs, bytes, dur, or, rel, signedBy, stateColor, stateWord } from './format';
 import { activeFilters, admittedAt } from './model';
+import type { Step } from './path';
+import { outputsText, steps } from './path';
 import { promptRows } from './prompt';
 import { flatten, markerText, noted, serviceColors, spanStatus } from './trace';
 import { segments } from './transcript';
@@ -50,7 +52,7 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
       })
       .catch((err: Error) => {
         if (!cancelled) {
-          setError(err instanceof ApiError && err.status === 404 ? 'This run is no longer in the model.' : err instanceof ApiError && err.status === 507 ? 'The run’s detail is over the response bound.' : 'run: ' + err.message);
+          setError(err instanceof ApiError && err.status === 404 ? 'Not found' : err instanceof ApiError && err.status === 507 ? 'Too large to show' : 'Load failed: ' + err.message);
         }
       });
     return () => {
@@ -61,7 +63,7 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
   useEffect(() => setTab(null), [id]);
 
   if (!summary) {
-    return <EuiText size="s">This run is no longer in the model.</EuiText>;
+    return <EuiText size="s">Not found</EuiText>;
   }
   const r = summary;
   const t0 = admittedAt(r);
@@ -96,14 +98,14 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
         <div className="w-row">
           <EuiBadge color={stateColor(r.state)}>{stateWord(r.state)}</EuiBadge>
           <EuiBadge color="hollow">attempt {detail?.attempt ?? r.attempt}</EuiBadge>
-          <EuiBadge color="hollow">{working ? 'running ' + dur(view.t - t0) : dur(Date.parse(r.last) - t0)}</EuiBadge>
+          <EuiBadge color="hollow">{dur((working ? view.t : Date.parse(r.last)) - t0)}</EuiBadge>
           {r.cancelled && <EuiBadge color="default">cancel requested</EuiBadge>}
           {r.storage_unknown && <EuiBadge color="hollow">storage unknown</EuiBadge>}
-          {r.truncated?.map((cap) => (
-            <EuiBadge key={cap} color="warning" title={'The run’s retained facts were cut under ' + cap}>
-              {'cut: ' + cap}
+          {r.truncated?.length ? (
+            <EuiBadge color="warning" title={r.truncated.join(', ')}>
+              Run history trimmed
             </EuiBadge>
-          ))}
+          ) : null}
         </div>
         {r.class && (
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
@@ -124,7 +126,7 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
             { title: 'Agent · model', description: or(r.agent) + ' · ' + or(r.model) },
             { title: 'Tenant · host', description: r.tenant + ' · ' + or(r.host) },
             { title: 'Pool · receiver', description: r.pool + ' · ' + or(r.receiver) },
-            { title: 'Admitted', description: <span title={abs(r.admitted || r.first)}>{r.admitted ? rel(view.now, r.admitted) : 'no echo in the window; first seen ' + rel(view.now, r.first)}</span> },
+            { title: 'Admitted', description: <span title={abs(r.admitted || r.first)}>{r.admitted ? rel(view.now, r.admitted) : 'unknown'}</span> },
           ]}
         />
       </div>
@@ -134,7 +136,7 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
           Overview
         </EuiTab>
         <EuiTab isSelected={shown === 'transcript'} onClick={() => setTab('transcript')}>
-          {working ? 'Transcript · live' : 'Transcript'}
+          {working ? 'Transcript · following' : 'Transcript'}
         </EuiTab>
         <EuiTab isSelected={shown === 'trace'} onClick={() => setTab('trace')}>
           Trace
@@ -144,9 +146,9 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
         </EuiTab>
       </EuiTabs>
       {shown === 'overview' && detail && <Overview view={view} detail={detail} t0={t0} />}
-      {shown === 'overview' && !detail && !error && <span className="w-subdued">Loading the run.</span>}
+      {shown === 'overview' && !detail && !error && <span className="w-subdued">Loading</span>}
       {shown === 'transcript' && <TranscriptPane view={view} run={r} attempts={detail?.attempts || []} wide={wide} />}
-      {shown === 'trace' && <TraceTab view={view} run={r} />}
+      {shown === 'trace' && <TraceTab run={r} />}
       {shown === 'prompt' && <PromptTab run={r} />}
     </>
   );
@@ -157,71 +159,6 @@ const reasonCut = (detail: RunDetail): boolean => {
   const highest = detail.attempts.reduce<Attempt | null>((top, a) => (top && top.number > a.number ? top : a), null);
   return !!highest?.events.some((e) => e.kind === 'terminal' && e.truncated);
 };
-
-interface Step {
-  at: string;
-  name: string;
-  who: string;
-  signer?: string;
-  message?: string;
-  truncated?: boolean;
-  tone: 'ok' | 'bad' | 'key' | 'host';
-}
-
-// steps is the run's path from its signed facts, grouped by attempt, each step with its signer.
-function steps(detail: RunDetail): { head: string; steps: Step[] }[] {
-  const echo = detail.echoes.find((e) => e.joined);
-  const host = or(detail.host);
-  const groups = detail.attempts.map((a, i) => {
-    const s: Step[] = [];
-    if (i === 0 && echo) {
-      s.push({ at: echo.at, name: 'admitted', who: host + ' → ' + echo.receiver, signer: echo.signer, tone: 'ok' });
-    }
-    if (a.decision) {
-      s.push({ at: a.decision.at, name: 'claim decided', who: 'custodian ' + a.decision.custodian + ' · ' + a.decision.reason + (a.decision.served ? '' : ', not served') + (a.decision.previous ? ', before ' + a.decision.previous : ''), signer: a.decision.signer, tone: 'key' });
-    }
-    for (const o of detail.opens.filter((o) => o.attempt === a.number)) {
-      s.push({ at: o.at, name: 'key requested', who: o.receiver, signer: o.signer, tone: 'ok' });
-      if (o.answer) {
-        s.push({ at: o.answered_at || o.at, name: 'key handed over', who: 'custodian ' + or(o.custodian) + ' · ' + o.answer, signer: o.answer_signer, tone: 'key' });
-      } else if (o.reason) {
-        s.push({ at: o.answered_at || o.at, name: 'key refused', who: (o.custodian ? 'custodian ' + o.custodian + ' · ' : '') + o.reason, signer: o.answer_signer, tone: 'bad' });
-      }
-    }
-    if (a.start_failure) {
-      s.push({ at: a.start_failure.at, name: 'start failed', who: a.receiver + ' · ' + a.start_failure.class + ' · ' + a.start_failure.agent + ' as ' + a.start_failure.profile, signer: a.start_failure.signer, tone: 'bad' });
-    }
-    let updates = 0;
-    for (const e of a.events) {
-      const bad = e.state === 'TASK_STATE_FAILED' || e.state === 'TASK_STATE_REJECTED' || e.state === 'TASK_STATE_CANCELED' || !!e.event;
-      let who = e.receiver;
-      if (e.kind === 'working') {
-        who = 'update ' + ++updates;
-      } else if (e.kind === 'terminal' || e.kind === 'rejected') {
-        who = stateWord(e.state) + (e.class ? ' · ' + e.class : '') + (e.event ? ' · ' + e.event : '');
-      }
-      s.push({ at: e.at, name: e.kind, who, signer: e.signer, message: e.message, truncated: e.truncated, tone: bad ? 'bad' : 'ok' });
-    }
-    return { head: 'Attempt ' + a.number + ' · ' + a.receiver, steps: s };
-  });
-  if (!groups.length && echo) {
-    groups.push({ head: 'Admitted', steps: [{ at: echo.at, name: 'admitted', who: host + ' → ' + echo.receiver, signer: echo.signer, tone: 'ok' }] });
-  }
-  const last = groups[groups.length - 1];
-  if (last) {
-    for (const c of detail.cancels) {
-      last.steps.push({ at: c.at, name: 'cancelled', who: 'by host ' + c.host, signer: c.signer, tone: 'host' });
-    }
-    if (detail.result) {
-      const res = detail.result;
-      last.steps.push({ at: res.at, name: 'result', who: 'back to ' + host + ' · ' + res.outputs.length + ' inline, ' + res.s3_outputs.length + ' via S3' + (res.not_returned.length ? ', ' + res.not_returned.length + ' not returned' : ''), signer: res.signer, tone: stateColor(res.state) === 'danger' ? 'bad' : 'ok' });
-    }
-  }
-  for (const g of groups) {
-    g.steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  }
-  return groups;
-}
 
 const toneColor: Record<Step['tone'], string> = { ok: 'var(--w-success)', bad: 'var(--w-danger)', key: 'var(--w-primary)', host: 'var(--w-grey)' };
 
@@ -234,7 +171,7 @@ function Overview({ view, detail, t0 }: { view: View; detail: RunDetail; t0: num
   return (
     <>
       <Section title="Path">
-        {detail.mismatched_echoes ? <span className="w-subdued">{detail.mismatched_echoes} echoes naming another task were counted, not shown.</span> : null}
+        {detail.mismatched_echoes ? <span className="w-subdued">{detail.mismatched_echoes} mismatched records</span> : null}
         {groups.map((g) => (
           <div key={g.head}>
             {groups.length > 1 && <div className="w-subdued" style={{ fontWeight: 600, padding: '6px 0 2px' }}>{g.head}</div>}
@@ -270,18 +207,14 @@ function Overview({ view, detail, t0 }: { view: View; detail: RunDetail; t0: num
       </Section>
       <Section title="Outputs">
         <span className="w-subdued">
-          {res
-            ? res.outputs.length + ' inline · ' + res.s3_outputs.length + ' through S3 · ' + res.not_returned.length + ' not returned · reply ' + bytes(res.reply_size) + (res.reply_cut ? ' (cut)' : '') + ' · ' + res.artifacts + ' artifacts'
-            : detail.terminal
-              ? 'No result recorded.'
-              : 'No result yet: the run is still working.'}
+          {res ? outputsText(res) || 'None' : detail.terminal ? 'No result recorded' : 'No result yet'}
         </span>
         {res && (res.outputs.length > 0 || res.s3_outputs.length > 0 || res.not_returned.length > 0) && (
           <div className="w-list">
-            {[...res.outputs.map((o) => ({ ...o, via: 'inline' as const })), ...res.s3_outputs.map((o) => ({ ...o, via: 'S3' as const }))].map((o) => (
+            {[...res.outputs.map((o) => ({ ...o, via: 'inline' as const })), ...res.s3_outputs.map((o) => ({ ...o, via: 'storage' as const }))].map((o) => (
               <div key={o.via + o.name + o.sha256} className="w-output">
                 <OutputName name={o.name} />
-                <EuiBadge color={o.via === 'S3' ? 'primary' : 'default'}>{o.via}</EuiBadge>
+                <EuiBadge color={o.via === 'storage' ? 'primary' : 'default'}>{o.via}</EuiBadge>
                 <span className="w-mono w-subdued" style={{ fontSize: 11 }} title={o.sha256}>
                   {bytes(o.size) + ' · sha256 ' + o.sha256.slice(0, 8) + '…' + o.sha256.slice(-8)}
                 </span>
@@ -291,12 +224,12 @@ function Overview({ view, detail, t0 }: { view: View; detail: RunDetail; t0: num
               <div key={'nr' + i} className="w-output w-unreturned">
                 <OutputName name={n.name} />
                 <EuiBadge color="warning">not returned</EuiBadge>
-                <span className="w-subdued">{'declared by the run' + (n.size ? ', ' + bytes(n.size) : '') + ' · ' + n.reason}</span>
+                <span className="w-subdued">{(n.size ? bytes(n.size) + ' · ' : '') + n.reason}</span>
               </div>
             ))}
           </div>
         )}
-        <span className="w-subdued">{'S3 destination: ' + where + (res && !res.s3_outputs.length ? '; this run used none.' : '')}</span>
+        <span className="w-subdued">{'Storage: ' + where}</span>
         {res && (
           <div className="w-row">
             <EuiBadge color="hollow" iconType="lock">
@@ -341,7 +274,7 @@ function PromptTab({ run }: { run: RunSummary }) {
     setError(null);
     getTask(run.id)
       .then((t) => !cancelled && setTask(t))
-      .catch((err: Error) => !cancelled && setError('task: ' + err.message));
+      .catch((err: Error) => !cancelled && setError('Load failed: ' + err.message));
     return () => {
       cancelled = true;
     };
@@ -391,7 +324,7 @@ function PromptTab({ run }: { run: RunSummary }) {
   );
 }
 
-function TraceTab({ view, run }: { view: View; run: RunSummary }) {
+function TraceTab({ run }: { run: RunSummary }) {
   const [forest, setForest] = useState<Forest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -408,15 +341,12 @@ function TraceTab({ view, run }: { view: View; run: RunSummary }) {
         setForest(f);
         setError(null);
       })
-      .catch((err: Error) => setError(err instanceof ApiError && err.status === 503 ? 'The view is busy reading other traces; try again.' : 'trace: ' + err.message))
+      .catch((err: Error) => setError(err instanceof ApiError && err.status === 503 ? 'Busy, try again' : 'Load failed: ' + err.message))
       .finally(() => setLoading(false));
   };
   if (!forest) {
     return (
       <div className="w-section" style={{ alignItems: 'flex-start' }}>
-        <span className="w-subdued">
-          Reads this run's spans from <span className="w-mono">{'wherry.traces.' + run.tenant}</span>. Span facts are advisory timing.
-        </span>
         <EuiButton size="s" iconType="inspect" onClick={load} isLoading={loading}>
           Load trace
         </EuiButton>
@@ -428,10 +358,8 @@ function TraceTab({ view, run }: { view: View; run: RunSummary }) {
   if (!flat.length) {
     return (
       <EuiCallOut title="No spans for this run" color="primary" iconType="info" size="s">
-        <p>{forest.read.records + ' records read from ' + forest.topic + (forest.complete ? ', scan complete.' : ', scan not complete.')}</p>
-        {forest.markers.filter(noted).map((m) => (
-          <p key={m}>{markerText(m)}</p>
-        ))}
+        <p>{forest.read.records + ' records read'}</p>
+        {forest.markers.some(noted) && <p>{forest.markers.filter(noted).map(markerText).join(' · ')}</p>}
       </EuiCallOut>
     );
   }
@@ -488,21 +416,21 @@ function TraceTab({ view, run }: { view: View; run: RunSummary }) {
             <span className="w-mono" style={{ fontSize: 13, fontWeight: 500, color: 'var(--w-text-heading)' }}>
               {sel.name}
             </span>
-            <EuiHealth color={spanStatus(sel).color} textSize="xs">
-              {spanStatus(sel).label}
-            </EuiHealth>
+            {spanStatus(sel).label && (
+              <EuiHealth color={spanStatus(sel).color} textSize="xs">
+                {spanStatus(sel).label}
+              </EuiHealth>
+            )}
           </div>
           <EuiDescriptionList
             compressed
             type="column"
             listItems={[
               { title: 'Service', description: or(sel.service) },
-              { title: 'Kind', description: sel.kind },
               { title: 'Start', description: <span title={abs(sel.start)}>{'+' + dur(Date.parse(sel.start) - s0)}</span> },
               { title: 'Duration', description: dur(sel.duration_ms) },
               { title: 'Events', description: String(sel.events || 0) },
-              { title: 'Links', description: <span className="w-mono" style={{ fontSize: 12 }}>{sel.links?.length ? sel.links.join(', ') : 'none'}</span> },
-              ...(noted(sel.marker) ? [{ title: 'Marker', description: markerText(sel.marker) }] : []),
+              ...(noted(sel.marker) ? [{ title: 'Note', description: markerText(sel.marker) }] : []),
             ]}
           />
           {Object.keys(sel.attributes || {}).length > 0 && (
@@ -519,13 +447,13 @@ function TraceTab({ view, run }: { view: View; run: RunSummary }) {
           )}
         </div>
       )}
-      {forest.markers.some(noted) && <EuiCallOut title={forest.markers.filter(noted).map(markerText).join(' ')} color="primary" iconType="info" size="s" />}
+      {forest.markers.some(noted) && <EuiCallOut title={forest.markers.filter(noted).map(markerText).join(' · ')} color="primary" iconType="info" size="s" />}
       {!forest.complete && (
         <EuiButtonEmpty size="s" iconType="plus" onClick={load} isLoading={loading}>
-          Load the rest of the trace
+          Load more
         </EuiButtonEmpty>
       )}
-      <span className="w-subdued">{forest.read.records + ' records read' + (view.scrubbing ? '; the trace is not replayed' : '')}</span>
+      <span className="w-subdued">{forest.read.records + ' records read'}</span>
       {error && <EuiCallOut title={error} color="warning" size="s" />}
     </div>
   );

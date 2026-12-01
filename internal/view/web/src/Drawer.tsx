@@ -20,10 +20,11 @@ import type { Criteria, EuiBasicTableColumn } from '@elastic/eui';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useState } from 'react';
 import type { View } from './App';
+import { NotReplayed } from './ClusterMap';
 import { RunDrawer } from './RunDrawer';
-import { abs, bytes, clock, grouped, healthOf, rel, signedBy, stateColor, stateOrder, stateWord } from './format';
+import { abs, bytes, grouped, healthOf, rel, signedBy, stateColor, stateOrder, stateWord } from './format';
 import type { FilterKey, Filters } from './model';
-import { activeFilters, admittedAt, byClassOf, byStateOf, filterKeys, filterValue, lagText, matches, none, poolHealth, receiverHealth } from './model';
+import { activeFilters, admittedAt, byClassOf, byStateOf, capacityText, custodianRows, filterKeys, filterValue, lagText, matches, none, poolHealth, receiverHealth, receiverLine } from './model';
 import type { Offer, Receiver, RunSummary } from './types';
 
 interface DrawerProps {
@@ -41,7 +42,6 @@ export function Drawer(props: DrawerProps) {
   const { view, wide } = props;
   const sel = view.sel!;
   const isWide = wide && sel.k === 'run';
-  const nowTag = view.scrubbing ? ' · now' : '';
   let title = '';
   let body: ReactNode = null;
   switch (sel.k) {
@@ -51,11 +51,11 @@ export function Drawer(props: DrawerProps) {
       break;
     case 'pool':
       title = 'Pool ' + sel.id;
-      body = <PoolDrawer view={view} name={sel.id} nowTag={nowTag} />;
+      body = <PoolDrawer view={view} name={sel.id} />;
       break;
     case 'recv':
       title = 'Receiver ' + sel.id;
-      body = <ReceiverDrawer view={view} name={sel.id} nowTag={nowTag} />;
+      body = <ReceiverDrawer view={view} name={sel.id} />;
       break;
     case 'host':
       title = sel.id ? 'Host ' + sel.id : 'Unknown host';
@@ -83,11 +83,6 @@ export function Drawer(props: DrawerProps) {
       </EuiFlyoutHeader>
       <EuiFlyoutBody>
         <div className="w-drawer">
-          {view.scrubbing && (
-            <EuiCallOut title={'Showing ' + abs(new Date(view.t).toISOString())} color="warning" iconType="clock" size="s">
-              <p>Runs, counts and recent failures are replayed for that moment. Status, capacity, custodian and lag have no history: they show now.</p>
-            </EuiCallOut>
-          )}
           {body}
         </div>
       </EuiFlyoutBody>
@@ -114,8 +109,8 @@ const stateBadges = (counts: Record<string, number>) =>
       </EuiBadge>
     ));
 
-const classBadges = (counts: Record<string, number>) =>
-  Object.keys(counts)
+const classBadges = (counts: Record<string, number>, keys: string[]) =>
+  keys
     .sort()
     .map((k) => (
       <EuiBadge key={k} color="hollow">
@@ -126,13 +121,21 @@ const classBadges = (counts: Record<string, number>) =>
 function RunsInWindow({ view, runs, byState, byClass, filters }: { view: View; runs: RunSummary[]; byState?: Record<string, number>; byClass?: Record<string, number>; filters: Filters }) {
   const states = byStateOf(byState, runs, view.scrubbing);
   const classes = byClassOf(byClass, runs, view.scrubbing);
+  const startFailures = Object.keys(classes).filter((k) => k.startsWith('start-failure:'));
+  const endedAs = Object.keys(classes).filter((k) => !k.startsWith('start-failure:'));
   return (
-    <Section title="Runs in window">
+    <Section title="Runs">
       <div className="w-row">{stateBadges(states)}</div>
-      {Object.keys(classes).length > 0 && (
+      {endedAs.length > 0 && (
         <div className="w-row">
-          <span className="w-subdued">Failure class</span>
-          {classBadges(classes)}
+          <span className="w-subdued">Ended as</span>
+          {classBadges(classes, endedAs)}
+        </div>
+      )}
+      {startFailures.length > 0 && (
+        <div className="w-row">
+          <span className="w-subdued">Start failures</span>
+          {classBadges(classes, startFailures)}
         </div>
       )}
       <div>
@@ -142,54 +145,71 @@ function RunsInWindow({ view, runs, byState, byClass, filters }: { view: View; r
   );
 }
 
-const offersList = (offers: Offer[]) => (
+// offersList is a receiver's or a pool's advertised availability by profile, none of it replayed.
+const offersList = (offers: Offer[], scrubbing: boolean) => (
   <div className="w-list">
-    {offers.length === 0 && <span className="w-subdued">No offers advertised.</span>}
+    {offers.length === 0 && <span className="w-subdued">None</span>}
     {offers.map((o) => (
       <div key={o.profile} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', fontSize: 13 }}>
         <span className="w-mono">{o.profile}</span>
-        <span className="w-subdued">{(o.agent !== o.profile ? o.agent + ' · ' : '') + o.in_flight + ' of ' + o.replicas + ' in flight'}</span>
+        <span className="w-subdued">
+          <NotReplayed on={scrubbing}>{(o.agent !== o.profile ? o.agent + ' · ' : '') + o.in_flight + ' of ' + o.replicas + ' in flight'}</NotReplayed>
+        </span>
       </div>
     ))}
   </div>
 );
 
-function CapacityRing({ inFlight, capacity, size }: { inFlight: number; capacity: number; size: number }) {
+// Capacity is a receiver's capacity line, its total marked as not replayed while scrubbing.
+const Capacity = ({ n, capacity, scrubbing }: { n: number; capacity: number; scrubbing: boolean }) => {
+  const [head, total, tail] = capacityText(n, capacity, scrubbing);
+  return (
+    <>
+      {head}
+      <NotReplayed on={scrubbing}>{total}</NotReplayed>
+      {tail}
+    </>
+  );
+};
+
+function CapacityRing({ inFlight, capacity, size, scrubbing }: { inFlight: number; capacity: number; size: number; scrubbing: boolean }) {
   const pct = capacity ? Math.min(100, Math.round((100 * inFlight) / capacity)) : 0;
   return (
-    <svg width={size} height={size} viewBox="0 0 36 36" role="img" aria-label={inFlight + ' of ' + capacity + ' in flight'}>
+    <svg width={size} height={size} viewBox="0 0 36 36" role="img" aria-label={capacityText(inFlight, capacity, scrubbing).join('')}>
       <circle cx="18" cy="18" r="14" fill="none" stroke="var(--w-border-subdued)" strokeWidth="4" />
       <circle cx="18" cy="18" r="14" fill="none" stroke="var(--w-primary)" strokeWidth="4" pathLength="100" strokeDasharray={pct + ' 100'} transform="rotate(-90 18 18)" />
     </svg>
   );
 }
 
-function receiverRow(view: View, r: Receiver, nowTag: string) {
+function receiverRow(view: View, r: Receiver) {
   const inFlight = view.scrubbing ? view.tally.receiverWorking[r.name] || 0 : r.in_flight;
-  const health = receiverHealth(r, view.poolOf[r.pool], view.custodianOf[r.pool], view.tally);
+  const health = receiverHealth(r, view.poolOf[r.pool], view.tally);
   return (
     <button key={r.name} type="button" className="w-rowbutton" onClick={() => view.open({ k: 'recv', id: r.name })} style={{ gridTemplateColumns: '40px minmax(0, 1fr) auto', alignItems: 'center' }}>
-      <CapacityRing inFlight={inFlight} capacity={r.capacity} size={36} />
+      <CapacityRing inFlight={inFlight} capacity={r.capacity} size={36} scrubbing={view.scrubbing} />
       <span>
         <b style={{ fontWeight: 600, color: 'var(--w-text-heading)' }}>{r.name}</b>
         <br />
-        <span className="w-subdued">{inFlight + ' of ' + r.capacity + ' in flight' + (view.scrubbing ? ' (capacity now)' : '')}</span>
+        <span className="w-subdued">
+          <Capacity n={inFlight} capacity={r.capacity} scrubbing={view.scrubbing} />
+        </span>
       </span>
       <EuiHealth color={health.color} textSize="xs">
-        {health.label + nowTag}
+        <NotReplayed on={view.scrubbing}>{health.label}</NotReplayed>
       </EuiHealth>
     </button>
   );
 }
 
-function PoolDrawer({ view, name, nowTag }: { view: View; name: string; nowTag: string }) {
+function PoolDrawer({ view, name }: { view: View; name: string }) {
   const p = view.poolOf[name];
   if (!p) {
-    return <EuiText size="s">This pool is no longer in the model.</EuiText>;
+    return <EuiText size="s">Not found</EuiText>;
   }
   const c = view.custodianOf[name];
   const receivers = p.receivers.map((n) => view.receiverOf[n]).filter((r): r is Receiver => !!r);
-  const health = poolHealth(p, receivers, c, view.tally);
+  const health = poolHealth(p, receivers, view.tally);
   const offers = new Map<string, Offer>();
   receivers.forEach((r) =>
     r.offers.forEach((o) => {
@@ -203,37 +223,48 @@ function PoolDrawer({ view, name, nowTag }: { view: View; name: string; nowTag: 
   return (
     <>
       <div className="w-row">
-        <EuiHealth color={health.color}>{health.label}</EuiHealth>
-        {p.no_terminal > 0 && <EuiBadge color="warning">{p.no_terminal + ' released without a terminal'}</EuiBadge>}
+        <EuiHealth color={health.color}>
+          <NotReplayed on={view.scrubbing}>{health.label}</NotReplayed>
+        </EuiHealth>
+        {p.no_terminal > 0 && <EuiBadge color="warning">{p.no_terminal + ' out of attempts'}</EuiBadge>}
       </div>
       <EuiDescriptionList
         compressed
         type="column"
         listItems={[
-          { title: 'Suspended', description: (p.suspended ? 'yes' : 'no') + nowTag },
+          { title: 'Suspended', description: <NotReplayed on={view.scrubbing}>{p.suspended ? 'yes' : 'no'}</NotReplayed> },
           { title: 'Tenants', description: p.tenants.join(', ') || 'none' },
           { title: 'Storage', description: p.storage ? <span className="w-mono">{p.storage.endpoint.replace(/^https?:\/\//, '') + ' / ' + p.storage.bucket}</span> : 'none' },
           { title: 'Delivery limit', description: p.delivery_limit + ' attempts' },
           { title: 'Share group', description: (p.group.state || 'unknown') + ' · ' + p.group.members + ' members' },
-          { title: 'Lag', description: <span title={abs(p.lag.at)}>{lagText(p) + nowTag}</span> },
-          { title: 'In progress', description: String(view.scrubbing ? runs.filter((r) => !r.terminal).length : p.in_progress) },
+          { title: 'Lag', description: <span title={abs(p.lag.at)}><NotReplayed on={view.scrubbing}>{lagText(p)}</NotReplayed></span> },
+          { title: 'Open', description: String(view.scrubbing ? runs.filter((r) => !r.terminal).length : p.in_progress) },
         ]}
       />
       <Section title="Receivers">
-        <div className="w-list">{receivers.map((r) => receiverRow(view, r, nowTag))}</div>
+        <div className="w-list">{receivers.map((r) => receiverRow(view, r))}</div>
       </Section>
-      <Section title="Custodian">
+      <Section title="Key custodian">
         {c ? (
           <>
             <EuiDescriptionList
               compressed
               type="column"
-              listItems={[
-                { title: 'Receiver', description: c.receiver },
-                { title: 'Key ID', description: <span className="w-mono" style={{ fontSize: 12 }}>{c.key_id}</span> },
-                { title: 'Last rotated', description: <span title={abs(c.at)}>{rel(view.now, c.at) + ' · ' + c.reason}</span> },
-                { title: 'Suspended', description: (c.suspended ? 'yes' : 'no') + nowTag },
-              ]}
+              listItems={custodianRows(c, view.now).map(({ title, lines: [value] }) => ({
+                title,
+                description:
+                  title === 'Receiver' ? (
+                    <NotReplayed on={view.scrubbing}>{value}</NotReplayed>
+                  ) : title === 'Key ID' ? (
+                    <span className="w-mono" style={{ fontSize: 12 }}>
+                      {value}
+                    </span>
+                  ) : title === 'Updated' ? (
+                    <span title={abs(c.at)}>{value}</span>
+                  ) : (
+                    value
+                  ),
+              }))}
             />
             <div className="w-row">
               <EuiBadge color="hollow" iconType="lock">
@@ -242,10 +273,10 @@ function PoolDrawer({ view, name, nowTag }: { view: View; name: string; nowTag: 
             </div>
           </>
         ) : (
-          <span className="w-subdued">No custodian snapshot in the window.</span>
+          <span className="w-subdued">None</span>
         )}
       </Section>
-      <Section title="Offers by agent profile">{offersList([...offers.values()])}</Section>
+      <Section title="Profiles">{offersList([...offers.values()], view.scrubbing)}</Section>
       <RunsInWindow view={view} runs={runs} byState={p.by_state} byClass={p.by_class} filters={{ pool: name }} />
     </>
   );
@@ -259,56 +290,61 @@ function heldRows(view: View, held: Receiver['held'], stale: boolean) {
       </span>
       <EuiBadge color={stale ? 'warning' : 'primary'}>{stale ? 'stale · ' + h.stage : h.stage}</EuiBadge>
       <span className="w-subdued">attempt {h.attempt}</span>
-      <span className="w-from">from {h.source}</span>
+      <EuiBadge color="hollow" iconType="lock">
+        {signedBy(undefined)}
+      </EuiBadge>
     </button>
   ));
 }
 
-function ReceiverDrawer({ view, name, nowTag }: { view: View; name: string; nowTag: string }) {
+function ReceiverDrawer({ view, name }: { view: View; name: string }) {
   const r = view.receiverOf[name];
   if (!r) {
-    return <EuiText size="s">This receiver is no longer in the model.</EuiText>;
+    return <EuiText size="s">Not found</EuiText>;
   }
   const c = view.custodianOf[r.pool];
-  const health = receiverHealth(r, view.poolOf[r.pool], c, view.tally);
+  const health = receiverHealth(r, view.poolOf[r.pool], view.tally);
+  const line = receiverLine(r, health);
   const inFlight = view.scrubbing ? view.tally.receiverWorking[name] || 0 : r.in_flight;
   const runs = view.runs.filter((x) => x.receiver === name);
   return (
     <>
       <div className="w-row">
-        <EuiHealth color={health.color}>{health.label + nowTag}</EuiHealth>
-        <span className="w-subdued" title={abs(r.last_advertised)}>
-          {r.last_advertised ? 'last advertised ' + rel(view.now, r.last_advertised) + nowTag : 'never advertised'}
-        </span>
+        <EuiHealth color={health.color}>{line.health && <NotReplayed on={view.scrubbing}>{line.health}</NotReplayed>}</EuiHealth>
+        {r.last_advertised && (
+          <span className="w-subdued" title={abs(r.last_advertised)}>
+            <NotReplayed on={view.scrubbing}>{'last advertised ' + rel(view.now, r.last_advertised)}</NotReplayed>
+          </span>
+        )}
         {c?.receiver === name && (
           <EuiBadge color="primary" iconType="key">
-            custodian
+            key custodian
           </EuiBadge>
         )}
-        {r.gated && <EuiBadge color="warning">{'gated: ' + r.gated}</EuiBadge>}
+        {line.gate && <EuiBadge color="warning">{line.gate}</EuiBadge>}
       </div>
       <div className="w-row" style={{ gap: 16, flexWrap: 'nowrap' }}>
-        <CapacityRing inFlight={inFlight} capacity={r.capacity} size={64} />
+        <CapacityRing inFlight={inFlight} capacity={r.capacity} size={64} scrubbing={view.scrubbing} />
         <div style={{ flex: 1 }}>
           <EuiDescriptionList
             compressed
             type="column"
             listItems={[
-              { title: 'Capacity', description: inFlight + ' of ' + r.capacity + ' in flight' + (view.scrubbing ? ' (capacity now)' : '') },
+              { title: 'Capacity', description: <Capacity n={inFlight} capacity={r.capacity} scrubbing={view.scrubbing} /> },
               { title: 'Pool', description: <EuiLink onClick={() => view.open({ k: 'pool', id: r.pool })}>{r.pool}</EuiLink> },
-              { title: 'Status', description: r.status + (r.ended ? ', ended' : '') },
+              { title: 'Status', description: <NotReplayed on={view.scrubbing}>{line.status}</NotReplayed> },
             ]}
           />
         </div>
       </div>
-      <Section title="Offers by agent profile">{offersList(r.offers)}</Section>
-      <Section title="Holding now">
-        {r.held.length === 0 && r.stale.length === 0 && !r.unidentified && <span className="w-subdued">Nothing in flight.</span>}
+      <Section title="Profiles">{offersList(r.offers, view.scrubbing)}</Section>
+      <Section title="Holding">
+        {r.held.length === 0 && r.stale.length === 0 && !r.unidentified && <span className="w-subdued">None</span>}
         {(r.held.length > 0 || r.stale.length > 0 || r.unidentified > 0) && (
-          <div className="w-list">
+          <div className={'w-list' + (view.scrubbing ? ' w-current' : '')} aria-description={view.scrubbing ? 'current' : undefined}>
             {heldRows(view, r.held, false)}
             {heldRows(view, r.stale, true)}
-            {r.unidentified > 0 && <div className="w-subdued">{r.unidentified} more in flight, not identified</div>}
+            {r.unidentified > 0 && <div className="w-subdued">{r.unidentified} unidentified</div>}
           </div>
         )}
       </Section>
@@ -328,18 +364,18 @@ function HostDrawer({ view, name }: { view: View; name: string }) {
         type="column"
         listItems={[
           { title: 'Tenant', description: tenant ? <EuiLink onClick={() => view.openList({ tenant })}>{tenant}</EuiLink> : 'unknown' },
-          { title: 'Status', description: h ? (h.ended ? 'ended' : 'active') : 'the run records name no host' },
+          ...(h && !h.ended ? [] : [{ title: 'Status', description: h ? 'ended' : 'unknown' }]),
         ]}
       />
-      <Section title={'Runs in window (' + mine.length + ')'}>
+      <Section title={'Runs (' + mine.length + ')'}>
         <div className="w-row">{stateBadges(byStateOf(h?.by_state, mine, view.scrubbing))}</div>
-        {mine.length > 50 && <span className="w-subdued">Showing the newest 50 of {grouped(mine.length)} runs.</span>}
+        {mine.length > 50 && <span className="w-subdued">Newest 50 of {grouped(mine.length)} runs listed</span>}
         {mine.length > 0 && (
           <div>
             <EuiLink onClick={() => view.openList({ host: name || none })}>Show these runs in the run list</EuiLink>
           </div>
         )}
-        {mine.length === 0 && <span className="w-subdued">No runs from this host in the window.</span>}
+        {mine.length === 0 && <span className="w-subdued">None</span>}
         <div className="w-list">
           {mine.slice(0, 50).map((r) => (
             <button key={r.id} type="button" className="w-rowbutton" onClick={() => view.open({ k: 'run', id: r.id })}>
@@ -347,7 +383,7 @@ function HostDrawer({ view, name }: { view: View; name: string }) {
                 {r.id.slice(0, 16)}&hellip;
               </span>
               <EuiHealth color={healthOf(stateColor(r.state))} textSize="xs">
-                {stateWord(r.state)}
+                <StateText state={r.state} />
               </EuiHealth>
               <span className="w-subdued">{r.pool + ' · ' + (r.receiver || 'unknown')}</span>
               <span className="w-subdued" title={abs(r.last)}>
@@ -397,7 +433,7 @@ function BrokerDrawer({ view }: { view: View }) {
               <span className="w-row" style={{ gap: 4 }}>
                 <EuiBadge color="hollow">{t.kind}</EuiBadge>
                 {t.missing && <EuiBadge color="danger">missing</EuiBadge>}
-                {t.predates_log && <EuiBadge color="warning">predates the window</EuiBadge>}
+                {t.predates_log && <EuiBadge color="warning">start expired</EuiBadge>}
                 {t.error && <EuiBadge color="danger">{'error: ' + t.error}</EuiBadge>}
               </span>
               <span className="w-subdued">{t.missing ? 'not on the cluster' : 'offsets ' + t.start + ' to ' + t.end + ' · next ' + t.next}</span>
@@ -412,11 +448,11 @@ function BrokerDrawer({ view }: { view: View }) {
 function StorageDrawer({ view, id }: { view: View; id: string }) {
   const s = view.model.storage.find((x) => x.endpoint + '/' + x.bucket === id);
   if (!s) {
-    return <EuiText size="s">This destination is no longer in the model.</EuiText>;
+    return <EuiText size="s">Not found</EuiText>;
   }
   return (
     <>
-      {s.unreturned > 0 && <EuiCallOut title={s.unreturned + ' declared outputs were not returned'} color="warning" iconType="warning" size="s" />}
+      {s.unreturned > 0 && <EuiCallOut title={s.unreturned + ' outputs not returned'} color="warning" iconType="warning" size="s" />}
       <EuiDescriptionList
         compressed
         type="column"
@@ -434,6 +470,24 @@ function StorageDrawer({ view, id }: { view: View; id: string }) {
     </>
   );
 }
+
+// StateText is a task state that breaks after an underscore rather than truncating in a narrow column.
+const StateText = ({ state }: { state: string }) => (
+  <span className="w-state">
+    {stateWord(state)
+      .split('_')
+      .map((part, i, all) => (
+        <span key={i}>
+          {part}
+          {i < all.length - 1 && (
+            <>
+              _<wbr />
+            </>
+          )}
+        </span>
+      ))}
+  </span>
+);
 
 const labelOf = (k: FilterKey, v: string) => (v === none ? 'unknown' : k === 'state' ? stateWord(v) : v);
 
@@ -479,7 +533,7 @@ function RunList({ view, setFromList, setFilters }: DrawerProps) {
       render: (state: string, r: RunSummary) => (
         <div>
           <EuiHealth color={healthOf(stateColor(state))} textSize="xs">
-            {stateWord(state)}
+            <StateText state={state} />
           </EuiHealth>
           {r.class && <div className="w-subdued">{r.class}</div>}
         </div>
@@ -500,7 +554,7 @@ function RunList({ view, setFromList, setFilters }: DrawerProps) {
     },
     {
       field: 'last',
-      name: 'Last',
+      name: 'Updated',
       width: '80px',
       render: (last: string) => (
         <span title={abs(last)} className="w-subdued">
@@ -539,8 +593,7 @@ function RunList({ view, setFromList, setFilters }: DrawerProps) {
       </div>
       <div className="w-row" style={{ justifyContent: 'space-between' }}>
         <span className="w-subdued">
-          {(listed.length === view.runs.length ? grouped(listed.length) + ' runs' : grouped(listed.length) + ' of ' + grouped(view.runs.length) + ' runs') +
-            (view.scrubbing ? ', as they stood at ' + clock(view.t) : ', newest first')}
+          {(listed.length === view.runs.length ? grouped(listed.length) + ' runs' : grouped(listed.length) + ' of ' + grouped(view.runs.length) + ' runs') + ', newest first'}
         </span>
         {active > 0 && (
           <EuiButtonEmpty
@@ -570,7 +623,7 @@ function RunList({ view, setFromList, setFilters }: DrawerProps) {
         })}
         pagination={{ pageIndex: current, pageSize, totalItemCount: listed.length, showPerPageOptions: false }}
         onChange={({ page: p }: Criteria<RunSummary>) => setPage(p?.index ?? 0)}
-        noItemsMessage="No runs match these filters."
+        noItemsMessage="No runs match these filters"
       />
     </div>
   );
