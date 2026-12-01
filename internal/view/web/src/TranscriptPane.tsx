@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { View } from './App';
 import { ApiError, getTranscript } from './api';
 import { Segments } from './RunDrawer';
-import { abs, grouped } from './format';
+import { abs, bytes, grouped } from './format';
 import type { Query, State, Where } from './transcript';
 import { cursor, fail, follow, initial, pageSize, rows, settle, stateText, statusMessages } from './transcript';
 import type { Attempt, RunSummary } from './types';
@@ -127,7 +127,7 @@ export function TranscriptPane({ view, run, attempts, wide }: Props) {
       </div>
       <div className="w-row" style={{ justifyContent: 'space-between', minHeight: 32 }}>
         <span className="w-subdued">
-          {(statusOnly || q ? shown.length + ' shown · ' : '') + grouped(agentN) + ' lines loaded, ' + statusN + ' status' + (state.evicted ? ' · ' + state.evicted + ' other indexes evicted' : '') + (view.scrubbing ? ' · as at ' + abs(new Date(view.t).toISOString()).slice(11, 19) + ' UTC' : status ? ' · ' + status : '')}
+          {(statusOnly || q ? shown.length + ' shown · ' : '') + grouped(agentN) + ' lines loaded, ' + statusN + ' status' + (!view.scrubbing && status ? ' · ' + status : '')}
         </span>
         {working && !view.scrubbing && (
           <span className="w-row">
@@ -144,7 +144,6 @@ export function TranscriptPane({ view, run, attempts, wide }: Props) {
         {loading && (
           <div style={{ padding: '24px 16px', display: 'flex', flexDirection: 'column', gap: 4, fontFamily: 'var(--w-font-sans)', fontSize: 13, lineHeight: '20px', color: 'var(--w-text-subdued)' }}>
             <b style={{ color: 'var(--w-text-heading)', fontWeight: 500 }}>Reading this run's transcript</b>
-            <span>The first open scans the run's span of the tenant's transcript topic once. Later pages are fast.</span>
           </div>
         )}
         {!loading && state.prev !== null && (
@@ -153,7 +152,7 @@ export function TranscriptPane({ view, run, attempts, wide }: Props) {
               Load earlier lines
             </EuiButtonEmpty>
             <span className="w-subdued" style={{ fontSize: 11 }}>
-              {'before seq ' + grouped(state.lines[0]?.seq ?? 0) + (chunks !== null ? ' · about ' + grouped(Math.max(0, chunks - agentN)) + ' of ' + grouped(chunks) + ' lines not loaded' : '')}
+              {chunks !== null ? 'about ' + grouped(Math.max(0, chunks - agentN)) + ' of ' + grouped(chunks) + ' lines not loaded' : ''}
             </span>
           </div>
         )}
@@ -168,7 +167,7 @@ export function TranscriptPane({ view, run, attempts, wide }: Props) {
                 <span className="w-subdued" title={'reached Kafka at ' + abs(r.at)}>
                   {r.at.slice(11, 19)}
                 </span>
-                <span className="w-subdued" title={'attempt ' + r.attempt + ' on ' + r.receiver + (r.kind === 'status' ? ' · status message' : ' · agent output, seq ' + grouped(r.seq || 0))}>
+                <span className="w-subdued" title={'attempt ' + r.attempt + ' on ' + r.receiver + (r.kind === 'status' ? ' · status message' : ' · agent output')}>
                   {r.attempt + '·' + r.receiver}
                 </span>
                 <bdi className="w-text">
@@ -177,7 +176,7 @@ export function TranscriptPane({ view, run, attempts, wide }: Props) {
                   ) : (
                     <>
                       <Segments text={r.text} q={q} />
-                      {r.truncated && <span className="w-muted">{' [cut at 16 KiB of ' + grouped(r.size || 0) + ']'}</span>}
+                      {r.truncated && <span className="w-muted">{' [cut at 16 KiB of ' + bytes(r.size || 0) + ']'}</span>}
                     </>
                   )}
                 </bdi>
@@ -186,13 +185,10 @@ export function TranscriptPane({ view, run, attempts, wide }: Props) {
           )}
         {!loading && shown.length === 0 && (
           <div style={{ padding: 16, fontSize: 13, color: 'var(--w-text-subdued)' }}>
-            {state.missing ? 'The tenant has no transcript topic.' : state.retry ? 'Indexing the run’s transcript.' : q ? 'No lines match "' + q.trim() + '".' : statusOnly ? 'No status messages yet.' : view.scrubbing ? 'No output had reached Kafka by then.' : 'No output yet.'}
+            {state.missing ? 'No transcript topic' : state.retry ? 'Indexing' : q ? 'No lines match "' + q.trim() + '"' : statusOnly ? 'No status messages yet' : 'No output yet'}
           </div>
         )}
       </div>
-      <span className="w-subdued">
-        Plain text exactly as the receiver redacted it. Times are when each line reached Kafka. <span className="w-redacted">[redacted:&hellip;]</span> marks a credential the receiver removed.
-      </span>
     </div>
   );
 }

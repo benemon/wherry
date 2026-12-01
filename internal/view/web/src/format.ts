@@ -47,6 +47,8 @@ export const grouped = (n: number): string => n.toLocaleString('en-GB');
 
 export const clock = (ms: number): string => abs(new Date(ms).toISOString()).slice(11, 16);
 
+export const clockSeconds = (ms: number): string => abs(new Date(ms).toISOString()).slice(11, 19);
+
 // signerName is the receiver or host a principal names: wherry.rcv.<receiver> or wherry.tnt.<tenant>.<host>.
 const signerName = (principal: string): string =>
   principal.replace(/^wherry\.rcv\./, '').replace(/^wherry\.tnt\.[^.]+\./, '');
@@ -57,19 +59,21 @@ export const signedBy = (principal: string | undefined): string =>
 type BadgeColor = 'primary' | 'success' | 'danger' | 'warning' | 'default' | 'hollow';
 export type HealthColor = 'primary' | 'success' | 'danger' | 'warning' | 'subdued';
 
-const states: Record<string, [string, BadgeColor]> = {
-  TASK_STATE_WORKING: ['working', 'primary'],
-  TASK_STATE_COMPLETED: ['completed', 'success'],
-  TASK_STATE_FAILED: ['failed', 'danger'],
-  TASK_STATE_CANCELED: ['canceled', 'default'],
-  TASK_STATE_REJECTED: ['rejected', 'warning'],
+const states: Record<string, BadgeColor> = {
+  TASK_STATE_WORKING: 'primary',
+  TASK_STATE_COMPLETED: 'success',
+  TASK_STATE_FAILED: 'danger',
+  TASK_STATE_CANCELED: 'default',
+  TASK_STATE_REJECTED: 'warning',
 };
 
-// stateWord is a task state as the page says it: the fixed words above, or the state's own word for the rest.
-export const stateWord = (state: string): string =>
-  states[state]?.[0] ?? state.replace(/^TASK_STATE_/, '').toLowerCase().replace(/_/g, ' ');
+// The A2A task states.
+const a2aStates = ['TASK_STATE_UNSPECIFIED', 'TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING', 'TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED', 'TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_REJECTED', 'TASK_STATE_AUTH_REQUIRED'];
 
-export const stateColor = (state: string): BadgeColor => states[state]?.[1] ?? 'default';
+// stateWord is a task state as the page says it: the A2A enum lower-cased, any other value as given.
+export const stateWord = (state: string): string => (a2aStates.includes(state) ? state.toLowerCase() : state);
+
+export const stateColor = (state: string): BadgeColor => states[state] ?? 'default';
 
 export const healthOf = (color: BadgeColor): HealthColor =>
   color === 'primary' || color === 'success' || color === 'danger' || color === 'warning' ? color : 'subdued';

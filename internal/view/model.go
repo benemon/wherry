@@ -150,10 +150,9 @@ func StartFailureClass(class string) string { return classStartFailure + class }
 
 // The stages a run shows beyond a status kind.
 const (
-	StageNoTerminal    = "no terminal recorded"
-	StageUnknown       = "unknown"
-	StageInFlight      = "in flight"
-	StageNotIdentified = "in flight, not identified"
+	StageNoTerminal = "no terminal recorded"
+	StageUnknown    = "unknown"
+	StageInFlight   = "in flight"
 )
 
 // source is the signer of a folded record, the owner and ID of the key that verified it, and its append time: a

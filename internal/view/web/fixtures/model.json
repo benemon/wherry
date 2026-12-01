@@ -272,7 +272,7 @@
       "rotated_for": 3,
       "suspended_for": 0,
       "resumed_for": 0,
-      "suspended": true,
+      "suspended": false,
       "signer": "wherry.rcv.nomad-1"
     },
     {
@@ -285,7 +285,7 @@
       "rotated_for": 1,
       "suspended_for": 0,
       "resumed_for": 0,
-      "suspended": false,
+      "suspended": true,
       "signer": "wherry.rcv.systemd-1"
     }
   ],

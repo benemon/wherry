@@ -82,8 +82,8 @@ func webFixtures() map[string]any {
 			{Name: "systemd-1", Pool: "systemd", Status: "silent", Offers: []Offer{}, Profiles: []string{"claude"}, Runs: 1, ByState: map[string]int{string(wire.TaskStateCompleted): 1}, ByClass: map[string]int{}, Held: []HeldRun{}, Stale: []HeldRun{}, Unidentified: 2},
 		},
 		Custodians: []Custodian{
-			{Pool: "nomad", Receiver: "nomad-1", Status: "live", KeyID: fixtureKey("nomad"), Reason: "rotation", At: at(180), RotatedFor: 3, Suspended: true, Signer: receiverSigner},
-			{Pool: "systemd", Receiver: "systemd-1", Status: "live", KeyID: fixtureKey("systemd"), Reason: "rotation", At: at(600), RotatedFor: 1, Signer: "wherry.rcv.systemd-1"},
+			{Pool: "nomad", Receiver: "nomad-1", Status: "live", KeyID: fixtureKey("nomad"), Reason: "rotation", At: at(180), RotatedFor: 3, Signer: receiverSigner},
+			{Pool: "systemd", Receiver: "systemd-1", Status: "live", KeyID: fixtureKey("systemd"), Reason: "rotation", At: at(600), RotatedFor: 1, Suspended: true, Signer: "wherry.rcv.systemd-1"},
 		},
 		Hosts: []Host{
 			{Tenant: tenantA, Name: hostA, Runs: 4, ByState: map[string]int{string(wire.TaskStateWorking): 2, string(wire.TaskStateFailed): 1, string(wire.TaskStateCompleted): 1}},
@@ -116,7 +116,7 @@ func webFixtures() map[string]any {
 				{Kind: "terminal", State: string(wire.TaskStateFailed), EventID: fixtureEvent("failed 2 terminal"), Receiver: "nomad-1", At: at(3), Class: "failed", Message: "agent exited with status 1: integration tests could not reach [redacted-url]", Truncated: true, Signer: receiverSigner}}},
 		},
 		Opens: []Open{
-			{Attempt: 1, Receiver: "nomad-1", At: at(11.85), Signer: receiverSigner, Reason: wire.RefusedPoolSuspended},
+			{Attempt: 1, Receiver: "nomad-1", At: at(11.85), Signer: receiverSigner, Answer: "refusal", Custodian: "nomad-1", Reason: wire.RefusedPoolSuspended, AnsweredAt: at(11.84), AnswerSigner: receiverSigner},
 			{Attempt: 2, Receiver: "nomad-1", At: at(9.95), Signer: receiverSigner, Answer: "wrap", Custodian: "nomad-1", AnsweredAt: at(9.94), AnswerSigner: receiverSigner},
 		},
 		Cancels: []Cancel{{Host: hostA, At: at(4), Signer: hostSigner}},

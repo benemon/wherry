@@ -16,12 +16,12 @@ describe('spans', () => {
     expect(flatten(empty)).toEqual([]);
   });
 
-  it('reads an absent status as unset, a normal span, never as open', () => {
+  it('reads an absent status as unset, a normal span shown as nothing, never as open', () => {
     const flat = flatten(trace);
     const claim = flat[1].span;
     expect(claim.status).toBeUndefined();
     expect(claim.end).toBeTruthy();
-    expect(spanStatus(claim)).toEqual({ label: 'unset', color: 'subdued', error: false });
+    expect(spanStatus(claim)).toEqual({ label: '', color: 'subdued', error: false });
     expect(spanStatus(flat[0].span)).toEqual({ label: 'ok', color: 'success', error: false });
     // The server writes "error: <class>", never a bare "error" (internal/view/trace.go, allowlist.status).
     expect(flat[3].span.status).toBe('error: failed');
@@ -33,12 +33,15 @@ describe('spans', () => {
     }
   });
 
-  it('maps each fixed marker to a sentence', () => {
+  it('maps each fixed marker to a note', () => {
     expect(trace.markers).toEqual(['cycle cut', 'missing parent', 'truncated: trace_spans']);
     expect(trace.markers.filter(noted)).toEqual(['cycle cut', 'truncated: trace_spans']);
-    expect(markerText('cycle cut')).toBe('A cycle among the spans was cut.');
-    expect(markerText('truncated: trace_spans')).toBe('The scan was cut by its trace_spans cap.');
-    expect(markerText('attribute filtered')).toMatch(/allowlist/);
+    expect(markerText('cycle cut')).toBe('Parent loop cut');
+    expect(markerText('truncated: trace_spans')).toBe('Trace cut');
+    expect(markerText('attribute filtered')).toBe('Attribute hidden');
+    expect(markerText('oversized record skipped')).toBe('Oversized record skipped');
+    expect(markerText('malformed record skipped')).toBe('Malformed record skipped');
+    expect(markerText('no trace topic')).toBe('No trace topic');
     expect(markerText('something else')).toBe('[other]');
     expect(noted('missing parent')).toBe(false);
     expect(noted('cycle cut')).toBe(true);

@@ -43,25 +43,27 @@ describe('the transcript cursor', () => {
     expect(state.retry).toBe(true);
     expect(state.lines).toEqual([]);
     expect(follow(state)).toEqual({ tail: 200 });
-    expect(stateText(state, true)).toMatch(/indexing/);
+    expect(stateText(state, true)).toBe('indexing');
   });
 
   it('has a state for predates_log, missing, a 503 and the caps', () => {
     const p = take(initial(), predates, 'tail').state;
     expect(p.predatesLog).toBe(true);
-    expect(stateText(p, true)).toMatch(/retention removed/);
+    expect(stateText(p, true)).toBe('start expired · following');
+    expect(stateText(p, false)).toBe('start expired · more available');
     const m = take(initial(), missing, 'tail').state;
     expect(m.missing).toBe(true);
-    expect(stateText(m, false)).toMatch(/no transcript topic/);
+    expect(stateText(m, false)).toBe('no transcript topic');
     expect(follow(m)).toBeNull();
     const busy = fail(p, 503);
     expect(busy.error).toBe('busy');
-    expect(stateText(busy, true)).toMatch(/busy/);
+    expect(stateText(busy, true)).toBe('busy, retrying');
+    expect(stateText(fail(p, 502), true)).toBe('request failed, retrying');
     expect(fail(p, 502).error).toBe('error');
     const c = take(initial(), caps, 'tail').state;
     expect(c.truncated).toEqual(['transcript_bytes', 'response_bytes']);
     expect(c.evicted).toBe(1);
-    expect(stateText(c, true)).toContain('cut by transcript_bytes, response_bytes');
+    expect(stateText(c, true)).toBe('Transcript cut · following');
     expect(follow(c)).toEqual({ from: 48, limit: 1000 });
   });
 
@@ -115,7 +117,7 @@ describe('transcript rows', () => {
     expect(lines.find((l) => l.seq === 4265)?.muted).toBe('line not stored, 734,003 bytes (over 512 KiB)');
     expect(lines.find((l) => l.seq === 4400)?.muted).toBe('(empty line)');
     expect(lines.find((l) => l.seq === 4401)).toMatchObject({ truncated: true, size: 20000 });
-    expect(shown.filter((r) => r.kind === 'divider').map((r) => r.text)).toEqual(['attempt 2 on nomad-1 continues from here']);
+    expect(shown.filter((r) => r.kind === 'divider').map((r) => r.text)).toEqual(['attempt 2 · nomad-1']);
     expect(lines.find((l) => l.seq === 64)?.muted).toBeUndefined();
   });
 

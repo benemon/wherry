@@ -1,10 +1,10 @@
 # Operator view
 
 `wherry operator view` is a read-only map of one cluster. It shows the
-brokers, pools, receivers, custodians, hosts, tenants and S3 destinations.
+brokers, pools, receivers, key custodians, hosts, tenants and storage.
 It shows each run's path, state, messages and failure reason in a time window.
 It also shows receiver work and share-group lag. A selected run can show its
-spans and live transcript. The view rebuilds this model from Kafka, then tails
+spans and transcript. The view rebuilds this model from Kafka, then tails
 the records. It serves JSON, a Server-Sent Events stream and a page on
 loopback. It never produces to Kafka.
 
@@ -108,7 +108,7 @@ canceled terminal statuses use `key-lost`, `failed` or `canceled`. A rejection
 uses `rejected`. Another terminal state uses `unclassified`.
 
 The receiver redacts credentials of 8 bytes or more, keys, presigned URLs and
-signatures from published messages and lines. Output files are excluded from
+signatures from published messages and lines. Outputs are excluded from
 this redaction ([Credential envelopes](security.md#credential-envelopes)). A
 shorter or transformed value may remain. The view shows the same topic data
 available to the tenant's hosts and the operator principal.
@@ -116,11 +116,11 @@ available to the tenant's hosts and the operator principal.
 A receiver's runs in flight come from its progress records and its advertised count: a record of a run whose terminal
 the model holds at the same or a higher attempt, or naming another tenant or task than the run's echo, is discarded;
 a live receiver's advertised count is its number in flight, the progress records supply identities up to that count,
-newest first, and the rest show as stale; where the count exceeds the identities the remainder shows as `in flight,
-not identified`. A stale or silent receiver's runs show as `unknown`. They are not shown as ended. A released run that exhausted its
+newest first, and the rest show as stale; where the count exceeds the identities the remainder is counted as
+unidentified. A stale or silent receiver's runs show as `unknown`. They are not shown as ended. A released run that exhausted its
 pool's delivery limit without a terminal shows as `no terminal recorded`.
 
-A run's S3 destination is the pool's `storage` in the terms in force when the run was admitted, from the terms
+A run's storage is the pool's `storage` in the terms in force when the run was admitted, from the terms
 history on `wherry.operator`; a run without an echo in the window, or admitted before the first terms record read,
 shows its storage as unknown. Each pool's lag is the share group's start offset against its task topics' end offsets,
 labelled records not yet acknowledged past the start offset: `ok` with a count, `zero`, `unavailable` when the group
@@ -128,8 +128,8 @@ or its offsets cannot be described, and `error` with the error's class, polled e
 advertisements and broker metadata.
 
 A topic the state calls for but the cluster lacks is listed as missing and skipped. Where the earliest retained
-record of a topic is newer than the window's start, the topic is marked as predating the window: retention cut the
-window short.
+record of a topic is newer than the window's start, the topic is marked `start expired`: retention cut the window
+short.
 
 ## The transcript
 
@@ -171,7 +171,7 @@ the requested `before` sequence as `next`. A cut page returns a lower one.
 
 The page follows the same attempt rule as `wherry host logs`. A request scans
 the transcript topic on demand and resumes a partial scan on the next request.
-On a busy tenant, a page can arrive in parts with `next` at the cut. A working
+On a busy tenant, a page can arrive in parts with `next` at the cut. An open
 run asks for later lines on model changes and at most every two seconds.
 
 | Transcript bound | Limit |
@@ -230,7 +230,7 @@ assets under `/assets/` and `POST /session`.
 | `POST /session` | takes `token` in a form or JSON body, compared in constant time and rate-limited, and sets the session cookie |
 
 Span facts are advisory: any host of a tenant can write that tenant's trace topic, so the drill-down adds timing
-and never takes a run's state, failure or S3 facts from a span ([Tracing](tracing.md#topics-and-grants)). It tests
+and never takes a run's state, failure or storage facts from a span ([Tracing](tracing.md#topics-and-grants)). It tests
 each record for the run ID as bytes before decoding it, skips one over the trace client's record limit before
 decoding, and passes span names, attribute keys and values through an allowlist of what the configuration yields: a
 span name is rebuilt from validated components, a fixed name, a topic the configuration derives, the signature task
@@ -308,9 +308,11 @@ itself and every API response stay `no-store`.
 
 ## The page
 
+[Terms](concepts.md#terms) defines each word the page shows.
+
 The page is a map of the cluster. Hosts sit on the left, grouped by tenant. The broker sits in the centre. Each pool
-is a box on the right holding its receivers, with the custodian named under them. Each S3 destination sits beside the
-pools that use it. Every node is shown, idle or not. A run in flight is a dot moving along its link. Older failures
+is a box on the right holding its receivers, with the key custodian named under them. Each storage node sits beside
+the pools that use it. Every node is shown, idle or not. An open run is a dot moving along its link. Older failures
 show as a count on the link.
 
 Each receiver's ring takes one colour, the first that applies:
@@ -319,21 +321,22 @@ Each receiver's ring takes one colour, the first that applies:
 | --- | --- |
 | grey | the receiver has ended |
 | red | the receiver is `silent` (never advertised) or `stale`, or a run on it failed in the last 15 minutes |
-| amber | the receiver is live but gated, its pool is suspended, or its custodian key is suspended |
-| green | the receiver is live |
+| amber | the receiver is `live` and `not claiming`, or its pool is suspended |
+| green | the receiver is `live` |
 | grey | any other status |
 
-A host's ring is red for a failure on it in the last 15 minutes, green while it has a run in flight, grey when idle.
-The broker and each destination have no health of their own and stay grey; a destination with outputs not returned
+A host's ring is red for a failure on it in the last 15 minutes, green while it has an open run, grey when idle.
+The broker and each storage node have no health of their own and stay grey; a storage node with outputs not returned
 carries a warning badge.
 
 The strip above the map shows the window, when the model was last updated and the runs by state. A scrubber runs
 along the window. Dragging it replays the runs as they stood at that moment, recomputed in the page from the runs
-listed, and pauses live updates until `Back to live`. Play steps from the moment shown to the next event, a run's
+listed, and pauses updates until `Back to current`. Play steps from the moment shown to the next event, a run's
 admission, its end or the end of a failed run's red ring, one step a second, skipping the gaps between; events in the
 same second are one step. Pause stops, and a drag pauses at the dragged moment. After the last event playback returns
-to live, as a drag to the end does. Receiver status, capacity, custodian state and lag have no history, so they show
-as now. A run between its admission and its end shows as working: its stage changes are not replayed. When a cap that
+to the present, as a drag to the end does. Receiver status and health, capacity totals, the key custodian and lag have
+no history, so they show the present, dimmed and described as `current`. A run between its admission and its end shows
+as `task_state_working`: its stage changes are not replayed. When a cap that
 drops runs cut the window short, the band before the oldest kept run
 is marked incomplete; a topic that predates the window marks the whole band.
 
@@ -341,15 +344,15 @@ Every other screen is a drawer beside the map.
 
 | Drawer | Shows |
 | --- | --- |
-| pool | its health; whether it is suspended; tenants, storage, delivery limit, share-group state, lag and runs in progress; each receiver with a capacity ring; the custodian's receiver, key ID, last rotation and suspension, with its signer; offers by profile; runs by state and failure class; runs released without a terminal |
-| receiver | its status and last advertisement, or `never advertised`; its gate; capacity and in flight; its pool; offers by profile; the runs it holds, stale ones marked, with the unidentified remainder counted; runs by state and failure class |
-| host | its tenant; whether it has ended; its runs in the window, newest first, with each run's state |
-| broker | each node's address, role and listeners; the wherry topics with their offsets, each marked when missing, predating the window or in error |
-| destination | endpoint, bucket, pools, runs, outputs, bytes, outputs not returned and failed runs |
+| pool | its health; whether it is suspended; tenants, storage, delivery limit, share-group state, lag and open runs; each receiver with a capacity ring; the key custodian's receiver, key ID, the time and reason of its latest snapshot, with its signer; profiles; runs by state, failure class and start failure; runs out of attempts |
+| receiver | its health, status and last advertisement; its gate; capacity and in flight; its pool; profiles; the runs it holds, stale ones marked, with the unidentified remainder counted; runs by state, failure class and start failure |
+| host | its tenant; `ended` when it has ended; its runs in the window, newest first, with each run's state |
+| broker | each node's address, role and listeners; the wherry topics with their offsets, each marked when missing, `start expired` or in error |
+| storage | endpoint, bucket, pools, runs, outputs, bytes, outputs not returned and failed runs |
 | run list | the runs of the window, newest first, filtered by state, tenant, pool, receiver, host and agent and searched by run ID |
-| run | its state, attempt, duration, class and failure reason; its path from admission through claim decision, key request and answer or refusal, start failure, start, working updates, terminal, cancels and result, each step with its signer and any message in line; its outputs tagged inline or S3, with the files declared but not returned; its transcript; on request, its trace as a waterfall of spans with each marker explained; its prompt, read when the Prompt tab is selected: the text the host sent, without the receiver's preamble, its size, and each input's name and size, or `Not claimed` or `Not retained` |
+| run | its state, attempt, duration, class and failure reason; its path from admission through claim decision, key request and answer or refusal, start failure, start, working updates, terminal, cancels and result, each step with its signer and any message in line; its outputs tagged inline or storage, with the outputs declared but not returned; its transcript; on request, its trace as a waterfall of spans with each marker noted; its prompt, read when the Prompt tab is selected: the text the host sent, without the receiver's preamble, its size, and each input's name and size, or `Not claimed` or `Not retained` |
 
-The transcript opens at its tail. It pages back on request and follows a working run. The receiver's status messages
+The transcript opens at its tail. It pages back on request and follows an open run. The receiver's status messages
 sit in line at their times. A line cut at 16 KiB, a binary line, an oversize line and an empty line are each
 marked. An attempt change is a divider. A reset reloads from the tail. Every value is rendered as text, output names,
 messages, lines and prompt text included. Each line's text sits in a `bdi`, so a bidi control or line break in agent text cannot
@@ -361,7 +364,7 @@ shown, and Runs as replayed to it unless the run list was cut; the other rows ha
 | Row | Shows |
 |---|---|
 | Start | The start of the window. |
-| End | `now` when live; the moment shown while scrubbing. |
+| End | `current` when not scrubbing; the moment shown while scrubbing. |
 | Duration | From Start to End. |
 | Loaded | When the view finished reading its history from Kafka. |
 | Runs | The runs in the window, and how many the page lists when the list was cut to fit the response. |

@@ -24,9 +24,9 @@ import { getModel, postSession } from './api';
 import { Drawer } from './Drawer';
 import { ClusterMap } from './ClusterMap';
 import { Scrubber } from './Scrubber';
-import { abs, clock, grouped, rel, stateColor, stateOrder, stateWord } from './format';
+import { abs, clockSeconds, grouped, rel, stateColor, stateOrder, stateWord } from './format';
 import type { Filters, PlayEvent } from './model';
-import { beatMs, eventSteps, modelRows, playback, replay, tally, windowNote } from './model';
+import { beatMs, eventSteps, modeText, modelRows, playback, replay, tally, windowNote } from './model';
 import type { Custodian, Model, Pool, Receiver, RunSummary, StreamEvent } from './types';
 import type { Tally } from './model';
 
@@ -58,7 +58,7 @@ export interface View {
 export function App() {
   const { euiTheme } = useEuiTheme();
   const [model, setModel] = useState<Model | null>(null);
-  const [status, setStatus] = useState('Loading.');
+  const [status, setStatus] = useState('Loading');
   const [updated, setUpdated] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel | null>(null);
   const [fromList, setFromList] = useState(false);
@@ -78,7 +78,7 @@ export function App() {
         setModel(m);
         setStatus('');
       })
-      .catch((err: Error) => setStatus('model: ' + err.message));
+      .catch((err: Error) => setStatus('Load failed: ' + err.message));
   }, []);
 
   useEffect(() => {
@@ -97,7 +97,7 @@ export function App() {
         }
         load();
       });
-      source.onerror = () => setStatus('stream closed; reload the page');
+      source.onerror = () => setStatus('Disconnected');
     };
     const match = /^#t=([0-9a-f]+)$/.exec(window.location.hash);
     if (match) {
@@ -107,7 +107,7 @@ export function App() {
           load();
           stream();
         })
-        .catch((err: Error) => setStatus('session: ' + err.message));
+        .catch((err: Error) => setStatus('Sign-in failed: ' + err.message));
     } else {
       load();
       stream();
@@ -191,6 +191,7 @@ export function App() {
     '--w-text-disabled': colors.textDisabled,
     '--w-text-primary': colors.textPrimary,
     '--w-text-danger': colors.textDanger,
+    '--w-text-warning': colors.textWarning,
     '--w-hover': colors.backgroundBaseInteractiveHover,
     '--w-vis-host': colors.vis.euiColorVis2,
     '--w-vis-receiver': colors.vis.euiColorVis0,
@@ -214,7 +215,7 @@ export function App() {
   const note = windowNote(m);
   const updatedAt = updated || m.now;
   const totals = stateOrder.filter((k) => view.tally.byState[k]).map((k) => ({ state: k, count: view.tally.byState[k] }));
-  const playLabel = playing ? 'Pause' : 'Play from ' + clock(view.t);
+  const playLabel = playing ? 'Pause' : 'Play from ' + clockSeconds(view.t) + ' UTC';
   const endedAny = m.hosts.some((h) => h.ended) || m.tenants.some((t) => t.ended);
   const infoButton = <EuiButtonIcon iconType="info" onClick={() => setInfoOpen((o) => !o)} aria-label="Info" />;
 
@@ -234,7 +235,7 @@ export function App() {
         <EuiHeaderSection side="right">
           <EuiHeaderSectionItem>
             <EuiHealth color={view.scrubbing ? 'warning' : m.rebuilt ? 'success' : 'primary'}>
-              {view.scrubbing ? (playing ? 'Playing at ' : 'Paused at ') + clock(view.t) + (view.t % 60000 >= 1000 ? ':' + String(Math.floor((view.t % 60000) / 1000)).padStart(2, '0') : '') : m.rebuilt ? 'Live' : 'Rebuilding'}
+              {modeText(view.scrubbing ? view.t : null, playing, m.rebuilt)}
             </EuiHealth>
           </EuiHeaderSectionItem>
           <EuiHeaderSectionItem>
@@ -299,11 +300,11 @@ export function App() {
             )}
             {view.scrubbing && (
               <EuiButton size="s" fill onClick={() => go({ k: 'live' })}>
-                Back to live
+                Back to current
               </EuiButton>
             )}
           </div>
-          <Scrubber view={view} onScrub={(t) => go({ k: 'drag', t })} />
+          <Scrubber view={view} playing={playing} onScrub={(t) => go({ k: 'drag', t })} />
         </div>
         {note && <EuiCallOut title={note} color="primary" iconType="info" size="s" />}
         <ClusterMap view={view} />

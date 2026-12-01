@@ -1,6 +1,6 @@
 import type { BoundHit, Custodian, Model, Pool, Receiver, RunSummary } from './types';
 import type { HealthColor } from './format';
-import { clock, grouped, rel } from './format';
+import { clock, clockSeconds, grouped, rel } from './format';
 
 // recentMs is the design setting for a red ring: a failure on the node within this long of the moment shown.
 export const recentMs = 15 * 60 * 1000;
@@ -76,28 +76,23 @@ export interface Health {
   label: string;
 }
 
-// receiverHealth is a receiver's ring, in the legend's order of severity; the gate is the server's own word.
-export function receiverHealth(r: Receiver, pool: Pool | undefined, custodian: Custodian | undefined, tally: Tally): Health {
+// receiverHealth is a receiver's ring, in the legend's order of severity; the status and the gate are the server's own
+// words.
+export function receiverHealth(r: Receiver, pool: Pool | undefined, tally: Tally): Health {
   if (r.status === 'ended' || r.ended) {
     return { color: 'subdued', label: 'ended' };
   }
-  if (r.status === 'silent') {
-    return { color: 'danger', label: 'silent: never advertised' };
-  }
-  if (r.status === 'stale') {
-    return { color: 'danger', label: 'stale: not advertising' };
+  if (r.status === 'silent' || r.status === 'stale') {
+    return { color: 'danger', label: r.status };
   }
   if (tally.recentReceiver[r.name]) {
     return { color: 'danger', label: 'failed runs in the last 15 min' };
   }
   if (r.gated) {
-    return { color: 'warning', label: 'gated: ' + r.gated };
+    return { color: 'warning', label: 'not claiming: ' + r.gated };
   }
   if (pool?.suspended) {
     return { color: 'warning', label: 'pool suspended' };
-  }
-  if (custodian && custodian.receiver === r.name && custodian.suspended) {
-    return { color: 'warning', label: 'custodian suspended' };
   }
   if (r.status === 'live') {
     return { color: 'success', label: 'live' };
@@ -106,25 +101,49 @@ export function receiverHealth(r: Receiver, pool: Pool | undefined, custodian: C
 }
 
 // poolHealth is the pool's own line: the worst of its receivers' states, then its own suspension.
-export function poolHealth(pool: Pool, receivers: Receiver[], custodian: Custodian | undefined, tally: Tally): Health {
+export function poolHealth(pool: Pool, receivers: Receiver[], tally: Tally): Health {
   if (tally.recentPool[pool.name]) {
     return { color: 'danger', label: 'failed runs in the last 15 min' };
   }
   const notAdvertising = receivers.find((r) => r.status === 'stale' || r.status === 'silent');
   if (notAdvertising) {
-    return { color: 'danger', label: notAdvertising.name + ' is not advertising' };
+    return { color: 'danger', label: notAdvertising.name + ' ' + notAdvertising.status };
   }
   if (pool.suspended) {
     return { color: 'warning', label: 'suspended' };
   }
-  if (custodian?.suspended) {
-    return { color: 'warning', label: 'custodian suspended' };
-  }
   const gated = receivers.find((r) => r.gated);
   if (gated) {
-    return { color: 'warning', label: gated.name + ' gated: ' + gated.gated };
+    return { color: 'warning', label: gated.name + ' not claiming: ' + gated.gated };
   }
   return { color: 'success', label: 'ready' };
+}
+
+export interface ReceiverLine {
+  health: string;
+  gate: string;
+  status: string;
+}
+
+// receiverLine is what the receiver drawer prints of a receiver's state, each word once: the health label unless it
+// is the status, the gate unless the health label already gives it, and the status.
+export function receiverLine(r: Receiver, health: Health): ReceiverLine {
+  const gate = r.gated && health.label !== 'not claiming: ' + r.gated ? 'not claiming: ' + r.gated : '';
+  return { health: health.label === r.status ? '' : health.label, gate, status: r.status };
+}
+
+// capacityText is a receiver's claimed runs against its capacity, split around the capacity, which is not replayed:
+// its advertised in flight when current, and the replayed tally of its open runs while scrubbing.
+export function capacityText(n: number, capacity: number, scrubbing: boolean): [string, string, string] {
+  return scrubbing ? [n + ' open · capacity ', String(capacity), ''] : [n + ' of ', String(capacity), ' in flight'];
+}
+
+// modeText is the header's word for the moment shown.
+export function modeText(t: number | null, playing: boolean, rebuilt: boolean): string {
+  if (t !== null) {
+    return (playing ? 'Playing at ' : 'Paused at ') + clockSeconds(t) + ' UTC';
+  }
+  return rebuilt ? 'Current' : 'Loading';
 }
 
 // The caps that drop whole runs from the window, of the names internal/view/snapshot.go capNames holds; the run_* caps
@@ -173,9 +192,9 @@ export const lagText = (p: Pool): string => {
     case 'zero':
       return 'none';
     case 'unavailable':
-      return 'unavailable: the broker did not report it';
+      return 'unavailable';
     case 'error':
-      return 'error reading lag' + (p.lag.error ? ': ' + p.lag.error : '');
+      return 'error' + (p.lag.error ? ': ' + p.lag.error : '');
     default:
       return '[other]';
   }
@@ -345,6 +364,15 @@ const span = (ms: number): string => {
   return h ? h + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : '') : min + ' min';
 };
 
+// custodianRows are the pool drawer's key custodian rows, from its latest snapshot: the time of the snapshot is when the
+// key was updated, which a contested snapshot or a re-sign does without a rotation. Its suspension is the pool's.
+export const custodianRows = (c: Custodian, now: number): ModelRow[] => [
+  { title: 'Receiver', lines: [c.receiver] },
+  { title: 'Key ID', lines: [c.key_id] },
+  { title: 'Updated', lines: [rel(now, c.at)] },
+  { title: 'Reason', lines: [c.reason] },
+];
+
 // modelRows are the info panel's rows. While scrubbing, at is the moment shown and the runs replayed to it, and only
 // the rows that hold at that moment are given: the counts have no history, and a cut list lacks the older runs. Caps
 // share the counts map, so a cap shows only as a cap; a name not known here shows as itself.
@@ -353,7 +381,7 @@ export function modelRows(m: Model, now: number, at: { t: number; runs: number }
   if (at) {
     return [
       { title: 'Start', lines: [day(w0) + ' ' + clock(w0) + ' UTC'] },
-      { title: 'End', lines: [day(at.t) + ' ' + clock(at.t) + ' UTC'] },
+      { title: 'End', lines: [day(at.t) + ' ' + clockSeconds(at.t) + ' UTC'] },
       { title: 'Duration', lines: [span(at.t - w0)] },
       ...(m.truncated ? [] : [{ title: 'Runs', lines: [grouped(at.runs)] }]),
     ];
@@ -373,9 +401,9 @@ export function modelRows(m: Model, now: number, at: { t: number; runs: number }
   const unlisted = hits.filter((b) => !listed.includes(b.name)).map((b): [string, number] => [b.name, b.hits]);
   return [
     { title: 'Start', lines: [day(w0) + ' ' + clock(w0) + ' UTC'] },
-    { title: 'End', lines: ['now'] },
+    { title: 'End', lines: ['current'] },
     { title: 'Duration', lines: [span(now - w0)] },
-    { title: 'Loaded', lines: [m.rebuilt ? rel(now, m.rebuilt_at) : 'rebuilding'] },
+    { title: 'Loaded', lines: [m.rebuilt ? rel(now, m.rebuilt_at) : 'loading'] },
     { title: 'Runs', lines: [grouped(m.runs_total) + (m.truncated ? ' (' + grouped(m.runs.length) + ' shown)' : '')] },
     { title: 'Records waiting', lines: [grouped(n('pending'))] },
     ...rows(skipped.map(([name, label]): [string, number] => [label, n(name)])),

@@ -187,7 +187,7 @@ export function rows(lines: Line[], status: Shown[], olderUnloaded: boolean): Sh
       all.push(kept[si++]);
     }
     if (lastAttempt !== null && l.attempt !== lastAttempt) {
-      all.push({ kind: 'divider', at: l.at, attempt: l.attempt, receiver: receiverName(l.receiver), text: 'attempt ' + l.attempt + ' on ' + receiverName(l.receiver) + ' continues from here' });
+      all.push({ kind: 'divider', at: l.at, attempt: l.attempt, receiver: receiverName(l.receiver), text: 'attempt ' + l.attempt + ' · ' + receiverName(l.receiver) });
     }
     lastAttempt = l.attempt;
     all.push({ kind: 'line', at: l.at, attempt: l.attempt, receiver: receiverName(l.receiver), seq: l.seq, text: l.text ?? '', muted: mutedText(l) || undefined, truncated: l.truncated, size: l.size });
@@ -241,30 +241,30 @@ export function segments(text: string, q: string): Segment[] {
 // stateText is the line under the transcript's controls: what the last response said.
 export function stateText(s: State, working: boolean): string {
   if (s.error === 'busy') {
-    return 'the view is busy reading other transcripts; asking again';
+    return 'busy, retrying';
   }
   if (s.error === 'error') {
-    return 'the last request failed; asking again';
+    return 'request failed, retrying';
   }
   if (s.missing) {
-    return 'the tenant has no transcript topic';
+    return 'no transcript topic';
   }
   if (s.retry) {
-    return 'indexing the run’s transcript; asking again';
+    return 'indexing';
   }
   const parts: string[] = [];
   if (s.predatesLog) {
-    parts.push('retention removed the start of this transcript');
+    parts.push('start expired');
   }
   if (s.truncated.length) {
-    parts.push('cut by ' + s.truncated.join(', '));
+    parts.push('Transcript cut');
   }
   if (s.complete) {
     parts.push('complete');
   } else if (working) {
     parts.push('following');
   } else if (s.next !== null) {
-    parts.push('more from seq ' + grouped(s.next));
+    parts.push('more available');
   }
   return parts.join(' · ');
 }
