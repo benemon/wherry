@@ -327,17 +327,40 @@ func TestHostKeyIDStaysInTerminalSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output bytes.Buffer
+	var mu sync.Mutex
 	done := make(chan struct{})
 	go func() {
-		io.Copy(&output, master)
-		close(done)
+		buf := make([]byte, 4096)
+		for {
+			n, err := master.Read(buf)
+			mu.Lock()
+			output.Write(buf[:n])
+			mu.Unlock()
+			if err != nil {
+				close(done)
+				return
+			}
+		}
 	}()
 	if err := hostInit(h.ctx, h.config, h.bundle, &testCA.pem, "", tty, tty); err != nil {
 		t.Fatal(err)
 	}
+	// A pty drops what its reader has not taken when the writer closes, so init's last line is read before closing.
+	fmt.Fprint(tty, "\nend-of-init\n")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		seen := strings.Contains(output.String(), "end-of-init")
+		mu.Unlock()
+		if seen {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("init's output was not read")
+		}
+	}
 	tty.Close()
-	<-done
 	master.Close()
+	<-done
 	var keyID string
 	for _, line := range strings.Split(strings.ReplaceAll(output.String(), "\r", ""), "\n") {
 		fields := strings.Fields(line)
