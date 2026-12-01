@@ -8,15 +8,16 @@ Use the configuration guide for your role:
 
 ## Command tree
 
-Every command but `version` and the shortcuts runs under its role's word:
+Every command but `version` and the shortcuts runs under its role's word. Operator commands name their pool,
+receiver or tenant and host as a flag, and `approve` and `reject` a request by its ID:
 
 | Role | Commands |
 | --- | --- |
-| Operator | `wherry operator init`, `check` and `view`; `wherry operator list`, `show`, `apply`, `add`, `remove`, `allow`, `deny`, `suspend`, `resume`, `rotate`, `approve`, `reject`, `revoke` and `storage`, each naming its pool, receiver, tenant or host as a flag, and `approve` and `reject` a request by its ID |
-| Receiver | `wherry receiver run` and `rotate` |
-| Host user | `wherry host init`, `rotate`, `receivers`, `mcp`, `submit`, `result`, `status`, `events`, `logs` and `cancel` |
+| Operator | [`wherry operator init`](#wherry-operator-init), [`wherry operator check`](#wherry-operator-check), [`wherry operator view`](#wherry-operator-view), [`wherry operator list`](#wherry-operator-list), [`wherry operator show`](#wherry-operator-show), [`wherry operator apply`](#wherry-operator-apply), [`wherry operator add`](#wherry-operator-add), [`wherry operator remove`](#wherry-operator-remove), [`wherry operator allow`](#wherry-operator-allow), [`wherry operator deny`](#wherry-operator-deny), [`wherry operator suspend`](#wherry-operator-suspend), [`wherry operator resume`](#wherry-operator-resume), [`wherry operator rotate`](#wherry-operator-rotate), [`wherry operator approve`](#wherry-operator-approve), [`wherry operator reject`](#wherry-operator-reject), [`wherry operator revoke`](#wherry-operator-revoke), [`wherry operator storage`](#wherry-operator-storage) |
+| Receiver | [`wherry receiver run`](#wherry-receiver-run), [`wherry receiver rotate`](#wherry-receiver-rotate) |
+| Host user | [`wherry host init`](#wherry-host-init), [`wherry host rotate`](#wherry-host-rotate), [`wherry host receivers`](#wherry-host-receivers), [`wherry host mcp`](#wherry-host-mcp), [`wherry host submit`](#wherry-host-submit), [`wherry host result`](#wherry-host-result-run-id), [`wherry host status`](#wherry-host-status-run-id), [`wherry host events`](#wherry-host-events-run-id), [`wherry host logs`](#wherry-host-logs-run-id), [`wherry host cancel`](#wherry-host-cancel-run-id) |
 | Development | [Development commands](commands-dev.md) |
-| None | `wherry version` |
+| None | [`wherry version`](#wherry-version) |
 
 `wherry submit`, `result`, `status`, `events`, `logs` and `cancel` are
 [shortcuts](#shortcuts) for the `wherry host` commands of the same name.
@@ -134,33 +135,7 @@ operand is only ever one kind takes it positionally, as `list tenants`,
 `approve <id>`, `host init <bundle>` and `result <run-id>` do. A missing, extra, mixed, repeated or
 empty resource flag fails with the verb's usage, which lists its accepted
 forms. Each form takes the options its section states and no other; one it
-does not take fails with `unknown option --<name>`. This table maps the
-forms before v0.2.0 to today's; [Upgrade](upgrade.md#command-grammar) lists
-the break.
-
-| Before | Now |
-| --- | --- |
-| `wherry operator tenant list` | `wherry operator list tenants`; `list hosts [--tenant <tenant>]` for its host lines |
-| `wherry operator receiver show <receiver>` | `wherry operator show --receiver <receiver>` |
-| `wherry operator pool apply <pool> [-f <path>] [--dry-run]` | `wherry operator apply --pool <file> [--dry-run]` |
-| `wherry operator receiver apply <receiver> [-f <path>] [--dry-run]` | `wherry operator apply --receiver <file> [--dry-run]` |
-| `wherry operator receiver apply <receiver> --force` | `wherry operator apply --receiver <file> --force` |
-| `wherry operator tenant add <tenant>` | `wherry operator add --tenant <tenant>` |
-| `wherry operator tenant host add <tenant> <host>` | `wherry operator add --tenant <tenant> --host <host>` |
-| `wherry operator tenant host add <tenant> <host> --force` | `wherry operator revoke --tenant <tenant> --host <host>` |
-| `wherry operator tenant pool add <tenant> <pool>` | `wherry operator allow --tenant <tenant> --pool <pool>` |
-| `wherry operator tenant pool remove <tenant> <pool>` | `wherry operator deny --tenant <tenant> --pool <pool>` |
-| `wherry operator tenant remove <tenant>` | `wherry operator remove --tenant <tenant>` |
-| `wherry operator tenant host remove <tenant> <host> [--wait <duration>]` | `wherry operator remove --tenant <tenant> --host <host> [--timeout <duration>]` |
-| `wherry operator receiver remove <receiver> [--wait <duration>]` | `wherry operator remove --receiver <receiver> [--timeout <duration>]` |
-| `wherry operator pool suspend <pool>` | `wherry operator suspend --pool <pool>` |
-| `wherry operator pool resume <pool>` | `wherry operator resume --pool <pool>` |
-| `wherry operator pool rotate-key <pool> [--suspect-key <kid>]...` | `wherry operator rotate --pool <pool> [--suspect-key <kid>]...` |
-| `wherry operator tenant storage <tenant> [-]` | `wherry operator storage --tenant <tenant> [-]` |
-| `wherry operator tenant host refresh <tenant> <host>` | `wherry operator rotate --tenant <tenant> --host <host> --storage` |
-| `wherry host key rotate` | `wherry host rotate --key` |
-| `wherry receiver run --rotate-key` | `wherry receiver rotate --key`, a one-shot run while the receiver is stopped |
-| `wherry host logs <run-id> -f` | `wherry host logs <run-id> --follow` |
+does not take fails with `unknown option --<name>`.
 
 `wherry operator` writes every `wherry.operator` record as
 `wherry.operator`, creating `wherry.operator` first if it is missing.

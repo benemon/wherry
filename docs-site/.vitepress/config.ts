@@ -220,5 +220,6 @@ export default defineConfig({
       { text: 'GitHub', link: 'https://github.com/benemon/wherry' },
     ],
     sidebar,
+    outline: { level: [2, 3] },
   },
 })
