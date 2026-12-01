@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { flatten, markerText, spanStatus } from './trace';
+import { flatten, markerText, noted, spanStatus } from './trace';
 import type { Forest } from './types';
 
 const read = <T>(name: string): T => JSON.parse(readFileSync(new URL('../fixtures/' + name, import.meta.url), 'utf8')) as T;
@@ -34,11 +34,15 @@ describe('spans', () => {
   });
 
   it('maps each fixed marker to a sentence', () => {
-    expect(trace.markers).toEqual(['cycle cut', 'truncated: trace_spans']);
+    expect(trace.markers).toEqual(['cycle cut', 'missing parent', 'truncated: trace_spans']);
+    expect(trace.markers.filter(noted)).toEqual(['cycle cut', 'truncated: trace_spans']);
     expect(markerText('cycle cut')).toBe('A cycle among the spans was cut.');
     expect(markerText('truncated: trace_spans')).toBe('The scan was cut by its trace_spans cap.');
     expect(markerText('attribute filtered')).toMatch(/allowlist/);
     expect(markerText('something else')).toBe('[other]');
+    expect(noted('missing parent')).toBe(false);
+    expect(noted('cycle cut')).toBe(true);
+    expect(noted(undefined)).toBe(false);
     expect(flatten(trace)[4].span.marker).toBe('attribute filtered');
   });
 });

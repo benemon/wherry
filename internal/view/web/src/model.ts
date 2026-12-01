@@ -240,14 +240,14 @@ export function matches(r: RunSummary, f: Filters, skip?: FilterKey): boolean {
 export const activeFilters = (f: Filters): number => filterKeys.filter((k) => f[k]).length + (f.q ? 1 : 0);
 
 // eventSteps are the moments in (from, to] at which the replayed picture changes: admissions, terminal ends and the
-// ends of failed runs' red rings. The scrubber's resolution is a minute, so each minute is one step, on its latest
-// event so that every event of the minute shows.
+// ends of failed runs' red rings. Each second is one step, on its latest event so that every event of the second shows;
+// a coarser step would never show a run that starts and ends within it as working.
 export function eventSteps(runs: RunSummary[], from: number, to: number): number[] {
   const latest = new Map<number, number>();
   const add = (ms: number) => {
     if (ms > from && ms <= to) {
-      const minute = Math.floor(ms / 60000);
-      latest.set(minute, Math.max(ms, latest.get(minute) ?? ms));
+      const second = Math.floor(ms / 1000);
+      latest.set(second, Math.max(ms, latest.get(second) ?? ms));
     }
   };
   for (const r of runs) {
