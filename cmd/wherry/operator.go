@@ -131,7 +131,19 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	ca.File = filepath.Join(dir, ca.File)
 	ctx := context.Background()
 	if command == "init" {
-		return operatorInit(ctx, dir, options, stderr)
+		// Every init mints a new password, so a rerun over a kept one configures the principal again.
+		passwordFile := filepath.Join(dir, "operator.password")
+		action := "created"
+		if _, err := os.Stat(passwordFile); err == nil {
+			action = "configured"
+		}
+		if err := operatorInit(ctx, dir, options, stderr); err != nil {
+			return err
+		}
+		initialised := operatorInitialised{Principal: operator.OperatorPrincipal, PasswordFile: passwordFile, Action: action}
+		return render(stdout, format, initialised, func(w io.Writer) error {
+			return writeAction(w, []pair{{"principal", initialised.Principal}}, action, []pair{{"password_file", passwordFile}}, nil, nil)
+		})
 	}
 	service, config, err := operatorService(dir)
 	ca.Set = config.CACert != ""
@@ -157,6 +169,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	case "apply":
 		_, dryRun := options["dry-run"]
 		if pool != "" {
+			_, statErr := os.Stat(pool)
 			path, directory, err := objectFile(ctx, dir, "pools", pool, dryRun, stderr, poolFields, promptPool)
 			if err != nil {
 				return err
@@ -165,7 +178,20 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			if err != nil {
 				return err
 			}
-			return service.PoolApply(ctx, config.Name, config.Terms, dryRun)
+			action, err := service.PoolApplied(ctx, config.Name, config.Terms, dryRun)
+			if err != nil {
+				return err
+			}
+			applied := poolApplied{Pool: config.Name, Action: action, DryRun: dryRun}
+			var results []pair
+			// The guided path wrote the file only when it was missing.
+			if errors.Is(statErr, os.ErrNotExist) {
+				applied.File = path
+				results = append(results, pair{"file", path})
+			}
+			return render(stdout, format, applied, func(w io.Writer) error {
+				return writeAction(w, []pair{{"pool", applied.Pool}}, verb(action, dryRun), results, nil, nil)
+			})
 		}
 		_, force := options["force"]
 		prompt := func(q *questions, name string) (any, error) {
@@ -223,7 +249,8 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			if err := service.ReceiverReissue(ctx, receiver, broker, bundle); err != nil {
 				return err
 			}
-			return receiverBundleNext(stdout, "wrote", bundle, "start")
+			applied := receiverApplied{Receiver: receiver, Action: "reissued", Bundle: bundle, Restart: true, Doc: receiverDoc(current)}
+			return render(stdout, format, applied, func(w io.Writer) error { return writeReceiverApplied(w, applied) })
 		}
 		config.Broker = cmp.Or(config.Broker, service.Broker)
 		if exists && config.Pool != "" && config.Pool != current.Pool {
@@ -233,20 +260,23 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			return fmt.Errorf("%s names no pool", path)
 		}
 		var recorded operator.ReceiverConfig
+		changed := true
 		if exists {
-			recorded, err = service.ReceiverUpdate(ctx, config, true)
+			recorded, changed, err = service.ReceiverUpdated(ctx, config, true)
 		} else {
 			recorded, err = service.ReceiverCheck(ctx, config)
 		}
 		if err != nil {
 			return err
 		}
-		if err := receiverLocalFile(ctx, dir, receiver, path, directory, dryRun, stderr, config); err != nil {
+		localConfig, localState, err := receiverLocalFile(ctx, dir, receiver, path, directory, dryRun, stderr, config)
+		if err != nil {
 			return err
 		}
 		if dryRun {
-			return showReceiver(stdout, recorded, nil)
+			return showReceiver(stdout, format, recorded, nil)
 		}
+		applied := receiverApplied{Receiver: receiver, Action: "created", Doc: receiverDoc(recorded), LocalConfig: localConfig, LocalConfigState: localState}
 		// The bundle directories are made, or hardened to 0700, only once both configurations have passed their checks.
 		if _, err := bundlePath(dir, "receivers", true, receiver); err != nil {
 			return err
@@ -270,15 +300,24 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 				return err
 			}
 			written, err := refreshBundle(bundle, kept, service.Bundle(config.Broker, kept.Principal, kept.Password))
-			if err != nil || !written {
+			if err != nil {
 				return err
 			}
-			return receiverBundleNext(stdout, "refreshed", bundle, "restart")
+			// A new broker reaches the receiver only in its bundle, which it reads as it starts.
+			applied.Action = "unchanged"
+			if changed || written {
+				applied.Action = "configured"
+			}
+			if written {
+				applied.Bundle, applied.Restart = bundle, true
+			}
+		} else {
+			if err := service.ReceiverAdd(ctx, config, config.Broker, bundle); err != nil {
+				return err
+			}
+			applied.Bundle = bundle
 		}
-		if err := service.ReceiverAdd(ctx, config, config.Broker, bundle); err != nil {
-			return err
-		}
-		return receiverBundleNext(stdout, "wrote", bundle, "start")
+		return render(stdout, format, applied, func(w io.Writer) error { return writeReceiverApplied(w, applied) })
 	case "show":
 		state, err := service.LoadState(ctx)
 		if err != nil {
@@ -292,10 +331,25 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		return showReceiver(stdout, config, liveness)
+		return showReceiver(stdout, format, config, liveness)
 	case "add":
 		if host == "" {
-			return service.TenantAdd(ctx, tenant)
+			if err := service.TenantAdd(ctx, tenant); errors.Is(err, operator.ErrTenantExists) {
+				state, loadErr := service.LoadState(ctx)
+				if loadErr != nil {
+					return errors.Join(err, loadErr)
+				}
+				if state.Tenants[tenant] {
+					return fmt.Errorf("tenant=%s ended", tenant)
+				}
+				return fmt.Errorf("tenant=%s exists", tenant)
+			} else if err != nil {
+				return err
+			}
+			added := tenantChanged{Tenant: tenant, Action: "created"}
+			return render(stdout, format, added, func(w io.Writer) error {
+				return writeAction(w, []pair{{"tenant", tenant}}, added.Action, nil, nil, nil)
+			})
 		}
 		bundle, err := bundlePath(dir, "hosts", true, tenant, host)
 		if err != nil {
@@ -312,41 +366,62 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		})
 	case "storage":
 		// A trailing - takes the pair from standard input.
-		return tenantStorage(ctx, service, dir, tenant, len(pos) == 2, stdout, stderr)
+		return tenantStorage(ctx, service, dir, tenant, len(pos) == 2, format, stdout, stderr)
 	case "list":
 		if pos[1] == "requests" {
-			return service.ListRequests(ctx, time.Now(), stdout)
+			list, err := service.ListRequests(ctx, time.Now())
+			if err != nil {
+				return err
+			}
+			listed := requestsListedOf(list)
+			return render(stdout, format, listed, func(w io.Writer) error { return writeRequestsListed(w, stderr, listed) })
 		}
 		state, err := service.LoadState(ctx)
 		if err != nil {
 			return err
 		}
-		return listState(stdout, state, pos[1], tenant)
+		list, err := listed(state, pos[1], tenant)
+		if err != nil {
+			return err
+		}
+		return render(stdout, format, list, func(w io.Writer) error { return writeListed(w, stderr, list, tenant) })
 	case "allow", "deny":
 		state, err := service.LoadState(ctx)
 		if err != nil {
 			return err
 		}
 		entitled := state.Entitlements[tenant][pool]
+		changed := entitlementChanged{Tenant: tenant, Pool: pool, Action: "allowed"}
 		if command == "allow" {
 			err = service.TenantPoolAdd(ctx, tenant, pool)
-			if err == nil && entitled {
-				fmt.Fprintln(stdout, "already entitled")
-			}
 		} else {
+			changed.Action = "denied"
 			err = service.TenantPoolRemove(ctx, tenant, pool)
-			if err == nil && !entitled {
-				fmt.Fprintln(stdout, "not entitled")
-			}
 		}
-		return err
-	case "suspend", "resume":
-		outcome, err := service.PoolSuspendAcknowledged(ctx, pool, command == "suspend", stderr)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(stdout, outcome)
-		return nil
+		if entitled == (command == "allow") {
+			changed.Action = "unchanged"
+		}
+		return render(stdout, format, changed, func(w io.Writer) error {
+			return writeAction(w, []pair{{"tenant", tenant}, {"pool", pool}}, changed.Action, nil, nil, nil)
+		})
+	case "suspend", "resume":
+		acknowledged, err := service.PoolSuspendAcknowledged(ctx, pool, command == "suspend", stderr)
+		if err != nil {
+			return err
+		}
+		suspended := poolSuspended{Pool: pool, Action: map[string]string{"suspend": "suspended", "resume": "resumed"}[command], Warnings: []string{}}
+		if !acknowledged {
+			suspended.Warnings = append(suspended.Warnings, "no custodian yet")
+		}
+		return render(stdout, format, suspended, func(w io.Writer) error {
+			if err := writeAction(w, []pair{{"pool", pool}}, suspended.Action, nil, nil, nil); err != nil {
+				return err
+			}
+			return writeWarnings(stderr, suspended.Warnings)
+		})
 	case "rotate":
 		if host != "" {
 			// The bundle must already be kept, so no directory is made.
@@ -358,11 +433,11 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			if err != nil {
 				return err
 			}
-			if !changed {
-				fmt.Fprintf(stdout, "%s is current\n", bundle)
-				return nil
+			refreshed := hostBundled{Tenant: tenant, Host: host, Bundle: bundle, Action: "unchanged"}
+			if changed {
+				refreshed.Action, refreshed.Next = "refreshed", []hint{hostInitHint(bundle)}
 			}
-			return hostBundleNext(stdout, "refreshed", bundle)
+			return render(stdout, format, refreshed, func(w io.Writer) error { return writeHostBundled(w, stderr, refreshed) })
 		}
 		var suspects []string
 		if options["suspect-key"] != "" {
@@ -372,17 +447,38 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		writeRotateReport(stdout, pool, report, time.Now())
-		return nil
+		rotated := poolRotatedOf(pool, report, time.Now())
+		return render(stdout, format, rotated, func(w io.Writer) error { return writePoolRotated(w, stderr, rotated) })
 	case "approve":
 		_, all := options["all"]
 		id := ""
 		if !all {
 			id = pos[1]
 		}
-		return service.ApproveRequests(ctx, id, all, time.Now(), stdout)
+		outcomes, err := service.ApproveRequests(ctx, id, all, time.Now())
+		if err != nil && len(outcomes) == 0 {
+			return err
+		}
+		approved := requestsApproved{Requests: []requestApproved{}}
+		for _, outcome := range outcomes {
+			approved.Requests = append(approved.Requests, requestApprovedOf(outcome))
+		}
+		if renderErr := render(stdout, format, approved, func(w io.Writer) error { return writeRequestsApproved(w, stderr, approved) }); renderErr != nil {
+			return renderErr
+		}
+		// Each failure printed with its request.
+		if errors.Is(err, operator.ErrUnfinished) {
+			return quietExit(1)
+		}
+		return err
 	case "reject":
-		return service.RejectRequest(ctx, pos[1], stdout)
+		if err := service.RejectRequest(ctx, pos[1]); err != nil {
+			return err
+		}
+		rejected := requestChanged{Request: pos[1], Action: "rejected"}
+		return render(stdout, format, rejected, func(w io.Writer) error {
+			return writeAction(w, []pair{{"request", rejected.Request}}, rejected.Action, nil, nil, nil)
+		})
 	case "revoke":
 		bundle, err := bundlePath(dir, "hosts", false, tenant, host)
 		if err != nil {
@@ -392,11 +488,9 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := hostBundleNext(stdout, "wrote", bundle); err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "a session opened with an old password during the wait can last up to %s more\n", wait)
-		return nil
+		revoked := hostBundled{Tenant: tenant, Host: host, Bundle: bundle, Action: "revoked", Next: []hint{hostInitHint(bundle)},
+			Warnings: []string{fmt.Sprintf("a session opened with the old password can last up to %s more", wait)}}
+		return render(stdout, format, revoked, func(w io.Writer) error { return writeHostBundled(w, stderr, revoked) })
 	case "remove":
 		if host == "" && receiver == "" {
 			if !wire.ValidName(tenant) {
@@ -408,8 +502,10 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			if err := os.RemoveAll(filepath.Join(dir, "bundles", "hosts", tenant)); err != nil {
 				return err
 			}
-			fmt.Fprintln(stdout, "done")
-			return nil
+			removed := tenantChanged{Tenant: tenant, Action: "removed"}
+			return render(stdout, format, removed, func(w io.Writer) error {
+				return writeAction(w, []pair{{"tenant", tenant}}, removed.Action, nil, nil, nil)
+			})
 		}
 		timeout, err := time.ParseDuration(cmp.Or(options["timeout"], "0s"))
 		if err != nil {
@@ -423,18 +519,8 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			topic = operator.HostTopic(tenant, host)
 		}
 		probe := revocationProbe(service, topic)
-		// Each step is printed as it ends, and step 5 as it starts, so the wait shows as a wait and not a hang.
-		progress := func(step operator.RevocationStep) {
-			if !step.Until.IsZero() {
-				fmt.Fprintf(stdout, "step=%d started name=%s until=%s\n", step.Number, step.Name, step.Until.UTC().Format(time.RFC3339))
-				return
-			}
-			fmt.Fprintf(stdout, "step=%d complete=%t name=%s", step.Number, step.Complete, step.Name)
-			if step.Err != nil {
-				fmt.Fprintf(stdout, " error=%v", step.Err)
-			}
-			fmt.Fprintln(stdout)
-		}
+		var until time.Time
+		progress := removalProgress(stderr, &until)
 		var result operator.RevocationResult
 		var bundle string
 		if host != "" {
@@ -445,6 +531,11 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			bundle, err = bundlePath(dir, "receivers", false, receiver)
 		}
 		if !result.Complete {
+			for _, step := range result.Steps {
+				if step.Err != nil {
+					return fmt.Errorf("[%d/6] %s: %w", step.Number, stepName(step), step.Err)
+				}
+			}
 			return errors.New("revocation incomplete")
 		}
 		if err != nil {
@@ -455,7 +546,21 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		if err := os.Remove(bundle); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("revocation complete; delete %s: %w", bundle, err)
 		}
-		return nil
+		removed := principalRemoved{Tenant: tenant, Host: host, Receiver: receiver, Action: "removed", Steps: []removalStep{}}
+		identity := []pair{{"receiver", receiver}}
+		if host != "" {
+			identity = []pair{{"tenant", tenant}, {"host", host}}
+		}
+		for _, step := range result.Steps {
+			done := removalStep{Step: step.Number, Name: stepName(step), Complete: step.Complete}
+			if step.Number == 5 && !until.IsZero() {
+				done.Until = instant(until)
+			}
+			removed.Steps = append(removed.Steps, done)
+		}
+		return render(stdout, format, removed, func(w io.Writer) error {
+			return writeAction(w, identity, removed.Action, nil, nil, nil)
+		})
 	case "check":
 		if err := service.Check(ctx); err != nil {
 			return err
@@ -464,67 +569,18 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		for _, line := range operator.CredentialReport(state) {
-			fmt.Fprintln(stdout, line)
-		}
 		// What removal left is reported only once every check passes; leftovers are no failure.
 		leftovers, err := service.Leftovers(ctx)
 		if err != nil {
 			return err
 		}
-		return writeLeftovers(stdout, leftovers)
+		report := checkedOf(operator.CredentialReport(state), leftovers)
+		return render(stdout, format, report, func(w io.Writer) error { return writeChecked(w, stderr, report) })
 	case "view":
 		return operatorView(ctx, service, options, stdout, stderr)
 	default:
 		return errors.New("unknown operator command")
 	}
-}
-
-// listState prints the live objects of kind in state: tenants as each tenant's name over its entitled pools and live
-// hosts, hosts as each tenant's name over its live hosts, of tenant alone when given, and pools and receivers as one
-// name per line. A revoking host or receiver is not live.
-func listState(out io.Writer, state operator.State, kind, tenant string) error {
-	tenants := slices.Sorted(maps.Keys(state.Tenants))
-	if tenant != "" {
-		if ended, ok := state.Tenants[tenant]; !ok || ended {
-			return errors.New("no tenant by that name")
-		}
-		tenants = []string{tenant}
-	}
-	hosts := func(tenant string) {
-		for _, principal := range slices.Sorted(maps.Keys(state.Hosts)) {
-			host := state.Hosts[principal]
-			if host.Tenant == tenant && !state.Ended[principal] && !state.Revoking[principal] {
-				fmt.Fprintf(out, "  host %s\n", host.Name)
-			}
-		}
-	}
-	switch kind {
-	case "tenants", "hosts":
-		for _, tenant := range tenants {
-			if state.Tenants[tenant] {
-				continue
-			}
-			fmt.Fprintln(out, tenant)
-			if kind == "tenants" {
-				for _, pool := range slices.Sorted(maps.Keys(state.Entitlements[tenant])) {
-					fmt.Fprintf(out, "  pool %s\n", pool)
-				}
-			}
-			hosts(tenant)
-		}
-	case "pools":
-		for _, pool := range slices.Sorted(maps.Keys(state.Pools)) {
-			fmt.Fprintln(out, pool)
-		}
-	case "receivers":
-		for _, receiver := range slices.Sorted(maps.Keys(state.Receivers)) {
-			if principal := operator.ReceiverPrincipal(receiver); !state.Ended[principal] && !state.Revoking[principal] {
-				fmt.Fprintln(out, receiver)
-			}
-		}
-	}
-	return nil
 }
 
 // hostAdded is what add --tenant --host prints.
@@ -541,81 +597,17 @@ func hostInitHint(bundle string) hint {
 	return hint{Command: "wherry host init " + filepath.Base(bundle), Where: "host"}
 }
 
-// hostBundleNext prints that a host bundle was written or refreshed, as did, and the host init that installs it.
-func hostBundleNext(out io.Writer, did, bundle string) error {
-	_, err := fmt.Fprintf(out, "%s %s; hand it to the host, where wherry host init %s installs it\n", did, bundle, filepath.Base(bundle))
-	return err
-}
-
-// receiverBundleNext prints that a receiver bundle was written or refreshed, as did, and the platform step that installs
-// it before the receiver is started or restarted, as then says.
-func receiverBundleNext(out io.Writer, did, bundle, then string) error {
-	_, err := fmt.Fprintf(out, "%s %s; hand it to the receiver's platform, whose install guide's bundle step installs it, then %s the receiver\n", did, bundle, then)
-	return err
-}
-
-// writeLeftovers prints one line per leftover topic with its owner and retained offsets, marking the topics readers
-// still need, then a summary, or nothing when there are none.
-func writeLeftovers(out io.Writer, leftovers []operator.Leftover) error {
-	var offsets int64
-	var b strings.Builder
-	for _, leftover := range leftovers {
-		owner := "tenant=" + leftover.Tenant
-		switch {
-		case leftover.Pool != "":
-			owner = "pool=" + leftover.Pool + " unattributed"
-		case leftover.Receiver != "":
-			owner = "receiver=" + leftover.Receiver
-		case leftover.Host != "":
-			owner += " host=" + leftover.Host
-		}
-		fmt.Fprintf(&b, "leftover %s %s offsets=%d", leftover.Topic, owner, leftover.Offsets)
-		if leftover.Kept {
-			fmt.Fprint(&b, " kept: holds keys")
-		}
-		fmt.Fprintln(&b)
-		offsets += leftover.Offsets
-	}
-	if len(leftovers) > 0 {
-		fmt.Fprintf(&b, "leftovers: %d topics, %d offsets\n", len(leftovers), offsets)
-	}
-	_, err := io.WriteString(out, b.String())
-	return err
-}
-
 // revocationProbe is the probe a remove runs: the service's, which asks every broker as the principal. A variable so
 // tests on a fake broker, whose authorisation answers differ from Kafka's, can decide the probe's outcome.
 var revocationProbe = func(service *operator.Service, topic string) func(context.Context, string, string) error {
 	return service.Probe(topic)
 }
 
-// writeRotateReport writes report's suspect keys, retention horizon and suspect tasks, naming each task and never a value.
-func writeRotateReport(out io.Writer, pool string, report operator.RotateReport, now time.Time) {
-	fmt.Fprintf(out, "pool %s's key custodian rotated for the rotate-key request; tasks appended through that rotation are listed\n", pool)
-	fmt.Fprintf(out, "suspect_keys=%s\n", strings.Join(report.SuspectKeys, ","))
-	for _, topic := range report.Topics {
-		fmt.Fprintf(out, "horizon topic=%s oldest_retained_offset=%d\n", topic, report.Horizon[topic])
-	}
-	for _, topic := range slices.Sorted(maps.Keys(report.DeletedFrom)) {
-		fmt.Fprintf(out, "horizon topic=%s: retention deleted the tasks at offsets %d to %d during the scan; they may not be listed\n", topic, report.DeletedFrom[topic], report.Horizon[topic]-1)
-	}
-	if report.OldestMS == 0 {
-		fmt.Fprintln(out, "horizon: the task topics retain no task; tasks deleted by retention are not listed")
-	} else {
-		oldest := time.UnixMilli(report.OldestMS)
-		fmt.Fprintf(out, "horizon: the oldest retained task was appended at %s, %s ago; tasks deleted by retention before it are not listed\n", oldest.UTC().Format(time.RFC3339), now.Sub(oldest).Truncate(time.Second))
-	}
-	for _, task := range report.Tasks {
-		fmt.Fprintf(out, "task run=%s tenant=%s key=%s credentials=%s appended=%s\n", task.Run, task.Tenant, task.KeyID, strings.Join(task.Credentials, ","), time.UnixMilli(task.AppendedMS).UTC().Format(time.RFC3339))
-	}
-	fmt.Fprintf(out, "tasks=%d\n", len(report.Tasks))
-}
-
 // receiverLiveness is a receiver's status and the time of its latest authorised advertisement, which the operator reads
 // as a host does, verifying the receiver's signature against its key topic.
 type receiverLiveness struct {
-	Status         string    `yaml:"status"`
-	LastAdvertised time.Time `yaml:"last_advertised,omitempty"`
+	Status         string    `yaml:"status" json:"status"`
+	LastAdvertised time.Time `yaml:"last_advertised,omitempty" json:"last_advertised,omitzero"`
 }
 
 func readReceiverLiveness(ctx context.Context, service *operator.Service, state operator.State, receiver string) (*receiverLiveness, error) {
@@ -639,29 +631,41 @@ func readReceiverLiveness(ctx context.Context, service *operator.Service, state 
 	return liveness, nil
 }
 
-// showReceiver writes the receiver's liveness, when given, then its resolved profiles and plugin pins as YAML. A dry run
-// gives none: the record it would hold has no receiver to be live.
-func showReceiver(out io.Writer, config operator.ReceiverConfig, liveness *receiverLiveness) error {
+// quoted is a string YAML prints double-quoted.
+type quoted string
+
+func (q quoted) MarshalYAML() (any, error) {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: string(q)}, nil
+}
+
+// showReceiver writes the receiver's liveness, when given, then its resolved profiles and plugin pins as YAML, the
+// document --format yaml prints too, or as JSON. A dry run gives none: the record it would hold has no receiver to be
+// live.
+func showReceiver(out io.Writer, format string, config operator.ReceiverConfig, liveness *receiverLiveness) error {
 	type shown struct {
 		operator.ProfileSettings `yaml:",inline"`
-		Signature                yaml.Node `yaml:"signature"`
-		Topic                    string    `yaml:"topic"`
+		Signature                quoted `yaml:"signature" json:"signature"`
+		Topic                    string `yaml:"topic" json:"topic"`
 	}
 	profiles := make([]shown, 0, len(config.Profiles))
 	for _, profile := range config.Profiles {
 		// The record decodes numbers as float64, which YAML would print as 1e+06.
 		profile.Config = integral(profile.Config).(map[string]any)
-		signature := yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: operator.Signature(profile.Agent, profile.Labels)}
+		signature := quoted(operator.Signature(profile.Agent, profile.Labels))
 		if profile.Replicas == 1 {
 			profile.Replicas = 0
 		}
 		profiles = append(profiles, shown{profile, signature, operator.SignatureTopic(config.Pool, profile.Agent, profile.Labels)})
 	}
-	encoded, err := yaml.Marshal(struct {
+	document := struct {
 		*receiverLiveness `yaml:",inline"`
-		PluginSHA256      map[string]string `yaml:"plugin_sha256,omitempty"`
-		Profiles          []shown           `yaml:"profiles"`
-	}{liveness, config.PluginSHA256, profiles})
+		PluginSHA256      map[string]string `yaml:"plugin_sha256,omitempty" json:"plugin_sha256,omitempty"`
+		Profiles          []shown           `yaml:"profiles" json:"profiles"`
+	}{liveness, config.PluginSHA256, profiles}
+	if format == "json" {
+		return renderJSON(out, document)
+	}
+	encoded, err := yaml.Marshal(document)
 	if err != nil {
 		return err
 	}

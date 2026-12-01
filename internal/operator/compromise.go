@@ -24,36 +24,33 @@ func (service *Service) PoolSuspend(ctx context.Context, pool string, suspend bo
 }
 
 // PoolSuspendAcknowledged is PoolSuspend that then waits for pool's key custodian to acknowledge the record, reporting
-// the wait to progress, and returns the outcome. With no snapshot it returns at once: a custodian's first pass reads
-// the record before it opens anything. A stale advertisement does not end custody, so a snapshot is always awaited.
-func (service *Service) PoolSuspendAcknowledged(ctx context.Context, pool string, suspend bool, progress io.Writer) (string, error) {
+// the wait to progress, and returns whether a custodian acknowledged it. With no snapshot it returns false at once: a
+// custodian's first pass reads the record before it opens anything. A stale advertisement does not end custody, so a
+// snapshot is always awaited.
+func (service *Service) PoolSuspendAcknowledged(ctx context.Context, pool string, suspend bool, progress io.Writer) (bool, error) {
 	recorded, err := service.poolSuspend(ctx, pool, suspend)
 	if err != nil {
-		return "", err
+		return false, err
 	}
-	kind, effect := "resume", "resumed: its key custodian acknowledged the resume record at wherry.operator offset %d; first starts open again"
+	kind := "resume"
 	if suspend {
-		kind, effect = "suspend", "suspended: its key custodian acknowledged the suspend record at wherry.operator offset %d; no new start opens"
+		kind = "suspend"
 	}
 	reader := NewReader(service.Operator)
 	defer reader.Close()
 	state, err := service.LoadState(ctx)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	if _, err := currentSnapshot(ctx, reader, state, pool); errors.Is(err, errNoSnapshot) {
-		return fmt.Sprintf("pool %s's %s record is written at wherry.operator offset %d; the pool has no key custodian yet, so nothing opens until one reads it", pool, kind, recorded), nil
+		return false, nil
 	} else if err != nil {
-		return "", err
+		return false, err
 	}
 	err = awaitSnapshot(ctx, reader, state, pool, progress, func(current wire.Snapshot) bool {
 		return suspend && current.SuspendedFor >= recorded || !suspend && current.ResumedFor >= recorded
-	}, fmt.Sprintf("waiting for pool %s's key custodian to acknowledge the %s record at wherry.operator offset %d", pool, kind, recorded),
-		fmt.Errorf("pool %s's %s record is written at wherry.operator offset %d, but its key custodian did not acknowledge it within %s; it is not yet in effect", pool, kind, recorded, snapshotWait))
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("pool %s is "+effect, pool, recorded), nil
+	}, fmt.Errorf("pool %s's %s record is written at wherry.operator offset %d, but its key custodian did not acknowledge it within %s; it is not yet in effect", pool, kind, recorded, snapshotWait))
+	return err == nil, err
 }
 
 // poolSuspend appends pool's suspend or resume record, converges Kafka on wherry.operator and returns the record's
@@ -96,9 +93,9 @@ type RotateReport struct {
 // the lines reporting it; variables so tests can shorten them.
 var snapshotWait, snapshotProgress = 5 * time.Minute, 10 * time.Second
 
-// awaitSnapshot waits up to snapshotWait for a current snapshot of pool that done accepts, writing waiting and the time
-// left to progress every snapshotProgress, and fails with timeout without one.
-func awaitSnapshot(ctx context.Context, reader *Reader, state State, pool string, progress io.Writer, done func(wire.Snapshot) bool, waiting string, timeout error) error {
+// awaitSnapshot waits up to snapshotWait for a current snapshot of pool that done accepts, writing a waiting line with
+// the time left to progress every snapshotProgress, and fails with timeout without one.
+func awaitSnapshot(ctx context.Context, reader *Reader, state State, pool string, progress io.Writer, done func(wire.Snapshot) bool, timeout error) error {
 	deadline, reported := time.Now().Add(snapshotWait), time.Time{}
 	for {
 		current, err := currentSnapshot(ctx, reader, state, pool)
@@ -110,7 +107,7 @@ func awaitSnapshot(ctx context.Context, reader *Reader, state State, pool string
 		}
 		if time.Since(reported) >= snapshotProgress {
 			reported = time.Now()
-			fmt.Fprintf(progress, "%s, up to %s\n", waiting, time.Until(deadline).Truncate(time.Second))
+			fmt.Fprintf(progress, "waiting: custodian, up to %s\n", time.Until(deadline).Truncate(time.Second))
 		}
 		select {
 		case <-ctx.Done():
@@ -160,7 +157,6 @@ func (service *Service) PoolRotateKey(ctx context.Context, pool string, suspects
 		return RotateReport{}, err
 	}
 	err = awaitSnapshot(ctx, reader, state, pool, progress, func(current wire.Snapshot) bool { return current.RotatedFor >= requested },
-		fmt.Sprintf("waiting for pool %s's key custodian to rotate for the request at wherry.operator offset %d", pool, requested),
 		fmt.Errorf("pool %s's key custodian published no snapshot rotated for the rotate-key request at wherry.operator offset %d within %s; the request stands", pool, requested, snapshotWait))
 	if err != nil {
 		return RotateReport{}, err

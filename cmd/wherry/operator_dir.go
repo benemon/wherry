@@ -233,7 +233,6 @@ func operatorInit(ctx context.Context, dir string, options map[string]string, pr
 	if err := ignore(filepath.Join(dir, ".gitignore"), "operator.password", "operator.lock", "bundles/", "storage/"); err != nil {
 		return err
 	}
-	fmt.Fprintf(prompts, "%s can provision; its password is in %s\n", operator.OperatorPrincipal, filepath.Join(dir, "operator.password"))
 	return nil
 }
 
@@ -304,7 +303,7 @@ func storageKeysFromStandardInput() (operator.StorageKeys, error) {
 // tenantStorage records tenant's S3 key pair in dir's storage/<tenant>.yaml, mode 0600 and kept out of git, from masked
 // prompts or, with fromStdin, standard input, validating both values before the kept pair is replaced atomically;
 // neither value reaches a record, an error or the output.
-func tenantStorage(ctx context.Context, service *operator.Service, dir, tenant string, fromStdin bool, stdout, prompts io.Writer) (result error) {
+func tenantStorage(ctx context.Context, service *operator.Service, dir, tenant string, fromStdin bool, format string, stdout, prompts io.Writer) (result error) {
 	defer func() {
 		if result != nil {
 			result = presentationError{result}
@@ -360,22 +359,13 @@ func tenantStorage(ctx context.Context, service *operator.Service, dir, tenant s
 	}
 	// The pair reaches a host only in its bundle, so each live host of the tenant is named with the rotation that
 	// rewrites it; a host added from now on gets it from add --host.
-	var hosts []string
-	for _, principal := range slices.Sorted(maps.Keys(state.Hosts)) {
-		host := state.Hosts[principal]
-		if host.Tenant == tenant && !state.Ended[principal] && !state.Revoking[principal] {
-			hosts = append(hosts, host.Name)
-		}
+	recorded := storageRecorded{Tenant: tenant, Storage: path, Action: "recorded", Next: []hint{}}
+	for _, host := range sortedHosts(state, tenant) {
+		recorded.Next = append(recorded.Next, hint{Command: fmt.Sprintf("wherry operator rotate --tenant %s --host %s --storage", tenant, host)})
 	}
-	if _, err := fmt.Fprintf(stdout, "recorded the storage keys of %s in %s; add --host writes them into each new host's bundle\n", tenant, path); err != nil {
-		return err
-	}
-	for _, host := range hosts {
-		if _, err := fmt.Fprintf(stdout, "refresh %s's bundle: wherry operator rotate --tenant %s --host %s --storage\n", host, tenant, host); err != nil {
-			return err
-		}
-	}
-	return nil
+	return render(stdout, format, recorded, func(w io.Writer) error {
+		return writeAction(w, []pair{{"tenant", tenant}}, recorded.Action, []pair{{"storage", path}}, recorded.Next, nil)
+	})
 }
 
 func checkOperatorBroker(s string) error {
