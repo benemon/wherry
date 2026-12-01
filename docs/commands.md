@@ -462,8 +462,8 @@ TENANT  POOLS        HOSTS
 acme    acme-agents  laptop,mbp
 ```
 
-`list hosts` prints the tenant and host of each live host; `--tenant
-<tenant>` restricts it to that tenant and drops the tenant column, and
+`list hosts` prints the tenant and host of each live host;
+`--tenant <tenant>` restricts it to that tenant and drops the tenant column, and
 refuses a tenant that is absent or has ended with `no tenant by that name`.
 `list pools` prints each pool, suspended pools included. `list
 receivers` prints each live receiver and its pool. A host or
@@ -946,8 +946,8 @@ the wait ends in UTC, then the action line on standard output:
 receiver=r1 removed
 ```
 
-`remove --host` prints the same, its action line `tenant=<tenant>
-host=<host> removed`. A rerun once the membership has ended prints
+`remove --host` prints the same, its action line
+`tenant=<tenant> host=<host> removed`. A rerun once the membership has ended prints
 `[6/6] membership ended (done)`. It stops at the first incomplete step and
 fails with that step, `Error: [<n>/6] <name>: <cause>`. With `--format json`
 the fields are the identity (`tenant` and `host`, or `receiver`), `action`
