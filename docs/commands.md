@@ -249,7 +249,7 @@ wherry operator init [--dir <dir>] [--broker <addr>] \
 `operator init` delegates provisioning from the Kafka super user to `wherry.operator`.
 It also creates `wherry.traces` and the trace topic of every live tenant where
 missing and sets their configuration, so a re-run on an install that predates
-them gives it every one ([Upgrade](upgrade.md#trace-topics-and-the-operator-s-group-grant)).
+them gives it every one.
 It creates `wherry.requests`, the topic hosts write their
 [credential requests](#wherry-operator-approve) to, where missing, with one
 partition, `cleanup.policy=delete`, `message.timestamp.type=LogAppendTime`,
@@ -779,8 +779,7 @@ receiver. A changed configuration with the bundle current prints
 `configured` alone, and a file that changes neither prints `unchanged`. Without that bundle it records nothing and fails, naming the
 missing bundle and that `--force` gives the receiver a new password and
 bundle; a kept bundle carrying the CA earlier operators wrote is refused
-the same way, naming the key and `--force`
-([Upgrade](upgrade.md#broker-trust)), and one whose principal is
+the same way, naming the key and `--force`, and one whose principal is
 another receiver's is refused before anything is recorded or rewritten,
 naming both principals.
 When the receiver reads a record that differs
@@ -1124,8 +1123,7 @@ tenant, key_id, credentials, appended}` each, and `warnings`.
 
 The credential names are the task's own credentials and every credential
 any terms record of the pool on `wherry.operator` gives the task's agent,
-whatever the task's `supplied_credentials` names, so a task written before
-v0.1.2 is covered too. The list can name a credential the envelope did not
+whatever the task's `supplied_credentials` names. The list can name a credential the envelope did not
 hold; it never omits one it did, so rotating every listed credential covers
 the exposure.
 
@@ -1144,8 +1142,7 @@ again for each of them. Hand the refreshed bundle to the host as the first
 was. Its user runs `wherry host init <bundle>`, which replaces the host's
 copy. It appends no record and changes nothing in Kafka. It refuses a
 tenant or host that does not exist, is revoking or has ended; a missing
-bundle, or a kept one carrying the CA earlier operators wrote
-([Upgrade](upgrade.md#broker-trust)), naming
+bundle, or a kept one carrying the CA earlier operators wrote, naming
 `revoke --tenant <tenant> --host <host>`, which reissues the host with a new
 password; and a bundle that is another principal's. It takes no lock: do not
 run it beside a `revoke` of the same host, whose new bundle it can replace with
@@ -1361,8 +1358,7 @@ Runs a receiver as the principal of the bundle its [local
 configuration](configuration-receiver.md#receiver-local-configuration) names,
 verifying the broker's certificate, and its pool's bucket, against the
 machine's trust store plus the configuration's `ca_cert`. A configuration or
-bundle keeping a CA setting of earlier releases is refused naming the key
-([Upgrade](upgrade.md#broker-trust)). When neither the trust store nor
+bundle keeping a CA setting of earlier releases is refused naming the key. When neither the trust store nor
 `ca_cert` trusts the broker's certificate, the failure says so and names the
 configuration: with no `ca_cert` set, install the CA that signed it in the
 machine's trust store or set `ca_cert` there; with one set, that the
@@ -1689,7 +1685,7 @@ is entitled to:
    refused before anything is written; init dials nothing with the value
    itself, and reads the configuration back before it connects. A
    configuration or `<bundle>` keeping a CA setting of earlier releases is
-   refused naming the key ([Upgrade](upgrade.md#broker-trust)). When neither the
+   refused naming the key. When neither the
    trust store nor `ca_cert` trusts the broker's certificate, the failure
    says so and names the configuration: with no `ca_cert` set, install the
    CA that signed it in this machine's trust store or set `ca_cert` there;
@@ -1934,8 +1930,7 @@ A receiver with GATED set claims no task even when its profiles are ready
 and below `replicas`. With none, `No receivers` prints on standard error.
 
 `--format json` prints the [MCP `receivers` tool](mcp.md)'s result,
-`{"receivers": [...]}`, one object per receiver; it replaces the earlier
-`--json` flag, whose bare array is now the `receivers` member:
+`{"receivers": [...]}`, one object per receiver:
 
 | Member | Content |
 | --- | --- |
@@ -2760,4 +2755,4 @@ empty revision. A build from a working tree with uncommitted changes adds
 `modified=true`. It reads no configuration. With `--format json` it prints
 `{"version": "<release>", "revision": "<commit>", "modified": <bool>}`, with
 `modified` always present. Its fields may change in any release. Scripts that guard on the
-release keep reading the `version=` line, which older releases also print.
+release read the `version=` line.

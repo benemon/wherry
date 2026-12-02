@@ -46,8 +46,7 @@ never mixed.
 The operator creates the topics and the grants. `wherry operator add --tenant`
 creates `wherry.traces.<tenant>` and `wherry operator init` creates
 `wherry.traces`; on an install that predates them, running `init` again
-creates every live tenant's topic too
-([Upgrade](upgrade.md#trace-topics-and-the-operator-s-group-grant)). Each
+creates every live tenant's topic too. Each
 has one partition, `cleanup.policy=delete`,
 `message.timestamp.type=LogAppendTime`, `retention.ms` of 7 days and
 `max.message.bytes` of 1 MiB, the trace client's batch maximum; `operator
