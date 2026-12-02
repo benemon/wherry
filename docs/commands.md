@@ -808,7 +808,7 @@ takes no `--dry-run`.
 With `--format json` the fields are `receiver`, `action`
 (`created|configured|unchanged|reissued`), `bundle` (omitted when none was
 written), `restart`, `doc`, `local_config` and `local_config_state` (omitted
-with `--force`) and `dry_run`.
+with `--force`).
 
 ### `wherry operator add`
 

@@ -142,12 +142,12 @@ func TestOperatorShapes(t *testing.T) {
 		{"apply --receiver", receiver, func(stdout, stderr *bytes.Buffer) error { return writeReceiverApplied(stdout, receiver) },
 			"receiver=r1 configured\n  bundle: bundles/receivers/r1.bundle\n  restart: true\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n  local_config: receivers/r1.config.yaml\n  local_config_state: present\n", "",
 			map[string]any{"receiver": "r1", "action": "configured", "bundle": "bundles/receivers/r1.bundle", "restart": true, "doc": "https://benemon.github.io/wherry/install-receiver-nomad",
-				"local_config": "receivers/r1.config.yaml", "local_config_state": "present", "dry_run": false}},
+				"local_config": "receivers/r1.config.yaml", "local_config_state": "present"}},
 		{"receiver unchanged", receiverApplied{Receiver: "r1", Action: "unchanged", Doc: docsSite + "install"},
 			func(stdout, stderr *bytes.Buffer) error {
 				return writeReceiverApplied(stdout, receiverApplied{Receiver: "r1", Action: "unchanged", Doc: docsSite + "install"})
 			},
-			"receiver=r1 unchanged\n", "", map[string]any{"receiver": "r1", "action": "unchanged", "restart": false, "doc": "https://benemon.github.io/wherry/install", "dry_run": false}},
+			"receiver=r1 unchanged\n", "", map[string]any{"receiver": "r1", "action": "unchanged", "restart": false, "doc": "https://benemon.github.io/wherry/install"}},
 		{"revoke", revoked, func(stdout, stderr *bytes.Buffer) error { return writeHostBundled(stdout, stderr, revoked) },
 			"tenant=ben host=work revoked\n  bundle: bundles/hosts/ben/work.bundle\n  next: wherry host init work.bundle (on the host)\n",
 			"Warning: a session opened with the old password can last up to 800ms more\n",

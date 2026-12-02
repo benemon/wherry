@@ -224,7 +224,6 @@ type receiverApplied struct {
 	Doc              string `json:"doc"`
 	LocalConfig      string `json:"local_config,omitempty"`
 	LocalConfigState string `json:"local_config_state,omitempty"`
-	DryRun           bool   `json:"dry_run"`
 }
 
 func writeReceiverApplied(w io.Writer, applied receiverApplied) error {
@@ -239,7 +238,7 @@ func writeReceiverApplied(w io.Writer, applied receiverApplied) error {
 	if applied.LocalConfig != "" {
 		results = append(results, pair{"local_config", applied.LocalConfig}, pair{"local_config_state", applied.LocalConfigState})
 	}
-	return writeAction(w, []pair{{"receiver", applied.Receiver}}, verb(applied.Action, applied.DryRun), results, nil)
+	return writeAction(w, []pair{{"receiver", applied.Receiver}}, applied.Action, results, nil)
 }
 
 // tenantChanged, entitlementChanged and requestChanged are what a command changing one tenant, entitlement or request

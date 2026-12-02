@@ -545,6 +545,19 @@ func TestSubmitNeverPrintsCredential(t *testing.T) {
 	}
 }
 
+// A follow-up command submit cannot build fails before the submit, so no run is left whose ID was never printed.
+func TestSubmitFollowUpErrorSubmitsNothing(t *testing.T) {
+	b := newBus(t)
+	t.Setenv("WHERRY_CONFIG", "~/host.yaml")
+	t.Setenv("HOME", "")
+	var stdout, stderr bytes.Buffer
+	err := runSubmit(b.ctx, b.client, []string{"--prompt", "work"}, &stdout, &stderr)
+	runs, runsErr := b.client.Runs(b.ctx)
+	if err == nil || runsErr != nil || len(runs.Runs) != 0 {
+		t.Fatalf("submit = %v, %d runs (%v); want the error and no run", err, len(runs.Runs), runsErr)
+	}
+}
+
 func TestSubmitModelOutsideTheTerms(t *testing.T) {
 	b := newBus(t)
 	var stdout, stderr bytes.Buffer

@@ -438,14 +438,14 @@ func runSubmit(ctx context.Context, client *busclient.Host, args []string, stdou
 		return err
 	}
 	defer closeClient()
+	command, err := waitCommand(*configFile)
+	if err != nil {
+		return err
+	}
 	result, err := client.Submit(ctx, busclient.SubmitInput{
 		Agent: *agent, Model: *model, Selector: selector, Prompt: text, Files: files, Credentials: credentials, Requested: requested, Outputs: outputs, Git: git, GitChanges: *gitChanges,
 		Continue: *continueRun, StartBy: startTime, EndBy: endTime,
 	})
-	if err != nil {
-		return err
-	}
-	command, err := waitCommand(*configFile)
 	if err != nil {
 		return err
 	}
