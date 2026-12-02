@@ -114,8 +114,6 @@
   loop_control:
     label: "{{ item.file }}"
 
-# A pool's change is its record changing: the copy in the
-# operator directory's pools/.
 - name: Record each pool definition
   ansible.builtin.copy:
     src: "{{ item.file }}"
@@ -124,7 +122,6 @@
   loop: "{{ __wherry_operator_pools }}"
   loop_control:
     label: "{{ item.name }}"
-  register: __wherry_operator_pool_records
 
 - name: Validate pool definitions
   ansible.builtin.command:
@@ -143,14 +140,17 @@
       - operator
       - apply
       - --pool
-      - "{{ wherry_operator_dir }}/pools/{{ item.item.name }}.yaml"
+      - "{{ wherry_operator_dir }}/pools/{{ item.name }}.yaml"
+      - --format
+      - json
       - --dir
       - "{{ wherry_operator_dir }}"
-  loop: "{{ __wherry_operator_pool_records.results }}"
+  loop: "{{ __wherry_operator_pools }}"
   loop_control:
-    label: "{{ item.item.name }}"
+    label: "{{ item.name }}"
   when: not ansible_check_mode
-  changed_when: item.changed
+  register: __wherry_operator_pool_applied
+  changed_when: (__wherry_operator_pool_applied.stdout | from_json).action != 'unchanged'
 
 - name: Entitle the tenant to each pool
   ansible.builtin.command:
@@ -172,10 +172,6 @@
   when: not ansible_check_mode
   register: __wherry_operator_entitlement
   changed_when: (__wherry_operator_entitlement.stdout | from_json).action != 'unchanged'
-
-- name: Start the changed receiver list
-  ansible.builtin.set_fact:
-    __wherry_operator_changed_receivers: []
 
 - name: Write each receiver record
   ansible.builtin.include_tasks: record.yml
@@ -236,7 +232,6 @@
       changed_when: false
       when: __wherry_operator_scratch.path is defined
 
-# A receiver's change is its record changing.
 - name: Apply receiver records
   ansible.builtin.command:
     argv:
@@ -245,9 +240,12 @@
       - apply
       - --receiver
       - "{{ wherry_operator_dir }}/receivers/{{ item }}"
+      - --format
+      - json
       - --dir
       - "{{ wherry_operator_dir }}"
   loop: "{{ __wherry_operator_receiver_names }}"
   when: not ansible_check_mode
-  changed_when: item in __wherry_operator_changed_receivers
+  register: __wherry_operator_receiver_applied
+  changed_when: (__wherry_operator_receiver_applied.stdout | from_json).action != 'unchanged'
   no_log: true
