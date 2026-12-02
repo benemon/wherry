@@ -68,7 +68,7 @@ a closed interval also remains. The view shows each such signed fact with its
 It never comes from record text, so a wrap the key custodian signed naming another
 receiver is labelled with the key custodian. Operator, progress and trace records
 are unsigned and authenticated by their topic. A held run therefore carries
-the progress topic as `source` and carries no signer.
+no signer.
 
 The view tails every host and receiver key topic before it folds each record
 batch. A key rotation is therefore seen within a tick. A retired key stops

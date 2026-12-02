@@ -44,8 +44,8 @@ long form, `--name`, and the operator's resources are flags
 - `-F, --format json|yaml` prints a command's result as one JSON object, or
   the same object as YAML, on standard output. Any other value exits with
   status 2. Under `--format`, a failed command prints its error on standard
-  error as an object, `{"error": "<text>"}` with `next` and `alt` when the text
-  form gives them. The command keeps its exit status. An error in the flags
+  error as an object, `{"error": "<text>"}` with `next` when the text
+  form gives it. The command keeps its exit status. An error in the flags
   themselves prints the usage text. Every `wherry operator` command but
   `view` takes it. Operator JSON is unstable: its fields may change in any
   release. `host mcp`, `host logs`, `receiver run`,

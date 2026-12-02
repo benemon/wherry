@@ -6,17 +6,15 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	busclient "github.com/benemon/wherry/internal/client"
 )
 
 type operatorLockHolder struct {
-	Command string    `json:"command"`
-	Verb    string    `json:"verb"`
-	PID     int       `json:"pid"`
-	Host    string    `json:"host"`
-	Since   time.Time `json:"since"`
+	Command string `json:"command"`
+	Verb    string `json:"verb"`
+	PID     int    `json:"pid"`
+	Host    string `json:"host"`
 }
 
 // lockOperator takes operator.lock at path for the operator command verb with args, waiting without limit while
@@ -36,7 +34,7 @@ func lockOperator(path, verb string, args []string, out io.Writer) (func(), erro
 	host, err := os.Hostname()
 	if err == nil {
 		var encoded []byte
-		encoded, err = json.Marshal(operatorLockHolder{Command: "wherry operator " + strings.Join(args, " "), Verb: verb, PID: os.Getpid(), Host: host, Since: time.Now().UTC()})
+		encoded, err = json.Marshal(operatorLockHolder{Command: "wherry operator " + strings.Join(args, " "), Verb: verb, PID: os.Getpid(), Host: host})
 		if err == nil {
 			err = os.WriteFile(path, encoded, 0o600)
 		}

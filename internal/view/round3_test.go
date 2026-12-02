@@ -69,10 +69,10 @@ func TestSignerLabels(t *testing.T) {
 	if len(s.Custodians) != 1 || s.Custodians[0].Signer != b {
 		t.Errorf("custodian signer: %+v", s.Custodians)
 	}
-	// The progress record is unsigned: the run it says receiver-a holds shows the progress topic, no signer.
+	// The progress record is unsigned: the run it says receiver-a holds shows no signer.
 	holder := receiverOf(t, s, receiverA)
-	if len(holder.Held) != 1 || holder.Held[0].Run != held || holder.Held[0].Source != operator.ReceiverProgressTopic(receiverA) {
-		t.Errorf("held run's source: %+v", holder.Held)
+	if len(holder.Held) != 1 || holder.Held[0].Run != held {
+		t.Errorf("held run: %+v", holder.Held)
 	}
 	encoded, err := json.Marshal(holder.Held)
 	if err != nil {
