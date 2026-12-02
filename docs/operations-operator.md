@@ -95,12 +95,13 @@ broker's: run `init` again with the Kafka super user.
 exclusive lock on `operator.lock` in the working directory before their first
 read, and hold it until they exit, their waits included. The file is never
 removed, and `operator init` adds it to `.gitignore`. A command that finds the
-lock held waits for it with no timeout, and prints once the command that
-holds it, followed by what you may do about it:
+lock held waits for it with no timeout. It prints the command that holds the
+lock once on standard error, followed by what you may do about it. It prints
+this as text whatever `--format` says:
 
-```
-waiting for <command> (pid <n> on <host>, since <time>); to go first, interrupt that command and run it again afterwards
-waiting for <command> (pid <n> on <host>, since <time>); do not interrupt it: an approve that is interrupted, or that ends on a timeout, can leave an upsert the broker makes later
+```text
+Warning: operator.lock held by "<command>" (pid <n> on <host>); to go first, interrupt it and run it again afterwards
+Warning: operator.lock held by "<command>" (pid <n> on <host>); do not interrupt it
 ```
 
 The first line is for a `revoke` or `remove` holder, the second for any
@@ -282,7 +283,7 @@ Prerequisites: the working directory and the pool's new terms in
    receiver, plugin and profile:
 
    ```
-   wherry: pool terms would strand live receivers: receiver nomad-1 plugin nomad profile host: receiver agent is outside pool terms
+   Error: pool terms would strand live receivers: receiver nomad-1 plugin nomad profile host: receiver agent is outside pool terms
    ```
 
    `--dry-run` makes the same checks and writes nothing. Receivers read
@@ -619,7 +620,7 @@ host that meets [Run a receiver](operations-receivers.md#run-a-receiver).
 7. Check that `wherry operator show --receiver nomad-1` reports
    `status: live`, which it does once the receiver's first advertisement is
    verified against its key topic. On a host of an entitled tenant,
-   `wherry host receivers` shows the same status with each profile `ready=true`.
+   `wherry host receivers` shows the same status, and `--format json` gives each profile `ready: true`.
 
 To rotate a platform credential, replace the value at its source and
 restart the receiver; the bundle stays as it is.
@@ -699,10 +700,11 @@ Prerequisites: the operator's working directory.
    wherry operator reject <id>
    ```
 
-   `approve` prints `approved <id>` for each request it approves.
+   `approve` prints `request=<id> tenant=<tenant> host=<host> approved` for
+   each request it approves.
 
 3. The host uses the new password from its next command, which prints
-   `credential <id> approved; now in use`. Nothing needs to be handed over.
+   `request=<id> approved` on standard error. Nothing needs to be handed over.
    A running `wherry host mcp` keeps its old password and is restarted by
    the host's user after the approval.
 
@@ -719,14 +721,14 @@ requests. What to do depends on what it printed:
 
 | Output | Meaning | Next step |
 | --- | --- | --- |
-| an error, then `approval of <id> is still open; the upsert may still be applied, at any time and over a later approve or revoke of this host; run approve again, or, if the host is in doubt, revoke it` | The credential update timed out, lost its connection or was interrupted. The broker may still apply it, at any time ([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)). | Run `approve` again before anything else for that host: the next pass sets the same password and records the decision. If the host is in doubt, revoke its password. |
+| `Error: request=<id> still approving; the broker may still apply it`, with `next:` approve again and `alt:` revoke the host | The credential update timed out, lost its connection or was interrupted. The broker may still apply it, at any time ([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)). | Run `approve` again before anything else for that host: the next pass sets the same password and records the decision. If the host is in doubt, revoke its password. |
 | an error alone | The update was refused, or applied without its decision being recorded. The approval stays open. | Fix the cause and run `approve` again. An approval no pass can finish is closed by [`revoke`](#revoke-a-host-s-password). |
-| an error, then `run revoke for this host again` | The decision record was refused: a `revoke` or `remove --host` of the host ran from another copy of the operator directory meanwhile ([The operator lock](security.md#the-operator-lock)). | Run `revoke` for the host again, or `remove --host` again for a host being removed. |
+| an error, then `next: wherry operator revoke --tenant <tenant> --host <host>` | The decision record was refused: a `revoke` or `remove --host` of the host ran from another copy of the operator directory meanwhile ([The operator lock](security.md#the-operator-lock)). | Run `revoke` for the host again, or `remove --host` again for a host being removed. |
 
 `reject` of a request whose approval has begun fails with `approval of <id>
 has begun; run approve to finish it`: run `approve`, or close the approval with
 `revoke`. A host that connects with its requested password while an approval
-is under way prints `approval of <id> is in progress`; run `approve` to finish
+is under way prints `request=<id> approving`; run `approve` to finish
 it. Never interrupt an `approve` ([Concurrent operator commands](#concurrent-operator-commands)).
 A pass that stops for any reason, the machine's included, leaves its approval
 open; the next `approve` finishes it, so run that before anything else for
@@ -755,12 +757,15 @@ Prerequisites: the broker settings in [Prepare Kafka](#prepare-kafka), with
    bundle ([`revoke`](commands.md#wherry-operator-revoke)). On success it
    prints:
 
-   ```
-   wrote bundles/hosts/acme/laptop.bundle; hand it to the host, where wherry host init laptop.bundle installs it
-   a session opened with an old password during the wait can last up to <duration> more
+   ```text
+   tenant=acme host=laptop revoked
+     bundle: bundles/hosts/acme/laptop.bundle
+     next: wherry host init laptop.bundle (on the host)
    ```
 
-   The second line bounds a session that opened during the wait.
+   and on standard error
+   `Warning: a session opened with the old password can last up to <duration> more`,
+   which bounds a session that opened during the wait.
 
 2. Hand the bundle to the host's user over a channel you trust. The host is
    offline until its user runs `wherry host init laptop.bundle`, which files a
@@ -806,11 +811,11 @@ approval an `approve` left unfinished, and does not wait for one.
    wherry operator remove --receiver nomad-1
    ```
 
-   The command prints one line per
-   [revocation step](concepts.md#revocation) as the step ends,
-   `step=<n> complete=<bool> name=<name>`. The wait in step 5 is usually the
-   longest, so before it the command prints
-   `step=5 started name=wait until=<time>`, the UTC time the wait ends;
+   The command prints `[<n>/6] <step>` on standard error as each
+   [revocation step](concepts.md#revocation) completes, and fails with
+   `Error: [<n>/6] <step>: <cause>` at the first that does not. The wait in
+   step 5 is usually the longest, so before it the command prints
+   `[5/6] waiting until <time>`, the UTC time the wait ends;
    `--timeout <duration>` lengthens it, must be positive, and is
    refused below the broker-derived minimum. Once the six steps are
    complete, the command deletes the principal's bundle from `bundles/`:
@@ -865,7 +870,8 @@ deletes them again.
    Running jobs complete. A suspension does not take back the credentials a
    running job holds; rotating them at their issuers, in step 5, cuts off
    running jobs' use of them. The command returns once the key custodian
-   has acknowledged the suspension; after that no new start opens:
+   has acknowledged the suspension, printing `pool=acme-agents suspended`;
+   after that no new start opens:
 
    ```sh
    wherry operator suspend --pool acme-agents
@@ -900,9 +906,8 @@ deletes them again.
    credential names. The credential names are the task's own and every
    credential any terms of the pool have given its agent, so the list can
    name a credential the task's envelope did not hold but never omits one it
-   held. The output states its horizon, the oldest retained task: tasks
-   deleted by retention before it are not listed, and the output names any
-   offsets retention deleted during the scan. When the wait ends without the
+   held. The output states the oldest retained task and its age, and warns
+   that tasks deleted by retention are not listed. When the wait ends without the
    snapshot, the request stands: wait for the new key custodian and run the
    command again.
 
@@ -953,11 +958,11 @@ topics of each ended tenant, the key topic of each ended host of a live
 tenant, the key and progress topics of each ended receiver, and each pool's
 signature task topics that no live receiver's recorded profile uses, with the
 offsets each retains.
-[`wherry operator check`](commands.md#wherry-operator-check) gives the lines.
+[`wherry operator check`](commands.md#wherry-operator-check) prints them as a table.
 Retention empties the data topics on its own: a feed and transcript topic
 within 30 days of a record, a trace topic within 7, a task and progress topic
 within the pool's bounds. The key topics keep their records forever. An ended
-receiver's key topic, marked `kept: holds keys`, must stay: hosts and
+receiver's key topic, with `HOLDS KEYS` `true`, must stay: hosts and
 receivers reading the pool's retained records verify them against it. Every
 other listed topic a Kafka admin may delete with the Admin API once no
 retained work needs it, as

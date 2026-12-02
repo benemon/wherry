@@ -393,12 +393,12 @@ func TestRemoveProbesThroughTheServicePool(t *testing.T) {
 	}
 	revocationBounds(t, service, "1")
 	hostBundle := filepath.Join("bundles", "hosts", "tenant-a", "host-a.bundle")
-	var stdout bytes.Buffer
-	if err := runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a", "--timeout", "1s"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("remove through the service's pool = %v; printed\n%s", err, stdout.String())
+	var stderr bytes.Buffer
+	if err := runOperator([]string{"remove", "--host", "host-a", "--tenant", "tenant-a", "--timeout", "1s"}, io.Discard, &stderr); err != nil {
+		t.Fatalf("remove through the service's pool = %v; printed\n%s", err, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "step=3 complete=true") {
-		t.Fatalf("remove printed\n%s\nwant the probe complete", stdout.String())
+	if !strings.Contains(stderr.String(), "[3/6] brokers probed\n") {
+		t.Fatalf("remove printed\n%s\nwant the probe complete", stderr.String())
 	}
 	if _, err := os.Stat(hostBundle); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("remove left %s after a complete revocation: %v", hostBundle, err)

@@ -26,14 +26,21 @@ var ProbeWindow, probeInterval = 2 * time.Minute, time.Second
 // errLoginRefused is a probe whose login a broker refused.
 var errLoginRefused = errors.New("authentication failure")
 
+// RevocationStep is one of the six revocation steps, Name saying what it does once complete. Done marks the step 6 of
+// a principal whose membership an earlier run ended.
 type RevocationStep struct {
 	Number   int
 	Name     string
 	Complete bool
+	Done     bool
 	Err      error
 	// Until is set only on the step 5 a RevocationProgress is told as it starts: the time its wait ends.
 	Until time.Time
 }
+
+// RevocationSteps names each step by its number.
+var RevocationSteps = [7]string{1: "revocation recorded, password rotated", 2: "grants removed", 3: "brokers probed", 4: "credential deleted", 5: "waited", 6: "membership ended"}
+
 type RevocationResult struct {
 	Steps    []RevocationStep
 	Complete bool
@@ -50,7 +57,7 @@ func (service *Service) RevokeReceiver(ctx context.Context, receiver string, wai
 	defer revoked(span, &result)
 	state, err := service.LoadState(ctx)
 	if err != nil {
-		return reported(progress, RevocationResult{Steps: []RevocationStep{{Number: 1, Err: err}}})
+		return reported(progress, RevocationResult{Steps: []RevocationStep{{Number: 1, Name: RevocationSteps[1], Err: err}}})
 	}
 	if state.Ended[ReceiverPrincipal(receiver)] {
 		return reported(progress, service.alreadyEnded(ctx))
@@ -67,13 +74,13 @@ func (service *Service) RevokeHost(ctx context.Context, tenant, host string, wai
 		err = state.LiveTenant(tenant)
 	}
 	if err != nil {
-		return reported(progress, RevocationResult{Steps: []RevocationStep{{Number: 1, Err: err}}})
+		return reported(progress, RevocationResult{Steps: []RevocationStep{{Number: 1, Name: RevocationSteps[1], Err: err}}})
 	}
 	if state.Ended[TenantPrincipal(tenant, host)] {
 		return reported(progress, service.alreadyEnded(ctx))
 	}
 	if _, exists := state.Hosts[TenantPrincipal(tenant, host)]; !exists {
-		return reported(progress, RevocationResult{Steps: []RevocationStep{{Number: 1, Err: errors.New("unknown host")}}})
+		return reported(progress, RevocationResult{Steps: []RevocationStep{{Number: 1, Name: RevocationSteps[1], Err: errors.New("unknown host")}}})
 	}
 	return service.revoke(ctx, Record{Kind: "end", Tenant: tenant, Host: host}, TenantPrincipal(tenant, host), wait, probe, progress)
 }
@@ -82,7 +89,7 @@ func (service *Service) RevokeHost(ctx context.Context, tenant, host string, wai
 // revocation; a failed convergence is the step's error.
 func (service *Service) alreadyEnded(ctx context.Context) RevocationResult {
 	err := service.converge(ctx)
-	return RevocationResult{Complete: err == nil, Steps: []RevocationStep{{Number: 6, Name: "already ended", Complete: err == nil, Err: err}}}
+	return RevocationResult{Complete: err == nil, Steps: []RevocationStep{{Number: 6, Name: RevocationSteps[6], Complete: err == nil, Done: true, Err: err}}}
 }
 
 // reported tells progress, when set, the steps of a result decided before any step ran, as the run ones are told.
@@ -114,7 +121,7 @@ type revocation struct {
 
 func (r *revocation) steps(ctx context.Context, first, last int) RevocationResult {
 	service, end, principal, probe := r.service, r.end, r.principal, r.probe
-	run := func(number int, name string, fn func() error) bool {
+	run := func(number int, fn func() error) bool {
 		if number < first || number > last {
 			return true
 		}
@@ -126,14 +133,14 @@ func (r *revocation) steps(ctx context.Context, first, last int) RevocationResul
 			err = errors.Join(err, service.converge(ctx))
 		}
 		ended(span, &err)
-		step := RevocationStep{Number: number, Name: name, Complete: err == nil, Err: err}
+		step := RevocationStep{Number: number, Name: RevocationSteps[number], Complete: err == nil, Err: err}
 		r.result.Steps = append(r.result.Steps, step)
 		if r.progress != nil {
 			r.progress(step)
 		}
 		return err == nil
 	}
-	if !run(1, "record revoking, rotate SCRAM password", func() error {
+	if !run(1, func() error {
 		// A connection, share lock or transaction from before this step can outlive a shorter wait; refuse one before
 		// changing anything.
 		longest := func(a, b int64) int64 { return max(a, b) }
@@ -170,10 +177,10 @@ func (r *revocation) steps(ctx context.Context, first, last int) RevocationResul
 	}) {
 		return r.result
 	}
-	if !run(2, "delete ACLs", func() error { return service.deletePrincipalACLs(ctx, principal) }) {
+	if !run(2, func() error { return service.deletePrincipalACLs(ctx, principal) }) {
 		return r.result
 	}
-	if !run(3, "probe every broker", func() error {
+	if !run(3, func() error {
 		if probe == nil {
 			return errors.New("probe is not configured")
 		}
@@ -197,7 +204,7 @@ func (r *revocation) steps(ctx context.Context, first, last int) RevocationResul
 	}) {
 		return r.result
 	}
-	if !run(4, "delete SCRAM credential", func() error {
+	if !run(4, func() error {
 		altered, err := kadm.NewClient(service.Operator).AlterUserSCRAMs(ctx, []kadm.DeleteSCRAM{{User: principal, Mechanism: kadm.ScramSha512}}, nil)
 		if err != nil {
 			return err
@@ -206,9 +213,9 @@ func (r *revocation) steps(ctx context.Context, first, last int) RevocationResul
 	}) {
 		return r.result
 	}
-	if !run(5, "wait revocation intervals", func() error {
+	if !run(5, func() error {
 		if r.progress != nil {
-			r.progress(RevocationStep{Number: 5, Name: "wait", Until: time.Now().Add(r.wait)})
+			r.progress(RevocationStep{Number: 5, Until: time.Now().Add(r.wait)})
 		}
 		timer := time.NewTimer(r.wait)
 		defer timer.Stop()
@@ -223,7 +230,7 @@ func (r *revocation) steps(ctx context.Context, first, last int) RevocationResul
 	}
 	// A stale concurrent command can restore a grant or credential after steps 2 and 4; the pass after the end record
 	// deletes it again.
-	if !run(6, "record membership end", func() error {
+	if !run(6, func() error {
 		_, err := service.appendChecked(ctx, []byte("end."+principal), end)
 		return errors.Join(err, service.converge(ctx))
 	}) {

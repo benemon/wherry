@@ -21,12 +21,12 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 refused() {
   local message=${*: -1} output
   if output=$("$wherry" "${@:1:$#-1}" 2>&1); then fail "$* succeeded"; fi
-  [ "$(tail -n 1 <<<"$output")" = "wherry: $message" ] || fail "${*:1:$#-1}: got '$output', want '$message'"
+  [ "$(tail -n 1 <<<"$output")" = "Error: $message" ] || fail "${*:1:$#-1}: got '$output', want '$message'"
 }
 
 # submit PROMPT [FLAG...] submits a mock run and prints its run ID.
 submit() {
-  "$wherry" submit --agent mock --prompt "$@" | sed -n 's/^run_id=\([^ ]*\) .*/\1/p'
+  "$wherry" submit --agent mock --format json --prompt "$@" | jq -r .run
 }
 
 case $step in
@@ -63,16 +63,19 @@ refusals)
   refused dev down --reset "instance default is up; run wherry dev down first"
   ;;
 receivers)
-  "$wherry" host receivers | tee "$work/receivers.txt"
-  grep -q '^receiver=dev-1 pool=dev .* status=live$' "$work/receivers.txt" || fail "dev-1 is not live in pool dev"
-  grep -q '^  profile=mock plugin=nomad agent=mock ready=true ' "$work/receivers.txt" || fail "profile mock is not ready"
+  "$wherry" host receivers --format json | tee "$work/receivers.json"
+  jq -e '.receivers[] | select(.receiver == "dev-1" and .pool == "dev" and .status == "live")' "$work/receivers.json" \
+    >/dev/null || fail "dev-1 is not live in pool dev"
+  jq -e '.receivers[] | select(.receiver == "dev-1") | .profiles[] |
+    select(.name == "mock" and .plugin == "nomad" and .agent == "mock" and .ready)' "$work/receivers.json" \
+    >/dev/null || fail "profile mock is not ready"
   ;;
 run)
   id=$(submit 'mock: ci' --output echo.txt)
   echo "$id" > "$work/run-id"
   "$wherry" result "$id" --timeout 5m --outputs-dir "$work/out" | tee "$work/watch.txt"
   "$wherry" logs "$id" > "$work/out/transcript.jsonl"
-  [ "$("$wherry" status "$id" | head -n 1)" = TASK_STATE_COMPLETED ] || fail "run $id did not complete"
+  [ "$("$wherry" status "$id" --format json | jq -r '.runs[0].state')" = TASK_STATE_COMPLETED ] || fail "run $id did not complete"
   [ "$(cat "$work/out/echo.txt")" = "mock: ci" ] || fail "echo.txt does not hold the prompt"
   grep -qx 'MOCK_TOKEN set' "$work/watch.txt" || fail "the mock had no MOCK_TOKEN"
   if [ "${STORAGE:-false}" = true ]; then

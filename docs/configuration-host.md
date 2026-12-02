@@ -109,8 +109,8 @@ keeps every entry and adds only what a newly entitled pool needs. It writes
 no entry for a credential whose target is a
 [catalog variable](credential-variables.md), and asks nothing for it: the
 host reads the variable where submits run. Without a terminal it asks
-nothing, prints one line per entitled agent, ready or not, and lists what
-else still has no source. It asks
+nothing and prints a table with a row per credential of each entitled agent,
+ready or not. A credential that still has no source shows STATUS `missing`. It asks
 nothing about the broker's CA: the machine's trust store holds it.
 
 `state_dir` holds:
@@ -233,10 +233,10 @@ explicit source wins over the variable, so unsetting the variable alone
 leaves a configured source in force.
 :::
 
-`wherry host init` reports one line per entitled agent, ready or not, from
-the sources above, and asks no question for a credential whose target is a
-catalog variable; `wherry host receivers` prints each credential's
-target and status. Neither runs a `command` source, which they report
+`wherry host init` prints a row per credential of each entitled agent, ready
+or not, from the sources above, and asks no question for a credential whose
+target is a catalog variable. `wherry host receivers --format json` gives each
+credential's target and status. Neither runs a `command` source, which they report
 `unchecked`. A submit resolves each distinct source once, and a
 resubmission after a lost pool key resolves afresh: a variable unset by then
 leaves its optional credential out, where a configured source that fails is

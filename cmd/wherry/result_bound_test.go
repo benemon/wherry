@@ -92,7 +92,7 @@ func TestResultOnAFinishedRunPastItsBound(t *testing.T) {
 	if err := runWait(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatalf("result on a finished run past its bound = %v; stderr %s", err, stderr.String())
 	}
-	if stdout.String() != "done\n" {
+	if replyText(stdout.String()) != "done\n" {
 		t.Fatalf("stdout %q; want the reply", stdout.String())
 	}
 }
@@ -169,7 +169,7 @@ func TestResultWithoutARecordedEndByTakesTheFallback(t *testing.T) {
 	if elapsed := time.Since(started); elapsed < 2*time.Second || elapsed > 4*time.Second {
 		t.Fatalf("result ended after %s; want the %s fallback from the submission, past the run's own bound", elapsed, defaultWaitTimeout)
 	}
-	if want := resultTimeout(submitted, time.Time{}) + ": "; !strings.HasPrefix(err.Error(), want) || !strings.Contains(want, "no recorded task_ended_by") {
-		t.Fatalf("result without a recorded end-by = %v; want it to start with %q", err, want)
+	if want := "not ended by " + submitted.Add(defaultWaitTimeout).UTC().Format(time.RFC3339); err.Error() != want {
+		t.Fatalf("result without a recorded end-by = %v; want %q", err, want)
 	}
 }

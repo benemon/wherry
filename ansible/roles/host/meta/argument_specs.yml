@@ -2,7 +2,9 @@ argument_specs:
   main:
     short_description: Enrol a wherry host, or archive and clear its identity.
     description:
-      - With wherry_host_state=present, enrols the host when the operator holds no bundle for it.
+      - >-
+        With wherry_host_state=present, checks the CLI version and enrols the host when the operator holds no bundle
+        for it.
       - >-
         With wherry_host_state=absent, archives the host's state directory, bundle, host key, configuration and
         scram.next into wherry_host_backup_dir, then removes the state directory, bundle and host key and recreates an
@@ -20,6 +22,9 @@ argument_specs:
         type: bool
         default: false
         description: Must be true for wherry_host_state=absent.
+      wherry_host_version:
+        type: str
+        description: Installed wherry release tag, by default wherry_version; needed with state present.
       wherry_host_name:
         type: str
         description: Host name; needed with state present.

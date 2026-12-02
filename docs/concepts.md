@@ -425,7 +425,8 @@ See [Removal and retained data](security.md#removal-and-retained-data).
 ## Terms
 
 The words the [operator view](operator-view.md) shows, each defined once. Where a value comes from the wire, the
-page, the CLI, the metrics and the logs carry it as the wire gives it.
+page, the CLI, the metrics and the logs carry it as the wire gives it. Task states are the exception: the page and the
+CLI's text print them lower-cased, and `--format json` keeps the enum.
 
 | Term | Meaning | Where it comes from |
 | --- | --- | --- |
@@ -445,10 +446,10 @@ page, the CLI, the metrics and the logs carry it as the wire gives it.
 | `released` | status kind: the receiver gave back its claim | [Status](a2a-extension-v1.md#status) `kind` |
 | `adopting` | status kind: the receiver found the run's job before its open request | [Status](a2a-extension-v1.md#status) `kind` |
 | `reconciling` | status kind: the receiver holds the claim while its platform's Lookup does not answer | [Status](a2a-extension-v1.md#status) `kind` |
-| `live` (receiver health) | the receiver's latest advertisement is dated within 120 seconds of now | `operator.ReceiverStatus`; [Placement](#placement) |
-| `stale` (receiver health) | the receiver advertised, but not within 120 seconds of now | `operator.ReceiverStatus` |
-| `silent` | the receiver has never advertised | `operator.ReceiverStatus` |
-| `ended` | the receiver's or host's membership ended | `operator.ReceiverStatus`; the membership records on `wherry.operator` |
+| `live` (receiver health) | the receiver's latest advertisement is dated within 120 seconds of now | [`operator show`](commands.md#wherry-operator-show) status; [Placement](#placement) |
+| `stale` (receiver health) | the receiver advertised, but not within 120 seconds of now | [`operator show`](commands.md#wherry-operator-show) status |
+| `silent` | the receiver has never advertised | [`operator show`](commands.md#wherry-operator-show) status |
+| `ended` | the receiver's or host's membership ended | [`operator show`](commands.md#wherry-operator-show) status; the membership records on `wherry.operator` |
 | `not claiming` | the receiver advertises a gate, so it claims no task; the gate follows | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |
 | `suspended` (gate) | the receiver's pool is suspended | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |
 | `no_ready_offer` | no profile of the receiver is ready | [Advertisement](a2a-extension-v1.md#advertisement) `gated` |

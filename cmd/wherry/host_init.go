@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	busclient "github.com/benemon/wherry/internal/client"
@@ -33,8 +34,9 @@ func (use credentialUse) as() string {
 }
 
 // hostInit registers a host and configures references to the sources its entitled pools need. caCert, when given, is
-// the PEM --ca-cert resolved to, written as the configuration's ca_cert.
-func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, prompts io.Writer) (result error) {
+// the PEM --ca-cert resolved to, written as the configuration's ca_cert. Its questions go to prompts and its result to
+// stdout, in format.
+func hostInit(ctx context.Context, path, bundle string, caCert *string, format string, stdout, prompts io.Writer) (result error) {
 	defer func() {
 		if result != nil {
 			result = presentationError{result}
@@ -128,16 +130,8 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 
 	q := &questions{ctx, stdin, &promptLatch{out: prompts}}
 	interactive := promptsEligible(prompts)
-	wrote := false
-	write := func() error {
-		if err := writeHostConfig(path, file); err != nil {
-			return err
-		}
-		wrote = true
-		return nil
-	}
 	if changed {
-		if err := write(); err != nil {
+		if err := writeHostConfig(path, file); err != nil {
 			return err
 		}
 		// Writing through a link to the default path can make this file the default one; naming the host key and state
@@ -154,7 +148,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 				if file.StateDir == "" {
 					file.StateDir = paths.StateDir
 				}
-				if err := write(); err != nil {
+				if err := writeHostConfig(path, file); err != nil {
 					return err
 				}
 			}
@@ -168,13 +162,16 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 	if err != nil {
 		return err
 	}
+	initialised := hostInitialised{KeyID: keyID, KeyAction: "registered", Config: path, Pools: []initPool{}, Missing: []missingSource{}}
 	if newEnrolment {
 		// The bundle's password is for enrolment only.
 		host, err := busclient.Connect(config, log.New(prompts, "", 0))
 		if err != nil {
 			return err
 		}
-		err = host.RotateSCRAM(ctx, prompts)
+		err = host.RotateSCRAM(ctx, func(event busclient.SCRAMEvent) {
+			initialised.Request, initialised.RequestAction = event.Request, event.Action
+		})
 		host.Close()
 		if err != nil {
 			return err
@@ -187,11 +184,6 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 		return err
 	}
 	bundled := installed.Storage != (operator.StorageKeys{})
-	if !interactive || !sameTerminal(stdout, prompts) {
-		if _, err = fmt.Fprintln(stdout, keyID); err != nil {
-			return err
-		}
-	}
 	changed = false
 	if file.Credentials == nil {
 		file.Credentials = map[string]credential.Source{}
@@ -240,19 +232,19 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 	hasGit := func(host string) bool {
 		return slices.ContainsFunc(file.Git, func(e busclient.GitCredential) bool { return (wire.GitInput{Remote: e.URL}).VCSHost() == host })
 	}
-	missing := func() []string {
-		var lines []string
+	missing := func() []missingSource {
+		missed := []missingSource{}
 		for _, host := range hosts {
 			if !hasGit(host) {
-				lines = append(lines, "git host "+host)
+				missed = append(missed, missingSource{"git_host", host})
 			}
 		}
 		for _, pool := range storage {
 			if _, ok := file.Storage[pool]; !ok {
-				lines = append(lines, "storage of pool "+pool)
+				missed = append(missed, missingSource{"storage", pool})
 			}
 		}
-		return lines
+		return missed
 	}
 	topics := []string{}
 	for name := range uses {
@@ -457,154 +449,132 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, stdout, 
 				}
 			case "Summary":
 				if changed {
-					if err = write(); err != nil {
+					if err = writeHostConfig(path, file); err != nil {
 						return err
 					}
 					changed = false
-				}
-				if err = q.line("Host key %s registered\n", display(keyID)); err != nil {
-					return err
-				}
-				if wrote {
-					if err = q.line("Wrote %s\n", display(path)); err != nil {
-						return err
-					}
 				}
 			}
 		}
 	}
 	if changed {
-		if err = write(); err != nil {
+		if err = writeHostConfig(path, file); err != nil {
 			return err
-		}
-	}
-	if !interactive {
-		if wrote {
-			if err = q.line("wrote %s\n", display(path)); err != nil {
-				return err
-			}
 		}
 	}
 	if len(pools) == 0 {
-		if err = q.line("this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>\n"); err != nil {
+		if err = writeWarning(prompts, "this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>", nil); err != nil {
 			return err
 		}
 	}
-	lines, err := agentLines(path, file, pools)
-	if err != nil {
+	if initialised.Pools, err = initPools(file, pools); err != nil {
 		return err
 	}
-	for _, line := range lines {
-		if err = q.line("%s\n", display(line)); err != nil {
-			return err
-		}
+	initialised.Missing = missing()
+	if err := render(stdout, format, initialised, func(w io.Writer) error { return writeInitialised(w, initialised) }); err != nil {
+		return err
 	}
-	if lines := missing(); len(lines) > 0 {
-		if interactive {
-			err = q.line("Not configured:\n")
-		} else {
-			err = q.line("%s has no source for:\n", display(path))
-		}
-		if err != nil {
+	for _, m := range initialised.Missing {
+		if err := writeWarning(prompts, display(m.Kind+"="+m.Name)+" has no source", nil); err != nil {
 			return err
-		}
-		for _, line := range lines {
-			if err = q.line("  %s\n", display(line)); err != nil {
-				return err
-			}
-		}
-		if interactive {
-			return q.line("run wherry host init again to add them\n")
 		}
 	}
 	return nil
 }
 
-// exampleCommand is the command source a not-ready line shows: a placeholder for whatever helper, keychain or vault
-// client prints the credential, naming no vendor.
-const exampleCommand = "your-secret-tool, get, <name>"
+// hostInitialised is what host init prints: the host key registered, the configuration, the credential request a new
+// enrolment sent, each entitled agent's credentials and the git hosts and pool storage the configuration has no source
+// for.
+type hostInitialised struct {
+	KeyID         string          `json:"key_id"`
+	KeyAction     string          `json:"key_action"`
+	Config        string          `json:"config"`
+	Request       string          `json:"request,omitempty"`
+	RequestAction string          `json:"request_action,omitempty"`
+	Pools         []initPool      `json:"pools"`
+	Missing       []missingSource `json:"missing"`
+}
 
-// agentLines is one line per entitled agent, pool by pool, ready or not, from discovery, which runs no command; a
-// not-ready line names the configuration at path.
-func agentLines(path string, file busclient.Config, pools map[string]operator.Terms) ([]string, error) {
-	var lines []string
+// initPool is an entitled agent of a pool, ready or not, from discovery, which runs no command; doc, for a catalog agent
+// that is not ready, is the docs section on its credentials.
+type initPool struct {
+	Pool        string                 `json:"pool"`
+	Agent       string                 `json:"agent"`
+	Ready       bool                   `json:"ready"`
+	Credentials []busclient.Credential `json:"credentials"`
+	Doc         string                 `json:"doc,omitempty"`
+}
+
+// missingSource is a git host, kind git_host, or a pool's storage, kind storage, the configuration has no source for.
+type missingSource struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+func initPools(file busclient.Config, pools map[string]operator.Terms) ([]initPool, error) {
+	listed := []initPool{}
 	for _, pool := range slices.Sorted(maps.Keys(pools)) {
 		agents, err := busclient.Discover(busclient.Config{Credentials: file.Credentials}, pools[pool])
 		if err != nil {
 			return nil, err
 		}
 		for _, agent := range agents {
-			prefix := fmt.Sprintf("pool %s agent %s: ", pool, agent.Agent)
-			if agent.Ready {
-				var from []string
-				for _, c := range agent.Credentials {
-					from = append(from, credentialFrom(c))
-				}
-				lines = append(lines, prefix+"ready; "+strings.Join(from, "; "))
-				continue
+			entry := initPool{Pool: pool, Agent: agent.Agent, Ready: agent.Ready, Credentials: []busclient.Credential{}}
+			for _, c := range agent.Credentials {
+				entry.Credentials = append(entry.Credentials, busclient.Credential{Name: c.Name, Env: c.Env, File: c.File, Description: c.Description,
+					Optional: c.Optional, Configured: c.Source != "", Source: c.Source, Variable: c.Variable, Status: c.Status})
 			}
-			var variables, needs []string
-			example := ""
-			for _, c := range agent.Missing {
-				if example == "" {
-					example = c.Name
-				}
-				target := c.Env
-				if c.File != "" {
-					target = "file " + c.File
-				}
-				if c.Description != "" {
-					target = c.Description + ", " + target
-				}
-				// The configured source comes first: an explicit env source wins over the credential's catalog variable, so
-				// setting the catalog variable cannot help while the source's own variable is unset.
-				switch {
-				case c.Source == busclient.SourceEnv && c.Status == busclient.StatusUnset:
-					needs = append(needs, fmt.Sprintf("credential %s (%s): its env source %s is unset", c.Name, target, c.Variable))
-				case c.CatalogVariable:
-					variables = append(variables, c.Env)
-				default:
-					needs = append(needs, fmt.Sprintf("credential %s (%s) has no source", c.Name, target))
-				}
+			if !agent.Ready && agent.Doc != "" {
+				entry.Doc = docURL(credentialSources)
 			}
-			if len(variables) > 0 {
-				set := "set " + variables[0]
-				if len(variables) > 1 {
-					set = "set one of " + strings.Join(variables, ", ")
-				}
-				set += " where submits run"
-				if agent.Doc != "" {
-					set += " (" + agent.Doc + ")"
-				}
-				needs = append([]string{set}, needs...)
-			}
-			lines = append(lines, prefix+"not ready; "+strings.Join(needs, "; ")+fmt.Sprintf("; or add to %s: credentials: {%s: {command: [%s]}}", path, example, exampleCommand))
+			listed = append(listed, entry)
 		}
 	}
-	return lines, nil
+	return listed, nil
 }
 
-// credentialFrom says where a credential comes from, as discovery found it.
-func credentialFrom(c busclient.Readiness) string {
-	name := c.Name
-	if c.Optional {
-		name += " (optional)"
+// writeInitialised prints host init's result: the key's action line with the configuration, the request's, and a
+// table of each entitled agent's credentials, a row each, with the docs a not-ready agent names under it.
+func writeInitialised(w io.Writer, initialised hostInitialised) error {
+	if err := writeAction(w, []pair{{"key_id", initialised.KeyID}}, initialised.KeyAction, []pair{{"config", display(initialised.Config)}}, nil); err != nil {
+		return err
 	}
-	switch {
-	case c.Source == busclient.SourceVariable && c.Status == busclient.StatusReady:
-		return name + " from " + c.Variable
-	case c.Source == busclient.SourceVariable:
-		return name + ", " + c.Variable + " unset"
-	case c.Source == busclient.SourceEnv && c.Status == busclient.StatusReady:
-		return name + " from env " + c.Variable
-	case c.Source == busclient.SourceEnv:
-		return name + " from env " + c.Variable + ", unset"
-	case c.Source == busclient.SourceFile:
-		return name + " from file"
-	case c.Source == busclient.SourceCommand:
-		return name + " from command, unchecked"
+	if initialised.Request != "" {
+		if err := writeAction(w, []pair{{"request", initialised.Request}}, initialised.RequestAction, nil, nil); err != nil {
+			return err
+		}
 	}
-	return name + ", no source"
+	if len(initialised.Pools) == 0 {
+		return nil
+	}
+	var rows [][]string
+	var docs []string
+	for _, pool := range initialised.Pools {
+		row := []string{display(pool.Pool), display(pool.Agent), strconv.FormatBool(pool.Ready)}
+		if len(pool.Credentials) == 0 {
+			rows = append(rows, append(row, "", "", "", ""))
+		}
+		for _, c := range pool.Credentials {
+			target := "env:" + c.Env
+			if c.File != "" {
+				target = "file:" + c.File
+			}
+			rows = append(rows, append(slices.Clone(row), display(c.Name), display(target), c.Source, c.Status))
+		}
+		if pool.Doc != "" && !slices.Contains(docs, pool.Doc) {
+			docs = append(docs, pool.Doc)
+		}
+	}
+	fmt.Fprintln(w)
+	if err := writeTable(w, io.Discard, "pools", []string{"pool", "agent", "ready", "credential", "target", "source", "status"}, rows); err != nil {
+		return err
+	}
+	for _, doc := range docs {
+		if _, err := fmt.Fprintf(w, "  doc: %s\n", doc); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refuseForeignFiles fails when a derived destination of the configuration at path, or bundle, where BUNDLE is copied

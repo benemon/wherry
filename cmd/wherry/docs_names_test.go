@@ -297,14 +297,15 @@ func TestDocsNameNoCA(t *testing.T) {
 var installShortcut = regexp.MustCompile(`\bwherry (` + strings.Join(slices.Sorted(maps.Keys(dayToDay)), "|") + `)\b`)
 
 var (
-	installHostFirst  = regexp.MustCompile(`--host\b.*--tenant\b`)
-	installOldApply   = regexp.MustCompile(`apply --(pool|receiver)[ =]([a-z0-9][a-z0-9-]*|<(name|pool|receiver)>)([^a-z0-9./-]|$)`)
-	installUpperWord  = regexp.MustCompile(`\b(TENANT|HOST|POOL|RECEIVER|RUN_ID)\b`)
-	installUpperValue = regexp.MustCompile(`(--[a-z][a-z-]*[ =]|@)[A-Z][A-Z0-9_]+([^A-Za-z0-9_.=-]|$)`)
-	installUpperAngle = regexp.MustCompile(`<[A-Za-z][^<>]*[A-Z][^<>]*>`)
-	installUpperToken = regexp.MustCompile(`^[A-Z][A-Z0-9_]*[A-Z0-9]$`)
-	installCodeSpan   = regexp.MustCompile("`([^`]+)`")
-	installNames      = []struct {
+	installHostFirst   = regexp.MustCompile(`--host\b.*--tenant\b`)
+	installOldApply    = regexp.MustCompile(`apply --(pool|receiver)[ =]([a-z0-9][a-z0-9-]*|<(name|pool|receiver)>)([^a-z0-9./-]|$)`)
+	installUpperWord   = regexp.MustCompile(`\b(TENANT|HOST|POOL|RECEIVER|RUN_ID)\b`)
+	installUpperValue  = regexp.MustCompile(`(--[a-z][a-z-]*[ =]|@)[A-Z][A-Z0-9_]+([^A-Za-z0-9_.=-]|$)`)
+	installUpperAngle  = regexp.MustCompile(`<[A-Za-z][^<>]*[A-Z][^<>]*>`)
+	installUpperToken  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*[A-Z0-9]$`)
+	installTableHeader = regexp.MustCompile(`^\s*[A-Z][A-Z_]*( +[A-Z][A-Z_]*)+$`)
+	installCodeSpan    = regexp.MustCompile("`([^`]+)`")
+	installNames       = []struct {
 		kind    string
 		pattern *regexp.Regexp
 	}{
@@ -395,7 +396,9 @@ func installProblems(text string, first int, allowed func(kind, value string) bo
 		if !oldForms && installOldApply.MatchString(line) {
 			found = append(found, "apply given a name")
 		}
-		upper := installUpperWord.MatchString(line) || installUpperValue.MatchString(line) || installUpperAngle.MatchString(line)
+		// A table's header row, which commands print, is no placeholder.
+		header := inBlock && installTableHeader.MatchString(line)
+		upper := !header && installUpperWord.MatchString(line) || installUpperValue.MatchString(line) || installUpperAngle.MatchString(line)
 		for _, command := range installCommands(line, inBlock) {
 			fields := strings.Fields(command)
 			if len(fields) < 2 || inBlock && fields[0] != "wherry" {

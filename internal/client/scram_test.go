@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -141,9 +142,13 @@ func (h hostFiles) next(t *testing.T) string {
 
 func (h hostFiles) requests(t *testing.T) string {
 	t.Helper()
-	var out bytes.Buffer
-	if err := h.service.ListRequests(context.Background(), time.Now(), &out); err != nil {
+	list, err := h.service.ListRequests(context.Background(), time.Now())
+	if err != nil {
 		t.Fatal(err)
+	}
+	var out strings.Builder
+	for _, request := range list.Requests {
+		fmt.Fprintf(&out, "request=%s state=%s\n", request.Request, request.State)
 	}
 	return out.String()
 }
@@ -174,9 +179,9 @@ func TestHostLockOrdersTwoProcessesFiling(t *testing.T) {
 	first, second := h.process(t), h.process(t)
 	reached, resume := pauseAt(t, "read")
 	done := make(chan error, 2)
-	go func() { done <- first.RotateSCRAM(context.Background(), io.Discard) }()
+	go func() { done <- first.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
 	<-reached
-	go func() { done <- second.RotateSCRAM(context.Background(), io.Discard) }()
+	go func() { done <- second.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
 	time.Sleep(100 * time.Millisecond)
 	if h.next(t) != "" {
 		t.Fatal("a second process wrote scram.next while the first held the host lock")
@@ -200,17 +205,17 @@ func TestHostLockOrdersTwoProcessesFiling(t *testing.T) {
 func TestHostLockKeepsARequestFiledAfterAVoidRead(t *testing.T) {
 	h := newHostFiles(t)
 	first, second := h.process(t), h.process(t)
-	if err := first.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := first.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.RejectRequest(context.Background(), h.next(t), io.Discard); err != nil {
+	if err := h.service.RejectRequest(context.Background(), h.next(t)); err != nil {
 		t.Fatal(err)
 	}
 	reached, resume := pauseAt(t, "read")
 	done := make(chan error, 2)
-	go func() { done <- first.syncSCRAM(context.Background(), false, io.Discard) }()
+	go func() { done <- first.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}) }()
 	<-reached
-	go func() { done <- second.RotateSCRAM(context.Background(), io.Discard) }()
+	go func() { done <- second.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
 	time.Sleep(100 * time.Millisecond)
 	resume()
 	for range 2 {
@@ -235,19 +240,19 @@ func TestHostRowReadsUnderTheLock(t *testing.T) {
 	first, other := h.process(t), h.process(t)
 	reached, resume := pauseAt(t, "lock")
 	done := make(chan error, 1)
-	go func() { done <- first.syncSCRAM(context.Background(), false, io.Discard) }()
+	go func() { done <- first.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}) }()
 	<-reached
 	scramStep = func(string) {}
-	if err := other.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := other.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
+	if _, err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.syncSCRAM(context.Background(), false, io.Discard); err != nil {
+	if err := other.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := other.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	filed := h.next(t)
@@ -280,8 +285,8 @@ func TestHostRowReadIsBounded(t *testing.T) {
 	})
 	bundle, _ := os.ReadFile(h.config.Bundle)
 	done := make(chan error, 1)
-	go func() { done <- second.RotateSCRAM(context.Background(), io.Discard) }()
-	err := first.RotateSCRAM(context.Background(), io.Discard)
+	go func() { done <- second.RotateSCRAM(context.Background(), func(SCRAMEvent) {}) }()
+	err := first.RotateSCRAM(context.Background(), func(SCRAMEvent) {})
 	if err == nil || err.Error() != "could not read wherry.operator within 500ms; nothing was changed" {
 		t.Fatalf("a row whose read hangs = %v", err)
 	}
@@ -298,10 +303,10 @@ func TestHostRowReadIsBounded(t *testing.T) {
 func TestConnectReadsSCRAMNextBeforeTheBundle(t *testing.T) {
 	h := newHostFiles(t)
 	writer := h.process(t)
-	if err := writer.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := writer.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
+	if _, err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// Another process's T-H3 and T-H4: the bundle takes scram.next's password, then scram.next is removed.
@@ -357,20 +362,24 @@ func TestLockFileIsMadePrivate(t *testing.T) {
 // scram.next, never in neither.
 func TestPromotionStoppedBetweenItsWritesKeepsThePassword(t *testing.T) {
 	h := newHostFiles(t)
-	// A session long enough to outlive the upsert, so the writer still reads wherry.operator after it.
-	reauth := "60000"
-	if responses, err := kadm.NewClient(h.service.Operator).AlterBrokerConfigs(context.Background(), []kadm.AlterConfig{{Op: kadm.SetConfig, Name: "connections.max.reauth.ms", Value: &reauth}}); err != nil || responses[0].Err != nil {
-		t.Fatalf("broker settings: %v %v", err, responses)
-	}
 	writer := h.process(t)
-	if err := writer.RotateSCRAM(context.Background(), io.Discard); err != nil {
+	if err := writer.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	approved, err := readSCRAMNext(h.config.Bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now(), io.Discard); err != nil {
+	// The broker acknowledges the upsert and keeps the bundle's password, which the writer's reads offer on any new
+	// connection: kgo closes the fetch connection when a read ends with a fetch in flight.
+	h.cluster.ControlKey(int16(kmsg.AlterUserSCRAMCredentials), func(request kmsg.Request) (kmsg.Response, error, bool) {
+		response := kmsg.NewPtrAlterUserSCRAMCredentialsResponse()
+		for _, upsertion := range request.(*kmsg.AlterUserSCRAMCredentialsRequest).Upsertions {
+			response.Results = append(response.Results, kmsg.AlterUserSCRAMCredentialsResponseResult{User: upsertion.Name})
+		}
+		return response, nil, true
+	})
+	if _, err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	stopped := false
@@ -386,7 +395,7 @@ func TestPromotionStoppedBetweenItsWritesKeepsThePassword(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { scramStep = func(string) {} })
-	if err := writer.syncSCRAM(context.Background(), false, io.Discard); err != nil {
+	if err := writer.syncSCRAM(context.Background(), false, func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
 	}
 	if !stopped {

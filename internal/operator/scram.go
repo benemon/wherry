@@ -1,13 +1,13 @@
 package operator
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strconv"
@@ -255,66 +255,80 @@ func (service *Service) appendDecision(ctx context.Context, pass *requestPass, r
 	return err
 }
 
-// upsert is T-O4 and T-O5 for one approval, writing to out what the operator is to do when either fails.
-func (service *Service) upsert(ctx context.Context, pass *requestPass, request CredentialRequest, out io.Writer) error {
+// RequestOutcome is what an approve pass did with one request: its Action, approved or expired, or its Err. Open marks
+// an approval still open, whose upsert the broker may still apply; Revoke marks one that a revoke of the host closes.
+type RequestOutcome struct {
+	Request, Tenant, Host string
+	Action                string
+	Err                   error
+	Open, Revoke          bool
+}
+
+// ErrUnfinished is an approve pass's error when a request's outcome holds the failure.
+var ErrUnfinished = errors.New("did not finish")
+
+func failed(request CredentialRequest, err error) RequestOutcome {
+	return RequestOutcome{Request: request.ID, Tenant: request.Tenant, Host: request.Host, Err: err}
+}
+
+// upsert is T-O4 and T-O5 for one approval, returning its outcome.
+func (service *Service) upsert(ctx context.Context, pass *requestPass, request CredentialRequest) RequestOutcome {
 	results, err := kadm.NewClient(service.Operator).AlterUserSCRAMs(ctx, nil, []kadm.UpsertSCRAM{{
 		User: TenantPrincipal(request.Tenant, request.Host), Mechanism: kadm.ScramSha512,
 		Iterations: request.SCRAM.Iterations, Salt: request.SCRAM.Salt, SaltedPassword: request.SCRAM.SaltedPassword,
 	}})
 	if err != nil {
 		// A request-level failure says nothing of whether the controller makes the change, then or later.
-		fmt.Fprintf(out, "%v\napproval of %s is still open; the upsert may still be applied, at any time and over a later approve or revoke of this host; run approve again, or, if the host is in doubt, revoke it\n", err, request.ID)
-		return err
+		outcome := failed(request, err)
+		outcome.Open = true
+		return outcome
 	}
 	if err := results.Error(); err != nil {
-		fmt.Fprintln(out, err)
-		return err
+		return failed(request, fmt.Errorf("request %s: %w", request.ID, err))
 	}
 	if err := service.appendDecision(ctx, pass, decisionRecord("credential", request)); err != nil {
-		fmt.Fprintln(out, err)
-		if errors.Is(err, errApprovalNotOpen) {
-			fmt.Fprintln(out, "run revoke for this host again")
-		}
-		return err
+		outcome := failed(request, fmt.Errorf("request %s: %w", request.ID, err))
+		outcome.Revoke = errors.Is(err, errApprovalNotOpen)
+		return outcome
 	}
-	fmt.Fprintf(out, "approved %s\n", request.ID)
-	return nil
+	return RequestOutcome{Request: request.ID, Tenant: request.Tenant, Host: request.Host, Action: "approved"}
 }
 
-// ApproveRequests is an approve pass for request id, or for every pending request with all, at now.
-func (service *Service) ApproveRequests(ctx context.Context, id string, all bool, now time.Time, out io.Writer) (err error) {
+// ApproveRequests is an approve pass for request id, or for every pending request with all, at now. It returns the
+// outcome of each request it acted on, which a pass finishing open approvals and recording expiries can make several
+// for one id, and ErrUnfinished when an outcome failed.
+func (service *Service) ApproveRequests(ctx context.Context, id string, all bool, now time.Time) (outcomes []RequestOutcome, err error) {
 	ctx, span := service.marker(ctx, "request approve")
 	defer ended(span, &err)
 	pass, err := service.loadRequestPass(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if hosts := pass.requestHosts(id); !all && len(hosts) > 1 {
-		return ambiguous(id, hosts)
+		return nil, ambiguous(id, hosts)
 	}
-	failed := 0
 	acted := false
 	for _, principal := range slices.Sorted(maps.Keys(pass.state.Approvals)) {
 		approval := pass.state.Approvals[principal]
 		index := slices.IndexFunc(pass.copies, func(copy requestCopy) bool { return copy.digest == approval.Digest })
 		if index < 0 {
-			fmt.Fprintf(out, "approval of %s has no copy of its payload in %s\n", approval.Request, RequestsTopic)
-			failed++
+			outcomes = append(outcomes, RequestOutcome{Request: approval.Request, Err: fmt.Errorf("approval of %s has no copy of its payload in %s", approval.Request, RequestsTopic)})
 			continue
 		}
-		if err := service.upsert(ctx, &pass, pass.copies[index].request, out); err != nil {
-			failed++
-		} else if approval.Request == id {
+		outcome := service.upsert(ctx, &pass, pass.copies[index].request)
+		outcomes = append(outcomes, outcome)
+		if outcome.Err == nil && approval.Request == id {
 			acted = true
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(pass.groups)) {
 		group := pass.groups[key]
 		if pass.undecided(group) && now.Sub(group.first) > requestLifetime {
+			outcome := RequestOutcome{Request: group.request.ID, Tenant: group.request.Tenant, Host: group.request.Host, Action: "expired"}
 			if err := service.appendDecision(ctx, &pass, decisionRecord("expired", group.request)); err != nil {
-				fmt.Fprintln(out, err)
-				failed++
+				outcome = failed(group.request, fmt.Errorf("request %s: %w", group.request.ID, err))
 			}
+			outcomes = append(outcomes, outcome)
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(pass.groups)) {
@@ -324,43 +338,39 @@ func (service *Service) ApproveRequests(ctx context.Context, id string, all bool
 		}
 		if state := pass.groupState(group, now); state != "pending" {
 			if !all && !acted {
-				fmt.Fprintf(out, "request %s is %s\n", id, state)
-				failed++
+				outcomes = append(outcomes, failed(group.request, fmt.Errorf("request %s is %s", id, state)))
 			}
 			continue
 		}
 		if err := group.request.checkSCRAM(); err != nil {
-			fmt.Fprintf(out, "request %s: %v\n", group.request.ID, err)
-			failed++
+			outcomes = append(outcomes, failed(group.request, fmt.Errorf("request %s: %v", group.request.ID, err)))
 			continue
 		}
 		record := decisionRecord("approving", group.request)
 		record.Digest = group.digest
 		if err := service.appendDecision(ctx, &pass, record); err != nil {
-			fmt.Fprintln(out, err)
-			failed++
+			outcomes = append(outcomes, failed(group.request, fmt.Errorf("request %s: %w", group.request.ID, err)))
 			continue
 		}
-		if err := service.upsert(ctx, &pass, group.request, out); err != nil {
-			failed++
-		}
+		outcomes = append(outcomes, service.upsert(ctx, &pass, group.request))
 		acted = true
 	}
-	if !all && !acted && failed == 0 {
-		fmt.Fprintf(out, "no request %s\n", id)
-		failed++
+	unfinished := slices.ContainsFunc(outcomes, func(outcome RequestOutcome) bool { return outcome.Err != nil })
+	if !all && !acted && !unfinished {
+		outcomes = append(outcomes, RequestOutcome{Request: id, Err: fmt.Errorf("no request %s", id)})
+		unfinished = true
 	}
 	if err := service.deleteDecidedRequests(ctx, pass); err != nil {
-		return err
+		return outcomes, err
 	}
-	if failed > 0 {
-		return fmt.Errorf("approve: %d did not finish", failed)
+	if unfinished {
+		return outcomes, ErrUnfinished
 	}
-	return nil
+	return outcomes, nil
 }
 
 // RejectRequest is a reject pass for request id.
-func (service *Service) RejectRequest(ctx context.Context, id string, out io.Writer) (err error) {
+func (service *Service) RejectRequest(ctx context.Context, id string) (err error) {
 	ctx, span := service.marker(ctx, "request reject")
 	defer ended(span, &err)
 	pass, err := service.loadRequestPass(ctx)
@@ -380,9 +390,7 @@ func (service *Service) RejectRequest(ctx context.Context, id string, out io.Wri
 	default:
 		record := decisionRecord("rejected", hosts[0].request)
 		record.Reason = "rejected by the operator"
-		if err = service.appendDecision(ctx, &pass, record); err == nil {
-			fmt.Fprintf(out, "rejected %s\n", id)
-		}
+		err = service.appendDecision(ctx, &pass, record)
 	}
 	return errors.Join(err, service.deleteDecidedRequests(ctx, pass))
 }
@@ -410,39 +418,55 @@ func (service *Service) deleteDecidedRequests(ctx context.Context, pass requestP
 	return deleted.Error()
 }
 
-// ListRequests writes each request's state at now, the count of dropped copies, and the hosts T-O10 reports.
-func (service *Service) ListRequests(ctx context.Context, now time.Time, out io.Writer) error {
-	pass, err := service.loadRequestPass(ctx)
-	if err != nil {
-		return err
-	}
-	for _, key := range slices.Sorted(maps.Keys(pass.groups)) {
-		group := pass.groups[key]
-		fmt.Fprintf(out, "request=%s tenant=%s host=%s kind=%s state=%s\n", group.request.ID, group.request.Tenant, group.request.Host, group.request.Kind, pass.groupState(group, now))
-	}
-	if pass.badSignatures > 0 {
-		fmt.Fprintf(out, "bad-signature=%d\n", pass.badSignatures)
-	}
-	for _, line := range CredentialReport(pass.state) {
-		fmt.Fprintln(out, line)
-	}
-	return nil
+// ListedRequest is one request as list requests gives it, in its state.
+type ListedRequest struct {
+	Request, Tenant, Host, Kind, State string
 }
 
-// CredentialReport is a line for each live host with no credential ID or still on its enrolment password.
-func CredentialReport(state State) []string {
-	var lines []string
+// RequestList is list requests: each request, the count of copies dropped for a bad signature, and the hosts T-O10
+// reports.
+type RequestList struct {
+	Requests      []ListedRequest
+	BadSignatures int
+	Credentials   []CredentialProblem
+}
+
+// ListRequests is each request's state at now, the count of dropped copies, and the hosts T-O10 reports.
+func (service *Service) ListRequests(ctx context.Context, now time.Time) (RequestList, error) {
+	pass, err := service.loadRequestPass(ctx)
+	if err != nil {
+		return RequestList{}, err
+	}
+	list := RequestList{BadSignatures: pass.badSignatures, Credentials: CredentialReport(pass.state)}
+	for _, key := range slices.Sorted(maps.Keys(pass.groups)) {
+		group := pass.groups[key]
+		list.Requests = append(list.Requests, ListedRequest{group.request.ID, group.request.Tenant, group.request.Host, group.request.Kind, pass.groupState(group, now)})
+	}
+	return list, nil
+}
+
+// CredentialProblem is a live host with no credential ID, Credential none, or still on its enrolment password,
+// Credential enrolment.
+type CredentialProblem struct {
+	Tenant, Host, Credential string
+}
+
+// CredentialReport is the live hosts with no credential ID or still on their enrolment password, by tenant and host.
+func CredentialReport(state State) []CredentialProblem {
+	var problems []CredentialProblem
 	for principal, host := range state.Hosts {
 		if state.Ended[principal] || state.Revoking[principal] {
 			continue
 		}
 		switch current := state.Credentials[principal]; current {
 		case "":
-			lines = append(lines, fmt.Sprintf("tenant=%s host=%s has no credential ID; revoke and re-enrol it", host.Tenant, host.Name))
+			problems = append(problems, CredentialProblem{host.Tenant, host.Name, "none"})
 		case state.Enrolments[principal]:
-			lines = append(lines, fmt.Sprintf("tenant=%s host=%s is on its enrolment password", host.Tenant, host.Name))
+			problems = append(problems, CredentialProblem{host.Tenant, host.Name, "enrolment"})
 		}
 	}
-	slices.Sort(lines)
-	return lines
+	slices.SortFunc(problems, func(a, b CredentialProblem) int {
+		return cmp.Or(strings.Compare(a.Tenant, b.Tenant), strings.Compare(a.Host, b.Host))
+	})
+	return problems
 }

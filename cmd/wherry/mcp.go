@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -46,6 +45,7 @@ func runMCP(ctx context.Context, args []string, stderr io.Writer) error {
 	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configFile := flags.String("config-file", "", "host configuration file")
+	shorten(flags, "c")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -222,9 +222,10 @@ type submitInput struct {
 }
 
 type submitOutput struct {
-	ID         string     `json:"id" jsonschema:"run id"`
+	ID         string     `json:"run" jsonschema:"run id"`
 	Pool       string     `json:"pool" jsonschema:"pool the task was placed in"`
-	Command    string     `json:"command" jsonschema:"to collect later; not needed when result is final"`
+	Action     string     `json:"action" jsonschema:"submitted"`
+	Next       []hint     `json:"next" jsonschema:"the command to collect later; not needed when result is final"`
 	Result     *waitReply `json:"result,omitempty"`
 	Error      *toolError `json:"error,omitempty"`
 	Unsupplied []string   `json:"unsupplied,omitempty" jsonschema:"the placed agent's optional credentials this host could not resolve, which the run goes without"`
@@ -240,7 +241,7 @@ type statusInput struct {
 }
 
 type runOutput struct {
-	ID         string         `json:"id"`
+	ID         string         `json:"run"`
 	Pool       string         `json:"pool"`
 	State      string         `json:"state"`
 	Model      string         `json:"model,omitempty" jsonschema:"model the run's placement names"`
@@ -284,7 +285,7 @@ type replyFile struct {
 }
 
 type waitReply struct {
-	ID          string                  `json:"id"`
+	ID          string                  `json:"run"`
 	State       string                  `json:"state"`
 	Model       string                  `json:"model,omitempty" jsonschema:"model the run's placement names"`
 	RetryAfter  int                     `json:"retry_after,omitempty" jsonschema:"set while the run is unfinished and within its bound, its task_ended_by plus the upload grace: seconds to wait before calling result again; absent past the bound, where message reports the timeout wherry result exits 6 with"`
@@ -302,8 +303,8 @@ type waitReply struct {
 }
 
 type cancelOutput struct {
-	ID      string `json:"id" jsonschema:"the run cancelled: the last run of the run's resubmission chain"`
-	Cancel  string `json:"cancel" jsonschema:"requested: the cancel is published; a run no receiver has claimed ends CANCELED once one claims it"`
+	ID      string `json:"run" jsonschema:"the run cancelled: the last run of the run's resubmission chain"`
+	Action  string `json:"action" jsonschema:"requested: the cancel is published; a run no receiver has claimed ends CANCELED once one claims it"`
 	Skipped int    `json:"skipped,omitempty"`
 }
 
@@ -322,7 +323,7 @@ type chunksOutput struct {
 }
 
 type eventsOutput struct {
-	ID       string         `json:"id"`
+	ID       string         `json:"run"`
 	Events   []eventOutput  `json:"events"`
 	Chunks   []chunksOutput `json:"chunks"`
 	Redacted map[string]int `json:"redacted,omitempty" jsonschema:"redaction markers in the events' messages by the credential or S3 object each names"`
@@ -352,7 +353,7 @@ type unstoredLine struct {
 }
 
 type logsReply struct {
-	ID         string         `json:"id"`
+	ID         string         `json:"run"`
 	Attempt    int64          `json:"attempt" jsonschema:"the delivery attempt whose lines these are; 0 while no receiver has reported on the run"`
 	Total      int            `json:"total" jsonschema:"lines of the attempt on the feed so far, less those the view drops"`
 	NextOffset int            `json:"next_offset,omitempty" jsonschema:"set while lines remain past this page: the offset to call with next"`
@@ -401,10 +402,8 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 			if err != nil {
 				return nil, waitReply{}, failure(err)
 			}
-			reply := waitReply{
-				ID: input.ID, State: string(status.Status.State), Model: status.Model, Message: cmp.Or(statusText(status.Status), notes(status.Unclaimed, status.Waiting, status.CancelRequested)),
-				Redacted: status.Redacted, RetryAfter: retryAfter, Skipped: status.Skipped,
-			}
+			reply := pendingReply(input.ID, status)
+			reply.RetryAfter = retryAfter
 			// Past the bound wherry result waits to, the run's recorded task_ended_by plus the upload grace, or without one
 			// the fallback from its submission, the run is reported as the CLI's exit 6 reports it: timed out, with no
 			// retry_after.
@@ -418,20 +417,12 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 		if err != nil {
 			return nil, waitReply{}, failure(err)
 		}
-		output := waitReply{
-			ID: input.ID, State: string(result.Status.State), Model: result.Model, Message: cmp.Or(statusText(result.Status), notes(result.Unclaimed, result.CancelRequested)),
-			Redacted: result.Redacted, Skipped: result.Skipped,
-		}
 		final := input.ID
 		if len(result.Runs) > 1 {
-			output.Runs, final = result.Runs, result.Runs[len(result.Runs)-1]
-		}
-		if result.Task != nil {
-			for _, artifact := range result.Task.Artifacts {
-				output.Artifacts = append(output.Artifacts, resultArtifact{ArtifactID: artifact.ArtifactID, Parts: resultParts(artifact.Parts)})
-			}
+			final = result.Runs[len(result.Runs)-1]
 		}
 		collected, err := client.Collect(ctx, input.ID, result, "")
+		output := awaitedReply(input.ID, result, collected)
 		if err != nil {
 			// The model sees the step that failed; the server's log keeps the cause. Outputs written but not recorded are
 			// listed with the note, since they are on disk.
@@ -440,11 +431,6 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 				return nil, waitReply{}, collectFailure(err)
 			}
 		}
-		for _, written := range collected.Outputs {
-			output.Outputs = append(output.Outputs, outputReply{Name: written.Name, Path: written.Path, SHA256: written.SHA256, Size: written.Size})
-		}
-		output.NotReturned = append(result.NotReturned, collected.Rejected...)
-		output.FetchedRef, output.NotFetched = collected.Fetched, collected.NotFetched
 		if reply := result.Reply; reply != nil {
 			output.Reply = &replyFile{Rejected: reply.Rejected}
 			if reply.Rejected == "" {
@@ -472,7 +458,7 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 		if err != nil {
 			return nil, receiversOutput{}, failure(err)
 		}
-		return nil, receiversOutput{Receivers: receivers}, nil
+		return nil, receiversOf(receivers), nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -493,7 +479,7 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 		if err != nil {
 			return nil, submitOutput{}, failure(err)
 		}
-		output := submitOutput{ID: result.RunID, Pool: result.Pool, Command: waitCommand(result.RunID), Unsupplied: result.Unsupplied, Skipped: submission.skipped}
+		output := submitted(result, submission.skipped, waitCommand)
 		if input.Wait {
 			_, reply, err := collectResult(ctx, request, runInput{ID: result.RunID}, waitBound-time.Since(started))
 			if err != nil {
@@ -530,20 +516,13 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 		} else if runs, err = client.Runs(ctx); err != nil {
 			return nil, statusOutput{}, failure(err)
 		}
-		output := statusOutput{Runs: []runOutput{}, Skipped: runs.Skipped}
-		for _, result := range runs.Runs {
-			output.Runs = append(output.Runs, runOutput{
-				ID: result.RunID, Pool: result.Pool, State: string(result.Status.State), Model: result.Model, Message: cmp.Or(statusText(result.Status), notes(result.Unclaimed, result.Waiting, result.CancelRequested)),
-				Updated: result.Updated.UTC().Format(time.RFC3339Nano), Redacted: result.Redacted, ReplacedBy: result.Replacement,
-			})
-		}
-		return nil, output, nil
+		return nil, statusOf(runs), nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "result",
 		Description: fmt.Sprintf("Wait up to %d seconds for a run to finish. Returns the result, a failed, canceled or rejected state "+
-			"with its message, or {id, state, message, redacted, retry_after} while the run is unfinished, message the latest status message, "+
+			"with its message, or {run, state, message, redacted, retry_after} while the run is unfinished, message the latest status message, "+
 			"such as the step the agent last reported: call result again. Past the run's task_ended_by plus the upload grace, or without a recorded "+
 			"task_ended_by past 2h10m from its submission, an unfinished run returns no retry_after and message reports the timeout, as wherry result's exit 6 does. "+
 			"A run whose task_started_by passed with no receiver claiming it returns its state and a message saying so, without retry_after. "+
@@ -567,7 +546,7 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 		if err != nil {
 			return nil, cancelOutput{}, failure(err)
 		}
-		return nil, cancelOutput{ID: result.RunID, Cancel: "requested", Skipped: result.Skipped}, nil
+		return nil, cancelOf(result), nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -583,21 +562,7 @@ func newMCPServer(connect func() (*busclient.Host, error), inputs *inputRoots, w
 		if err != nil {
 			return nil, eventsOutput{}, failure(err)
 		}
-		output := eventsOutput{ID: input.ID, Events: []eventOutput{}, Chunks: []chunksOutput{}, Redacted: result.Redacted, Skipped: result.Skipped}
-		for _, record := range result.Statuses {
-			status := record.StatusUpdate.Status
-			output.Events = append(output.Events, eventOutput{
-				Attempt: record.Wherry.Attempt, Kind: record.Wherry.Kind, State: string(status.State),
-				Receiver: record.Wherry.Receiver, Time: status.Timestamp, Message: statusText(status),
-			})
-		}
-		for attempt, chunks := range result.Chunks {
-			output.Chunks = append(output.Chunks, chunksOutput{Attempt: attempt, Chunks: chunks})
-		}
-		sort.Slice(output.Chunks, func(i, j int) bool {
-			return output.Chunks[i].Attempt < output.Chunks[j].Attempt
-		})
-		return nil, output, nil
+		return nil, eventsOf(input.ID, result), nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{

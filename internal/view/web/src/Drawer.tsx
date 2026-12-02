@@ -291,7 +291,7 @@ function heldRows(view: View, held: Receiver['held'], stale: boolean) {
       <EuiBadge color={stale ? 'warning' : 'primary'}>{stale ? 'stale · ' + h.stage : h.stage}</EuiBadge>
       <span className="w-subdued">attempt {h.attempt}</span>
       <EuiBadge color="hollow" iconType="lock">
-        {signedBy(undefined)}
+        unsigned
       </EuiBadge>
     </button>
   ));

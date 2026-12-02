@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +62,7 @@ func TestTenantStorageCommand(t *testing.T) {
 	if err := runOperator([]string{"apply", "--receiver", receiverFile}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if want := "wrote " + receiverBundle + "; hand it to the receiver's platform, whose install guide's bundle step installs it, then start the receiver\n"; stdout.String() != want {
+	if want := "receiver=receiver-a created\n  bundle: " + receiverBundle + "\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n  local_config: " + filepath.Join("receivers", "receiver-a.config.yaml") + "\n  local_config_state: present\n"; stdout.String() != want {
 		t.Fatalf("receiver apply printed %q; want %q", stdout.String(), want)
 	}
 	keysPath := filepath.Join("storage", "tenant-a.yaml")
@@ -112,7 +114,7 @@ func TestTenantStorageCommand(t *testing.T) {
 	if err := runOperator([]string{"storage", "--tenant", "tenant-a", "-"}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if want := "recorded the storage keys of tenant-a in " + keysPath + "; add --host writes them into each new host's bundle\nrefresh host-a's bundle: wherry operator rotate --tenant tenant-a --host host-a --storage\n"; stdout.String() != want {
+	if want := "tenant=tenant-a recorded\n  storage: " + keysPath + "\n  next: wherry operator rotate --tenant tenant-a --host host-a --storage\n"; stdout.String() != want {
 		t.Fatalf("tenant storage printed %q; want %q", stdout.String(), want)
 	}
 	keys := operator.StorageKeys{AccessKey: access, SecretKey: secret}
@@ -146,7 +148,7 @@ func TestTenantStorageCommand(t *testing.T) {
 	if err := runOperator([]string{"rotate", "--tenant", "tenant-a", "--host", "host-a", "--storage"}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if want := "refreshed " + hostA + "; hand it to the host, where wherry host init host-a.bundle installs it\n"; stdout.String() != want {
+	if want := "tenant=tenant-a host=host-a refreshed\n  bundle: " + hostA + "\n  next: wherry host init host-a.bundle (on the host)\n"; stdout.String() != want {
 		t.Fatalf("refresh printed %q; want %q", stdout.String(), want)
 	}
 	after, err := operator.ReadBundle(hostA)
@@ -154,7 +156,7 @@ func TestTenantStorageCommand(t *testing.T) {
 		t.Fatalf("refreshed bundle %+v, %v; want the pair with the password of %+v", after, err, before)
 	}
 	stdout.Reset()
-	if err := runOperator([]string{"rotate", "--tenant", "tenant-a", "--host", "host-a", "--storage"}, &stdout, io.Discard); err != nil || stdout.String() != hostA+" is current\n" {
+	if err := runOperator([]string{"rotate", "--tenant", "tenant-a", "--host", "host-a", "--storage"}, &stdout, io.Discard); err != nil || stdout.String() != "tenant=tenant-a host=host-a unchanged\n  bundle: "+hostA+"\n" {
 		t.Fatalf("refresh again: %v, %q", err, stdout.String())
 	}
 	// A host added now carries the pair, and the add names the next step.
@@ -162,7 +164,7 @@ func TestTenantStorageCommand(t *testing.T) {
 	if err := runOperator([]string{"add", "--host", "host-b", "--tenant", "tenant-a"}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if want := "wrote " + hostB + "; hand it to the host, where wherry host init host-b.bundle installs it\n"; stdout.String() != want {
+	if want := "tenant=tenant-a host=host-b created\n  bundle: " + hostB + "\n  next: wherry host init host-b.bundle (on the host)\n"; stdout.String() != want {
 		t.Fatalf("host add printed %q; want %q", stdout.String(), want)
 	}
 	if added, err := operator.ReadBundle(hostB); err != nil || added.Storage != keys {
@@ -184,11 +186,13 @@ func TestTenantStorageCommand(t *testing.T) {
 	next := operator.StorageKeys{AccessKey: "AKIAOTHER", SecretKey: "other-secret"}
 	pipeStandardInput(t, next.AccessKey+"\n"+next.SecretKey+"\n")
 	stdout.Reset()
-	if err := runOperator([]string{"storage", "--tenant", "tenant-a", "-"}, &stdout, io.Discard); err != nil {
+	if err := runOperator([]string{"storage", "--tenant", "tenant-a", "-", "-F", "json"}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if want := "recorded the storage keys of tenant-a in " + keysPath + "; add --host writes them into each new host's bundle\nrefresh host-a's bundle: wherry operator rotate --tenant tenant-a --host host-a --storage\nrefresh host-b's bundle: wherry operator rotate --tenant tenant-a --host host-b --storage\n"; stdout.String() != want {
-		t.Fatalf("tenant storage printed %q; want %q", stdout.String(), want)
+	var recorded storageRecorded
+	if err := json.Unmarshal(stdout.Bytes(), &recorded); err != nil || recorded.Tenant != "tenant-a" || recorded.Storage != keysPath || recorded.Action != "recorded" ||
+		!slices.Equal(recorded.Next, []hint{{Command: "wherry operator rotate --tenant tenant-a --host host-a --storage"}, {Command: "wherry operator rotate --tenant tenant-a --host host-b --storage"}}) {
+		t.Fatalf("tenant storage -F json printed %q", stdout.String())
 	}
 	if err := runOperator([]string{"rotate", "--tenant", "tenant-a", "--host", "host-a", "--storage"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
@@ -196,7 +200,7 @@ func TestTenantStorageCommand(t *testing.T) {
 	if stale, err := operator.ReadBundle(hostB); err != nil || stale.Storage != keys {
 		t.Fatalf("host-b's bundle %+v, %v; want the old pair until its own refresh", stale, err)
 	}
-	for host, want := range map[string]string{"host-a": hostA + " is current\n", "host-b": "refreshed " + hostB + "; hand it to the host, where wherry host init host-b.bundle installs it\n"} {
+	for host, want := range map[string]string{"host-a": "tenant=tenant-a host=host-a unchanged\n  bundle: " + hostA + "\n", "host-b": "tenant=tenant-a host=host-b refreshed\n  bundle: " + hostB + "\n  next: wherry host init host-b.bundle (on the host)\n"} {
 		stdout.Reset()
 		if err := runOperator([]string{"rotate", "--tenant", "tenant-a", "--host", host, "--storage"}, &stdout, io.Discard); err != nil || stdout.String() != want {
 			t.Fatalf("rerun refresh of %s: %v, %q; want %q", host, err, stdout.String(), want)
@@ -293,7 +297,7 @@ func TestTenantStoragePrompts(t *testing.T) {
 		if kept, err := operator.ReadStorageKeys(keysPath); err != nil || kept != (operator.StorageKeys{AccessKey: access, SecretKey: secret}) {
 			t.Fatalf("%s holds %+v, %v; want the typed pair", keysPath, kept, err)
 		}
-		if !strings.HasPrefix(stdout.String(), "recorded the storage keys of tenant-a in "+keysPath) {
+		if !strings.HasPrefix(stdout.String(), "tenant=tenant-a recorded\n  storage: "+keysPath+"\n") {
 			t.Fatalf("tenant storage printed %q", stdout.String())
 		}
 	})
@@ -332,7 +336,7 @@ func TestHostInitAsksNoStorageWhenTheBundleCarriesTheKeys(t *testing.T) {
 	t.Run("without the keys", func(t *testing.T) {
 		editBundle(t, h.bundle, func(bundle *operator.Bundle) { bundle.Storage = operator.StorageKeys{} })
 		noTerminal(t)
-		if _, prompts := h.init(t, h.bundle); !strings.Contains(prompts, "storage of pool pool-a") {
+		if _, prompts := h.init(t, h.bundle); !strings.Contains(prompts, "Warning: storage=pool-a has no source") {
 			t.Fatalf("init with a bundle carrying no keys printed\n%s\nwant the pool's storage listed", prompts)
 		}
 	})

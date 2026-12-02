@@ -138,7 +138,7 @@ func waitReason(state operator.State, ads map[string]wire.Advertisement, pool, t
 			if spare(offer) > 0 {
 				room = append(room, fmt.Sprintf("%s on %s advertises room", offer.Profile, receiver))
 			} else {
-				busy = append(busy, fmt.Sprintf("%s on %s %d/%d in use", offer.Profile, receiver, offer.InFlight, replicas(offer)))
+				busy = append(busy, fmt.Sprintf("%s on %s %d/%d in flight", offer.Profile, receiver, offer.InFlight, replicas(offer)))
 			}
 		}
 	}

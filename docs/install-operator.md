@@ -41,6 +41,8 @@ cd wherry-prod
 In both forms it writes the super user's password to no file and keeps no copy of it.
 Every later `wherry operator` command in this directory connects as `wherry.operator`.
 
+It prints `principal=wherry.operator created` and the path of `operator.password`.
+
 The broker address goes into every bundle, so use one your laptop and the receiver can reach.
 
 ## 2. Create the pool
@@ -69,6 +71,8 @@ Apply the terms:
 wherry operator apply --pool pools/acme-agents.yaml
 ```
 
+It prints `pool=acme-agents created`.
+
 [Pool terms](configuration-operator.md#pool-terms) explains every field. Re-applying a pool file that leaves out
 `producer_byte_rate` and `request_percentage` resets them to the defaults.
 
@@ -79,6 +83,8 @@ wherry operator add --tenant acme
 wherry operator allow --tenant acme --pool acme-agents
 ```
 
+They print `tenant=acme created` and `tenant=acme pool=acme-agents allowed`.
+
 ## 4. Add your laptop
 
 ```sh
@@ -88,7 +94,9 @@ wherry operator add --tenant acme --host laptop
 It writes your laptop's bundle and prints its path:
 
 ```text
-wrote bundles/hosts/acme/laptop.bundle; hand it to the host, where wherry host init laptop.bundle installs it
+tenant=acme host=laptop created
+  bundle: bundles/hosts/acme/laptop.bundle
+  next: wherry host init laptop.bundle (on the host)
 ```
 
 > [!IMPORTANT]
@@ -103,10 +111,9 @@ wherry operator list tenants
 
 The output lists the tenant, its pool and its host:
 
-```
-acme
-  pool acme-agents
-  host laptop
+```text
+TENANT  POOLS        HOSTS
+acme    acme-agents  laptop
 ```
 
 Next, run the receiver on one platform: [Nomad](install-receiver-nomad.md),

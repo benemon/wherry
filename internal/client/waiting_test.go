@@ -99,16 +99,16 @@ func TestWaitReason(t *testing.T) {
 		want      string
 		queued    bool
 	}{
-		"full":                            {false, []wire.Advertisement{ad("receiver-a", "", full)}, "claude on receiver-a 1/1 in use", true},
+		"full":                            {false, []wire.Advertisement{ad("receiver-a", "", full)}, "claude on receiver-a 1/1 in flight", true},
 		"room":                            {false, []wire.Advertisement{ad("receiver-a", "", room)}, "claude on receiver-a advertises room", true},
-		"a superset-label profile":        {false, []wire.Advertisement{ad("receiver-a", "", full, offer("wide", 1, 0))}, "claude on receiver-a 1/1 in use", true},
+		"a superset-label profile":        {false, []wire.Advertisement{ad("receiver-a", "", full, offer("wide", 1, 0))}, "claude on receiver-a 1/1 in flight", true},
 		"only another topic":              {false, []wire.Advertisement{ad("receiver-a", "", offer("wide", 1, 0))}, "no live profile offers the run's signature", false},
 		"another pool":                    {false, []wire.Advertisement{ad("receiver-c", "", room)}, "no live profile offers the run's signature", false},
 		"none":                            {false, nil, "no live profile offers the run's signature", false},
 		"two profiles of one signature":   {false, []wire.Advertisement{ad("receiver-b", "", full, offer("twin", 1, 0))}, "twin on receiver-b advertises room", true},
-		"every profile full":              {false, []wire.Advertisement{ad("receiver-a", "", full), ad("receiver-b", "", offer("claude", 2, 2), offer("twin", 1, 1))}, "claude on receiver-a 1/1 in use, claude on receiver-b 2/2 in use, twin on receiver-b 1/1 in use", true},
+		"every profile full":              {false, []wire.Advertisement{ad("receiver-a", "", full), ad("receiver-b", "", offer("claude", 2, 2), offer("twin", 1, 1))}, "claude on receiver-a 1/1 in flight, claude on receiver-b 2/2 in flight, twin on receiver-b 1/1 in flight", true},
 		"a gated receiver once":           {false, []wire.Advertisement{ad("receiver-b", wire.GatedPendingRun, room, offer("twin", 1, 0))}, "receiver-b is not claiming (pending_run)", true},
-		"gated beside full":               {false, []wire.Advertisement{ad("receiver-a", "", full), ad("receiver-b", wire.GatedDraining, room)}, "claude on receiver-a 1/1 in use, receiver-b is not claiming (draining)", true},
+		"gated beside full":               {false, []wire.Advertisement{ad("receiver-a", "", full), ad("receiver-b", wire.GatedDraining, room)}, "claude on receiver-a 1/1 in flight, receiver-b is not claiming (draining)", true},
 		"gated beside room":               {false, []wire.Advertisement{ad("receiver-a", wire.GatedSuspended, room), ad("receiver-b", "", room)}, "claude on receiver-b advertises room", true},
 		"suspended with room":             {true, []wire.Advertisement{ad("receiver-a", "", room)}, "pool pool-a is suspended", true},
 		"suspended with no live profiles": {true, nil, "pool pool-a is suspended", true},
@@ -150,7 +150,7 @@ func TestStatusSaysWhyAQueuedRunWaits(t *testing.T) {
 	}
 	waiting("queued: lab on receiver-a advertises room")
 	receiver.advertise(t, f.ctx, func(ad *wire.Advertisement) { ad.Offers[0].Replicas, ad.Offers[0].InFlight = 1, 1 })
-	waiting("queued: lab on receiver-a 1/1 in use")
+	waiting("queued: lab on receiver-a 1/1 in flight")
 	receiver.advertise(t, f.ctx, func(ad *wire.Advertisement) { ad.Gated = wire.GatedPendingRun })
 	waiting("queued: receiver-a is not claiming (pending_run)")
 	receiver.advertise(t, f.ctx, func(ad *wire.Advertisement) { ad.Offers = []wire.Offer{} })
@@ -175,7 +175,7 @@ func TestTheUnclaimedTextSaysWhyAsOfTheCall(t *testing.T) {
 	receiver.advertise(t, f.ctx, func(ad *wire.Advertisement) { ad.Offers[0].Replicas, ad.Offers[0].InFlight = 1, 1 })
 	awaited, err := f.host.Await(f.ctx, runID, 20*time.Second)
 	if err != nil || !strings.HasPrefix(awaited.Unclaimed, "not started by task_started_by (") ||
-		!strings.HasSuffix(awaited.Unclaimed, "): no receiver claimed the task; now: lab on receiver-a 1/1 in use") {
+		!strings.HasSuffix(awaited.Unclaimed, "): no receiver claimed the task; now: lab on receiver-a 1/1 in flight") {
 		t.Fatalf("await %#v, %v; want the full profile as the reason", awaited, err)
 	}
 	receiver.advertise(t, f.ctx, func(ad *wire.Advertisement) { ad.Offers = []wire.Offer{} })
@@ -226,7 +226,7 @@ func TestAQueuedRunOnAFullProfileSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, err := f.host.Status(f.ctx, submitted.RunID); err != nil || status.Waiting != "queued: claude on nomad-1 1/1 in use" {
+	if status, err := f.host.Status(f.ctx, submitted.RunID); err != nil || status.Waiting != "queued: claude on nomad-1 1/1 in flight" {
 		t.Fatalf("status %#v, %v; want the full claude profile", status, err)
 	}
 	receivers, err := f.host.Receivers(f.ctx)

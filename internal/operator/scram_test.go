@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -130,8 +131,32 @@ func (f *requestFixture) file(request CredentialRequest) int64 {
 
 func (f *requestFixture) approve(id string, now time.Time) (string, error) {
 	f.t.Helper()
-	var out bytes.Buffer
-	err := f.service.ApproveRequests(f.ctx, id, id == "", now, &out)
+	outcomes, err := f.service.ApproveRequests(f.ctx, id, id == "", now)
+	var out strings.Builder
+	for _, outcome := range outcomes {
+		switch {
+		case outcome.Open:
+			fmt.Fprintf(&out, "%v; %s still open\n", outcome.Err, outcome.Request)
+		case outcome.Err != nil:
+			fmt.Fprintln(&out, outcome.Err)
+		default:
+			fmt.Fprintf(&out, "%s %s\n", outcome.Action, outcome.Request)
+		}
+	}
+	return out.String(), err
+}
+
+// list is list requests as one line per request, then bad-signature=N for any dropped copies.
+func (f *requestFixture) list() (string, error) {
+	f.t.Helper()
+	list, err := f.service.ListRequests(f.ctx, time.Now())
+	var out strings.Builder
+	for _, request := range list.Requests {
+		fmt.Fprintf(&out, "request=%s state=%s\n", request.Request, request.State)
+	}
+	if list.BadSignatures > 0 {
+		fmt.Fprintf(&out, "bad-signature=%d\n", list.BadSignatures)
+	}
 	return out.String(), err
 }
 
@@ -265,7 +290,7 @@ func TestDecidedRequestProducedAgainIsNotApproved(t *testing.T) {
 	f := newRequestFixture(t)
 	rejected, _ := f.request("host-a", nil)
 	f.file(rejected)
-	if err := f.service.RejectRequest(f.ctx, rejected.ID, &bytes.Buffer{}); err != nil {
+	if err := f.service.RejectRequest(f.ctx, rejected.ID); err != nil {
 		t.Fatal(err)
 	}
 	expired, _ := f.request("host-b", nil)
@@ -343,9 +368,8 @@ func TestCopiesFailingTheirOwnChecksAreDropped(t *testing.T) {
 	f.produceTo(RequestsTopic, f.sign(retired, "host-a"), time.Time{})
 	_, next, _ := ed25519.GenerateKey(rand.Reader)
 	f.produceTo(HostTopic("tenant-a", "host-a"), must(t)(signed.RotateKey(signed.HostOwner("tenant-a", "host-a"), f.keys["host-a"], next)), time.Time{})
-	var out bytes.Buffer
-	if err := f.service.ListRequests(f.ctx, time.Now(), &out); err != nil || !strings.Contains(out.String(), "bad-signature=3") {
-		t.Fatalf("list requests = %q, %v", out.String(), err)
+	if out, err := f.list(); err != nil || !strings.Contains(out, "bad-signature=3") {
+		t.Fatalf("list requests = %q, %v", out, err)
 	}
 	if _, err := f.approve("", time.Now()); err != nil {
 		t.Fatal(err)
@@ -414,7 +438,7 @@ func TestOpenApprovalIsSettledByTheNextPass(t *testing.T) {
 		if upserted {
 			f.upsertDirectly(request)
 		}
-		if err := f.service.RejectRequest(f.ctx, request.ID, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "has begun; run approve to finish it") {
+		if err := f.service.RejectRequest(f.ctx, request.ID); err == nil || !strings.Contains(err.Error(), "has begun; run approve to finish it") {
 			t.Fatalf("reject of an open approval = %v", err)
 		}
 		if f.state().Decision(principal("host-a"), request.ID) != "" {
@@ -478,7 +502,7 @@ func TestPassDeletesOnlyDecidedRequests(t *testing.T) {
 	agedAt := f.produceTo(RequestsTopic, f.sign(aged, "host-a"), time.Now().Add(-8*24*time.Hour))
 	other, _ := f.request("host-a", func(r *CredentialRequest) { r.Kind = "scram-sha-256" })
 	f.file(other)
-	if err := f.service.RejectRequest(f.ctx, other.ID, &bytes.Buffer{}); err != nil {
+	if err := f.service.RejectRequest(f.ctx, other.ID); err != nil {
 		t.Fatal(err)
 	}
 	if start := f.logStart(); start > agedAt {
@@ -503,9 +527,8 @@ func TestPassDeletesOnlyDecidedRequests(t *testing.T) {
 	if start := f.logStart(); start > lateAt {
 		t.Fatalf("log start %d passed the copy sent after the end offset, at %d", start, lateAt)
 	}
-	var out bytes.Buffer
-	if err := f.service.ListRequests(f.ctx, time.Now(), &out); err != nil || strings.Contains(out.String(), "bad-signature") || !strings.Contains(out.String(), "request="+late.ID) {
-		t.Fatalf("the copy sent after the end offset: %q, %v", out.String(), err)
+	if out, err := f.list(); err != nil || strings.Contains(out, "bad-signature") || !strings.Contains(out, "request="+late.ID) {
+		t.Fatalf("the copy sent after the end offset: %q, %v", out, err)
 	}
 }
 
@@ -582,9 +605,8 @@ func TestForgedCopiesDoNotDisplaceTheVictimsRequest(t *testing.T) {
 		if _, err := f.service.Operator.ProduceSync(f.ctx, &kgo.Record{Topic: RequestsTopic, Key: []byte(principal("host-a")), Value: f.sign(forged, "host-b")}).First(); err != nil {
 			t.Fatal(err)
 		}
-		var out bytes.Buffer
-		if err := f.service.ListRequests(f.ctx, time.Now(), &out); err != nil || !strings.Contains(out.String(), "bad-signature=2") {
-			t.Fatalf("list requests = %q", out.String())
+		if out, err := f.list(); err != nil || !strings.Contains(out, "bad-signature=2") {
+			t.Fatalf("list requests = %q", out)
 		}
 		if _, err := f.approve("", time.Now()); err != nil {
 			t.Fatalf("%s: approve = %v", stage, err)
@@ -664,9 +686,8 @@ func TestRequestSentAgainAfterAKeyRotation(t *testing.T) {
 	f.produceTo(HostTopic("tenant-a", "host-a"), must(t)(signed.RotateKey(signed.HostOwner("tenant-a", "host-a"), f.keys["host-a"], next)), time.Time{})
 	f.keys["host-a"] = next
 	f.file(request)
-	var out bytes.Buffer
-	if err := f.service.ListRequests(f.ctx, time.Now(), &out); err != nil || !strings.Contains(out.String(), "bad-signature=1") || !strings.Contains(out.String(), "state=pending") {
-		t.Fatalf("list requests = %q", out.String())
+	if out, err := f.list(); err != nil || !strings.Contains(out, "bad-signature=1") || !strings.Contains(out, "state=pending") {
+		t.Fatalf("list requests = %q", out)
 	}
 	if _, err := f.approve(request.ID, time.Now()); err != nil || f.state().Decision(principal("host-a"), request.ID) != "approved" {
 		t.Fatalf("approve from the new key's copy = %v", err)
@@ -708,14 +729,14 @@ func TestFailedUpsertLeavesItsApprovalOpen(t *testing.T) {
 		if err == nil {
 			t.Fatal("a pass whose upsert failed exited zero")
 		}
-		if strings.Contains(out, "the upsert may still be applied") != timeout {
+		if strings.Contains(out, "still open") != timeout {
 			t.Fatalf("timeout=%t: output %q", timeout, out)
 		}
 		state := f.state()
 		if state.Approvals[principal("host-a")].Request != first.ID || state.Decision(principal("host-b"), second.ID) != "approved" {
 			t.Fatalf("timeout=%t: the failed approval closed or the other host's request was not approved", timeout)
 		}
-		if err := f.service.RejectRequest(f.ctx, first.ID, &bytes.Buffer{}); err == nil {
+		if err := f.service.RejectRequest(f.ctx, first.ID); err == nil {
 			t.Fatal("reject took an approval whose upsert failed")
 		}
 		close(release)

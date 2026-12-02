@@ -7,11 +7,12 @@
    Your machine trusts the broker's certificate through its trust store, or through `ca_cert`, which
    `host init --ca-cert` writes ([Broker and S3 trust](security.md#broker-and-s3-trust)).
 3. Run `wherry host init <host>.bundle`. It files a request for a Kafka
-   password of the host's own and prints `request <id> sent`.
+   password of the host's own and prints `request=<id> sent`. A script reads
+   the ID from `wherry host init <host>.bundle --format json` as `request`.
 4. Ask your operator to approve the request. Until then the host logs in with
    the bundle's password; the first command after the approval prints
-   `credential <id> approved; now in use`.
-5. Set the catalog variables its agent lines name where submits run, and
+   `request=<id> approved` on standard error.
+5. Set the catalog variables its table's rows name where submits run, and
    configure a source for each credential it asks about.
 6. Run `wherry host receivers` to check your access.
 
@@ -47,8 +48,14 @@ For a host:
    wherry host rotate --key
    ```
 
-   It prints `old_key_id=<id> new_key_id=<id>`. It refuses while a run the
-   host submitted has not ended, and names the run.
+   It prints:
+
+   ```text
+   key_id=<new key id> rotated
+     old_key_id: <old key id>
+   ```
+
+   It refuses while a run the host submitted has not ended, and names the run.
 
 For receiver keys, follow [Receiver key rotation](operations-receivers.md#rotate-a-receiver-key).
 
@@ -72,16 +79,17 @@ each new one, and no password passes between you.
    ```
 
    It writes the new password and the signed request to `scram.next` beside
-   the bundle and sends the request, printing `request <id> sent`. Run it
+   the bundle and sends the request, printing `request=<id> sent`. Run it
    again while the request is pending and it sends the same request, printing
-   `request <id> is pending; sent again`.
+   `request=<id> resent`.
 
 2. Ask your operator to approve the request.
 
 3. Your next command after the approval writes the password into the bundle,
-   removes `scram.next` and prints `credential <id> approved; now in use`. A
-   rejected or expired request is removed the same way, printing `rejected` or
-   `expired`; run the rotation again for a new one.
+   removes `scram.next` and prints `request=<id> approved` on standard error. A
+   rejected or expired request is removed the same way, printing
+   `request=<id> rejected` or `request=<id> expired`; run the rotation again for
+   a new one.
 
 4. Restart any running `wherry host mcp`. It logs in with the password its
    bundle held when it started, so after the approval it fails at its next
@@ -107,7 +115,7 @@ Run the command again once that broker has applied the password.
 | Message | Meaning | Next step |
 | --- | --- | --- |
 | `no credential ID is recorded for this host; ask the operator to revoke and re-enrol it` | The host was enrolled before host credential rotation. | Ask the operator to run `wherry operator revoke` for the host, then run `wherry host init` with the new bundle. |
-| `approval of <id> is in progress` | The command connected with the requested password while the operator's approval is under way. | Nothing: the command goes on, and a later one uses the password once the approval is recorded. |
+| `request=<id> approving` | The command connected with the requested password while the operator's approval is under way. | Nothing: the command goes on, and a later one uses the password once the approval is recorded. |
 | an MCP tool error, `the broker refused this host's password; if an operator approved a new credential for this host, restart this MCP server, which reads the bundle when it starts` | `wherry host mcp` still has the password from before the approval. | Restart `wherry host mcp`. |
 | `neither the bundle password nor the requested one is accepted; ask the operator to revoke and re-enrol this host` | The broker holds a password the host does not have. | Ask the operator to revoke the host's password, then run `wherry host init` with the new bundle. |
 | `could not read wherry.operator within 30s; nothing was changed` | The broker did not answer in time. | Run the command again. |
@@ -396,10 +404,11 @@ With `--git`, the agent returns its commits as `changes.bundle`, or as
 `changes.patch` with `--git-changes patch`, which `result` writes like any
 output, and the parent applies them with its own credentials;
 `--git-changes none` asks for neither. A run that commits nothing returns no
-changes file and completes all the same:
+changes file and completes all the same. `result` prints the next step under
+its OUTPUT table on standard output:
 
 ```
-apply with: git am /home/me/.local/state/wherry/runs/run-.../outputs/changes.patch
+  next: git am /home/me/.local/state/wherry/runs/run-.../outputs/changes.patch
 ```
 
 On a pool with storage, a bundle over the pool's output limit returns
@@ -408,20 +417,20 @@ through the pool's bucket by itself.
 For a run submitted with `--git .`, `result`, and `submit --wait`, fetch the
 bundle into the repository `submit` read, as the branch `wherry/<run>`,
 leaving the working tree, the index and `HEAD` as they are, and print the
-next step:
+next step under the OUTPUT table:
 
 ```
-fetched into wherry/run-...: git merge wherry/run-...
+  next: git merge wherry/run-...
 ```
 
 Review the branch, merge it, and delete it. The branch is never moved: a
-`wherry/<run>` at another commit is left, with
-`not fetched (exists); fetch with: git fetch <path> HEAD`, and so is a
+`wherry/<run>` at another commit is left, with `not_fetched: exists` and
+`next: git fetch <path> HEAD`, and so is a
 repository that is gone or a bundle git refuses, each with its reason, while
 the bundle stays at its output path
 ([`result`](commands.md#wherry-host-result-run-id)). The fetch runs in the
 foreground of `result`, indexing the bundle with its object checks, for up
-to 10 minutes, `not fetched (timeout)` past them; a refused fetch may leave
+to 10 minutes, `not_fetched: timeout` past them; a refused fetch may leave
 unreferenced objects in `.git/objects`, which `git gc` removes. The MCP
 `result` tool and `submit` with `wait` report the same in `fetched_ref` and
 `not_fetched`.

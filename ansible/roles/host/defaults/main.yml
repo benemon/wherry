@@ -1,6 +1,7 @@
 ---
 wherry_host_state: present
 wherry_host_confirm_absent: false
+wherry_host_version: "{{ wherry_version | default(none) }}"
 wherry_host_name: null
 wherry_host_tenant: "{{ wherry_tenant | default(none) }}"
 wherry_host_operator_dir: "{{ wherry_operator_dir | default(none) }}"

@@ -170,8 +170,8 @@ function fullLayout(view: View): Layout {
             <span className={'w-ring' + (view.scrubbing && !isEnded ? ' w-current' : '')} style={ring(ringColor[health.color], 48)}>
               <EuiIcon type="database" />
             </span>
-            {/* The button's aria-label names the card and carries the not-replayed cue; hidden, EuiProgress's live region
-                no longer announces each count change. */}
+            {/* The button's aria-label names the card and its aria-description carries the not-replayed cue; hidden,
+                EuiProgress's live region no longer announces each count change. */}
             <span className="w-nt" style={{ flex: 1 }} aria-hidden="true">
               <b>{name}</b>
               <EuiProgress

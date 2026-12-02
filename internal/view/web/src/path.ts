@@ -47,7 +47,7 @@ export function terminalText(e: Event): string {
 }
 
 // resultText is the result step: where the outputs went, the ones not returned only when there are some.
-export const resultText = (host: string, res: Result): string =>
+const resultText = (host: string, res: Result): string =>
   'back to ' + host + ' · ' + res.outputs.length + ' inline, ' + res.s3_outputs.length + ' to storage' + (res.not_returned.length ? ', ' + res.not_returned.length + ' not returned' : '');
 
 // outputsText is the Outputs line, its zero parts left out.

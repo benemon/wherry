@@ -39,8 +39,8 @@ alert on the platform's series it lists follows this runbook.
 
 Confirm it:
 
-1. Run `wherry host receivers`. The receiver's `status` is `stale` or `silent`,
-   or `ended` after a revocation, and `advertisement_age` shows the age of its
+1. Run `wherry host receivers`. The receiver's `STATUS` is `stale` or `silent`,
+   or `ended` after a revocation, and `AGE` shows the age of its
    latest advertisement.
 2. Read the receiver's log.
    - `waiting for configuration` repeats while `wherry.operator` holds no
@@ -98,7 +98,7 @@ stops nothing either; its runs are adopted on redelivery, and
 
 Confirm it:
 
-1. Run `wherry status`. A stuck run is listed `TASK_STATE_WORKING`.
+1. Run `wherry status`. A stuck run is listed `task_state_working`.
 2. Run `wherry status <run-id>` and `wherry events <run-id>`. `events` prints
    the run's statuses by attempt, each with its receiver and time; a run
    whose job cannot be stopped shows attempts after its `task_ended_by`.
@@ -177,9 +177,9 @@ with a ready profile of that signature fetches it. `wherry result` reports one
 that none fetched by its `task_started_by` with
 `not started by task_started_by (<time>): no receiver claimed the task`.
 
-1. Run `wherry host receivers` and check that a `live` receiver of the pool
-   has a profile with `ready=true` for the run's agent whose labels satisfy
-   its selector.
+1. Run `wherry host receivers --format json` and check that a `live` receiver
+   of the pool has a profile with `ready` true for the run's agent whose
+   `labels` satisfy its selector.
 2. Run `wherry operator show --receiver <receiver>` for that receiver: the
    profile's `topic` is the signature topic it subscribes to.
 
@@ -190,10 +190,10 @@ key-lost run keeps its original signature's topic.
 ## A queued run that does not start
 
 `wherry host status <run-id>` says why a run no receiver has claimed waits
-([Why a run waits](commands.md#why-a-run-waits)). `queued: claude on nomad-1 1/1 in use`
+([Why a run waits](commands.md#why-a-run-waits)). `queued: claude on nomad-1 1/1 in flight`
 means the run's profile is full: each profile claims one task per replica,
-whatever room `wherry host receivers` shows on the receiver line, whose
-`capacity` and `in_flight` are totals over its profiles. Wait for a held run
+whatever room `wherry host receivers` shows in the receiver's row, whose
+`CAPACITY` and `IN_FLIGHT` are totals over its profiles. Wait for a held run
 to end, or raise the profile's `replicas` with `wherry operator apply --receiver`.
 `is not claiming (<gated>)` names the receiver's gate: resume a suspended
 pool, make a profile ready, or see [A receiver with a pending run](operations-receivers.md#a-receiver-with-a-pending-run).
@@ -333,7 +333,7 @@ Then:
   `status` next runs there, or `result`, `logs --follow` or `status` for the run, or
   the MCP server's `submit`, `status` or `result`
   ([Lost pool keys](concepts.md#lost-pool-keys));
-  `wherry status <run-id>` then shows `replaced_by=<run>`. A run past its
+  `wherry status <run-id>` then shows a `replaced_by` row naming the new run. A run past its
   `task_started_by`, or whose host does not come back, is submitted again by
   hand.
 - For losses at planned stops, set `drain_timeout` and the platform's stop
@@ -358,8 +358,8 @@ Confirm it:
    for the plugin's own warning, `nomad call failed`,
    `kubernetes call failed` or `systemd call failed`, naming the profile,
    operation and class.
-2. Run `wherry host receivers`. A profile whose readiness call fails shows
-   `ready=false`.
+2. Run `wherry host receivers --format json`. A profile whose readiness call
+   fails shows `ready` false.
 3. Check the platform's API health with its own tools.
 
 Then:

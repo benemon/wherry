@@ -249,7 +249,7 @@ terms that only rename an agent are refused, in a dry run and in an apply,
 and the recorded terms stay as they were:
 
 ```
-wherry: pool terms would strand live receivers: receiver nomad-1 plugin nomad profile container: receiver agent is outside pool terms
+Error: pool terms would strand live receivers: receiver nomad-1 plugin nomad profile container: receiver agent is outside pool terms
 ```
 
 Rename in three stages. The example takes `claude`, with

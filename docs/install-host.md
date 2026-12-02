@@ -59,29 +59,42 @@ On a terminal, it asks by topic: Credentials, Git, Storage, then Summary.
 Only topics with missing settings get questions.
 It asks nothing for a credential whose target is a catalog variable, so this pool gets no question.
 Summary always appears.
-After Summary, it prints one ready line per agent of each pool your tenant is entitled to:
+After Summary, it prints the key it registered, the configuration, the credential request it sent, and a row per
+credential of each agent of each pool your tenant is entitled to:
 
 ```
-request <id> sent
-Summary  1 of 1
-Host key <key-id> registered
-Wrote /home/me/.config/wherry/config.yaml
-pool acme-agents agent claude-code: ready; claude-code-oauth-token from CLAUDE_CODE_OAUTH_TOKEN
+key_id=<key-id> registered
+  config: /home/me/.config/wherry/config.yaml
+request=<id> sent
+
+POOL         AGENT        READY  CREDENTIAL               TARGET                       SOURCE    STATUS
+acme-agents  claude-code  true   claude-code-oauth-token  env:CLAUDE_CODE_OAUTH_TOKEN  variable  ready
 ```
 
-The ready line names each credential's source.
-When the variable is unset in the shell that runs `host init`, the line reads:
+SOURCE is where this host gets the value: `variable` for a catalog variable read where submits run, `env`, `file` or
+`command` for a source in `config.yaml`, `-` for none.
+When the variable is unset in the shell that runs `host init`, the agent is not ready.
+A `doc:` line then names [Credential sources](#credential-sources):
 
 ```
-pool acme-agents agent claude-code: not ready; set CLAUDE_CODE_OAUTH_TOKEN where submits run (https://code.claude.com/docs/en/authentication); or add to /home/me/.config/wherry/config.yaml: credentials: {claude-code-oauth-token: {command: [your-secret-tool, get, <name>]}}
+key_id=<key-id> registered
+  config: /home/me/.config/wherry/config.yaml
+request=<id> sent
+
+POOL         AGENT        READY  CREDENTIAL               TARGET                       SOURCE    STATUS
+acme-agents  claude-code  false  claude-code-oauth-token  env:CLAUDE_CODE_OAUTH_TOKEN  variable  missing
+  doc: https://benemon.github.io/wherry/install-host#credential-sources
 ```
 
 Set the variable as step 1 shows and run `wherry host init` again.
-A rerun keeps every setting and prints the ready lines again.
+A rerun keeps every setting and prints the table again; it sends no request, so it prints no `request=` line.
+A git host or pool storage with no source prints a `Warning:` line each on stderr, such as
+`Warning: git_host=github.com has no source`.
 
 When a topic has questions, use the arrows and Enter to choose, or choose Skip to leave a setting for later.
 Ctrl-C ends init with `interrupted`.
-When standard input or standard error is not a terminal, init asks nothing and prints the key ID alone to stdout.
+When standard input or standard error is not a terminal, init asks nothing and prints the same result.
+For scripts, `wherry host init --format json` prints it as one object ([members](commands.md#wherry-host-init)).
 
 It writes `~/.config/wherry/config.yaml`, which names the bundle:
 
@@ -120,9 +133,25 @@ credentials:
 ```
 
 An entry in `credentials` wins over the variable.
-Run `wherry host init` again to see the ready line for the source: `from command, unchecked` for a command, which init
-never runs, or `from file` for a file.
+Run `wherry host init` again to see the row for the source: SOURCE `command` with STATUS `unchecked` for a command,
+which init never runs, or SOURCE `file` with STATUS `ready` for a file.
 [Credential sources](security.md#credential-sources) sets out the rules for each kind of source.
+
+### Credential sources {#credential-sources}
+
+`host init` links here for an agent that is not ready.
+Give each credential STATUS `missing` or `unset` a source: set its target variable where submits run when SOURCE is
+`variable`, or add an `env`, `file` or `command` source to `config.yaml` as above.
+Each catalog agent's own docs say how to get its token or key:
+
+| Agent | Variable | How to get a value |
+| --- | --- | --- |
+| Claude Code | `CLAUDE_CODE_OAUTH_TOKEN` | [Claude Code authentication](https://code.claude.com/docs/en/authentication) |
+| Codex CLI | `CODEX_API_KEY` | [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive) |
+| GitHub Copilot CLI | `COPILOT_GITHUB_TOKEN` | [Authenticating with Copilot CLI](https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli#authenticating-with-copilot-cli) |
+| Cursor CLI | `CURSOR_API_KEY` | [Cursor CLI parameters](https://cursor.com/docs/cli/reference/parameters) |
+
+[Catalog variables](credential-variables.md) lists every variable the host reads.
 
 ## 3. Approve the host's credential
 
@@ -132,10 +161,11 @@ On the operator machine, in `wherry-prod/`, list the requests:
 wherry operator list requests
 ```
 
-It prints a line for your laptop's request:
+It prints a table with a row for your laptop's request:
 
 ```text
-request=<id> tenant=acme host=laptop kind=scram-sha-512 state=pending
+REQUEST  TENANT  HOST    KIND           STATE
+<id>     acme    laptop  scram-sha-512  pending
 ```
 
 Approve the request by its ID within 7 days:
@@ -151,20 +181,22 @@ wherry host receivers
 ```
 
 ```text
-receiver=nomad-1 pool=acme-agents capacity=1 in_flight=0 advertisement_age=4s status=live
-  profile=container plugin=nomad agent=claude-code ready=true labels=isolation=container replicas=1 in_flight=0 inline_limit=45056
-    credential=claude-code-oauth-token target=env:CLAUDE_CODE_OAUTH_TOKEN status=ready description="Claude Code"
+RECEIVER  POOL         STATUS  IN_FLIGHT  CAPACITY  READY  AGE  AGENTS       GATED
+nomad-1   acme-agents  live    0          1         1/1    4s   claude-code  -
 ```
 
 This output is the Nomad receiver's.
-The receiver name, plugin and profile follow your receiver page.
-Each credential line gives the credential's name, its target and its status.
-`status=ready` means this host has a value for the credential.
-`status=missing` means this shell has no `CLAUDE_CODE_OAUTH_TOKEN` and the configuration names no source.
+The receiver name follows your receiver page.
+READY counts the profiles the receiver's live advertisement offers, of all its profiles.
+AGE is the advertisement's age.
+`wherry host receivers --format json` adds each profile's plugin, labels and models, and each credential with its target
+and status.
+`ready` means this host has a value for the credential.
+`missing` means this shell has no `CLAUDE_CODE_OAUTH_TOKEN` and the configuration names no source.
 
 ## Check that it worked
 
-- `wherry host init` prints `pool acme-agents agent claude-code: ready`.
-- `wherry host receivers` shows your receiver as `live` and its profile as `ready=true`.
+- `wherry host init` prints `acme-agents  claude-code  true` in its table.
+- `wherry host receivers` shows your receiver as `live`, with READY `1/1`.
 
 Next, [run a first task](install-first-task.md).

@@ -72,7 +72,7 @@ func TestSubmitFileFlags(t *testing.T) {
 	if err := runSubmit(b.ctx, b.client, flags, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	runID, _, _ := strings.Cut(strings.TrimPrefix(stdout.String(), "run_id="), " ")
+	runID := submittedID(stdout.String())
 	submission := b.tasks(t, runID)[0].submission
 	parts := submission.Message.Parts
 	if len(parts) != 2 || parts[1].Filename != "data.csv" || string(parts[1].Raw) != "a,b\n1,2\n" {
@@ -93,30 +93,30 @@ func TestSubmitFileFlags(t *testing.T) {
 func TestSubmitSuppliesAgentCredentials(t *testing.T) {
 	b := newBus(t)
 	b.credentials["deploy-key"] = b.credentials["model"]
-	submit := func(flags ...string) (string, wire.SubmissionBinding) {
+	submit := func(flags ...string) (string, string, wire.SubmissionBinding) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
 		if err := runSubmit(b.ctx, b.client, append([]string{"--prompt", "work"}, flags...), &stdout, &stderr); err != nil {
 			t.Fatal(err)
 		}
-		runID, _, _ := strings.Cut(strings.TrimPrefix(stdout.String(), "run_id="), " ")
-		return stdout.String(), b.tasks(t, runID)[0].submission.Wherry
+		runID := submittedID(stdout.String())
+		return stdout.String(), stderr.String(), b.tasks(t, runID)[0].submission.Wherry
 	}
-	line, binding := submit("--credential", "deploy-key:env=DEPLOY_KEY")
-	if !strings.HasSuffix(line, " pool=pool-a unsupplied=github-token\n") || !slices.Equal(binding.Supplied, []string{"model"}) {
-		t.Fatalf("submit printed %q with supplied %v; want github-token unsupplied and model alone supplied", line, binding.Supplied)
+	line, warnings, binding := submit("--credential", "deploy-key:env=DEPLOY_KEY")
+	if !strings.HasSuffix(line, " submitted\n  pool: pool-a\n") || warnings != "Warning: unsupplied credentials: github-token\n" || !slices.Equal(binding.Supplied, []string{"model"}) {
+		t.Fatalf("submit printed %q and %q with supplied %v; want github-token unsupplied and model alone supplied", line, warnings, binding.Supplied)
 	}
 	var stderr bytes.Buffer
 	if err := runSubmit(b.ctx, b.client, []string{"--prompt", "work", "--credential", "github-token"}, &bytes.Buffer{}, &stderr); err == nil || !strings.Contains(err.Error(), "auth required: credential github-token is not in this host's configuration") {
 		t.Fatalf("submit naming an unresolvable optional credential = %v; want it refused", err)
 	}
 	b.credentials["github-token"] = b.credentials["model"]
-	line, binding = submit("--credential", "deploy-key:env=DEPLOY_KEY")
-	if !strings.HasSuffix(line, " pool=pool-a\n") || !slices.Equal(binding.Supplied, []string{"model", "github-token"}) || !slices.Equal(binding.Credentials, []wire.TaskCredential{{Name: "deploy-key", Env: "DEPLOY_KEY"}}) {
+	line, warnings, binding = submit("--credential", "deploy-key:env=DEPLOY_KEY")
+	if !strings.HasSuffix(line, "  pool: pool-a\n") || warnings != "" || !slices.Equal(binding.Supplied, []string{"model", "github-token"}) || !slices.Equal(binding.Credentials, []wire.TaskCredential{{Name: "deploy-key", Env: "DEPLOY_KEY"}}) {
 		t.Fatalf("submit printed %q with supplied %v and task credentials %+v; want the optional credential supplied unnamed and the task credential alone", line, binding.Supplied, binding.Credentials)
 	}
-	line, binding = submit("--credential", "github-token", "--credential", "model")
-	if !strings.HasSuffix(line, " pool=pool-a\n") || !slices.Equal(binding.Supplied, []string{"model", "github-token"}) {
+	line, warnings, binding = submit("--credential", "github-token", "--credential", "model")
+	if !strings.HasSuffix(line, "  pool: pool-a\n") || warnings != "" || !slices.Equal(binding.Supplied, []string{"model", "github-token"}) {
 		t.Fatalf("submit printed %q with supplied %v; want both named credentials supplied", line, binding.Supplied)
 	}
 }
@@ -158,7 +158,7 @@ func TestWaitWritesVerifiedOutputs(t *testing.T) {
 		t.Fatalf("wait: %v; stderr %s", err, stderr.String())
 	}
 	path := filepath.Join(dir, "sub", "report.md")
-	if want := "output=sub/report.md path=" + path + " sha256=" + hashOf("# Report\n") + " size=9\n"; !strings.Contains(stdout.String(), want) {
+	if want := "\nsub/report.md  " + path + "  9\n"; !strings.Contains(stdout.String(), want) {
 		t.Fatalf("stdout %q, want %q", stdout.String(), want)
 	}
 	if written, err := os.ReadFile(path); err != nil || string(written) != "# Report\n" {
@@ -176,7 +176,7 @@ func TestOutputMayBeNamedTranscript(t *testing.T) {
 	if err := runSubmit(b.ctx, b.client, []string{"--prompt", "work", "--output", "transcript.jsonl"}, &stdout, &stderr); err != nil {
 		t.Fatalf("submit: %v", err)
 	}
-	runID, _, _ := strings.Cut(strings.TrimPrefix(stdout.String(), "run_id="), " ")
+	runID := submittedID(stdout.String())
 	if outputs := b.tasks(t, runID)[0].submission.Wherry.Outputs; !slices.Equal(outputs, []wire.ExpectedOutput{{Name: "transcript.jsonl"}}) {
 		t.Fatalf("submitted outputs %+v", outputs)
 	}
@@ -510,7 +510,7 @@ func TestSubmitInputDirectory(t *testing.T) {
 	}
 	submission, stderr := submit(t, "--input", "docs/")
 	want := []inputPart{{"docs/guide/a.md", hashOf("docs/guide/a.md"), 15}, {"docs/readme.md", hashOf("docs/readme.md"), 14}}
-	if parts := inputParts(submission); !slices.Equal(parts, want) || stderr != "skipped 2 hidden entries under docs/\n" {
+	if parts := inputParts(submission); !slices.Equal(parts, want) || !strings.HasPrefix(stderr, "Warning: 2 hidden entries under docs/ skipped\n") {
 		t.Fatalf("parts %+v and stderr %q; want %+v and the hidden entries counted", parts, stderr, want)
 	}
 	if submission, _ := submit(t, "--input", filepath.Join(work, "docs"), "--input", "other/notes.md"); !slices.Equal(inputParts(submission), append(want, inputPart{"notes.md", hashOf("other/notes.md"), 14})) {
@@ -720,7 +720,7 @@ func TestResultListsTheOutputsItCouldNotRecord(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), busclient.StepRecordOutputs+": ") {
 			t.Fatalf("result = %v, want the record outputs step failed", err)
 		}
-		if want := "output=report.md path=" + filepath.Join(dir, "report.md") + " sha256=" + hashOf("report") + " size=6\n"; !strings.Contains(stdout.String(), want) {
+		if want := "\nreport.md  " + filepath.Join(dir, "report.md") + "  6\n"; !strings.Contains(stdout.String(), want) {
 			t.Fatalf("stdout %q, want the output's line %q", stdout.String(), want)
 		}
 	})
@@ -762,7 +762,7 @@ func TestMCPContinuesARunCollectedToTheStateDirectory(t *testing.T) {
 }
 
 func TestWaitSaysHowToApplyGitChanges(t *testing.T) {
-	for name, command := range map[string]string{wire.GitPatch: "apply with: git am %s\n", wire.GitBundle: "fetch with: git fetch %s HEAD\n"} {
+	for name, command := range map[string]string{wire.GitPatch: "  next: git am %s\n", wire.GitBundle: "  next: git fetch %s HEAD\n"} {
 		t.Run(name, func(t *testing.T) {
 			b := newBus(t)
 			admitted := b.admitted(t)
@@ -772,8 +772,8 @@ func TestWaitSaysHowToApplyGitChanges(t *testing.T) {
 			if err := runWait(b.ctx, b.client, []string{admitted.submission.Wherry.Run, "--outputs-dir", dir}, &stdout, &stderr); err != nil {
 				t.Fatalf("wait: %v; stderr %s", err, stderr.String())
 			}
-			if want := fmt.Sprintf(command, filepath.Join(dir, name)); !strings.Contains(stderr.String(), want) {
-				t.Fatalf("stderr %q, want %q", stderr.String(), want)
+			if want := fmt.Sprintf(command, filepath.Join(dir, name)); !strings.Contains(stdout.String(), want) {
+				t.Fatalf("stdout %q, want %q", stdout.String(), want)
 			}
 		})
 	}

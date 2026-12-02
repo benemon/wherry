@@ -183,9 +183,9 @@ func readReceiverLocalConfig(path string) (receiverLocalConfig, *x509.CertPool, 
 	return config, roots, nil
 }
 
-func runReceiver(args []string, stdout, stderr io.Writer) error {
+func runReceiver(args []string, stdout, stderr io.Writer) (err error) {
 	const usage = "usage: wherry receiver <run|rotate --key> [--config-file <file>]"
-	const rotateUsage = "usage: wherry receiver rotate --key [--config-file <file>]"
+	const rotateUsage = "usage: wherry receiver rotate --key [--config-file <file>] [--format json|yaml]"
 	if len(args) == 1 && slices.Contains([]string{"-h", "-help", "--help"}, args[0]) {
 		fmt.Fprintln(stderr, usage)
 		return flag.ErrHelp
@@ -197,8 +197,13 @@ func runReceiver(args []string, stdout, stderr io.Writer) error {
 	flags.SetOutput(stderr)
 	configPath := flags.String("config-file", defaultReceiverConfig, "the receiver's local configuration file")
 	var key *bool
+	format := new(string)
 	if args[0] == "rotate" {
 		key = flags.Bool("key", false, "replace the receiver's signing key")
+		format = flags.String("format", "", "print as json or yaml")
+		shorten(flags, "c", "F")
+	} else {
+		shorten(flags, "c")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
@@ -206,6 +211,11 @@ func runReceiver(args []string, stdout, stderr io.Writer) error {
 	if key != nil && (flags.NArg() != 0 || !*key) {
 		return errors.New(rotateUsage)
 	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	// An error once the flags parsed prints in the format they asked for.
+	defer func() { err = inFormat(err, *format) }()
 	if flags.NArg() != 0 {
 		return errors.New(usage)
 	}
@@ -234,8 +244,7 @@ func runReceiver(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return operator.ExplainUnknownAuthority(err, ca)
 		}
-		fmt.Fprintf(stdout, "old_key_id=%s new_key_id=%s\n", old, next)
-		return nil
+		return writeKeyRotated(stdout, *format, old, next)
 	}
 	logger := log.New(stdout, "receiver: ", log.LstdFlags|log.LUTC)
 	registry := newRegistry()
@@ -386,4 +395,19 @@ func pluginPath(dir, kind string) (string, error) {
 		return "", fmt.Errorf("plugin %s is not a regular file", path)
 	}
 	return path, nil
+}
+
+// receiverRotated is what receiver rotate --key prints.
+type receiverRotated struct {
+	KeyID    string `json:"key_id"`
+	OldKeyID string `json:"old_key_id"`
+	Action   string `json:"action"`
+}
+
+// writeKeyRotated prints the receiver's new key as an action line with its old key, or as format.
+func writeKeyRotated(w io.Writer, format, old, next string) error {
+	rotated := receiverRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
+	return render(w, format, rotated, func(w io.Writer) error {
+		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil)
+	})
 }

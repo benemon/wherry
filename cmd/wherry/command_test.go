@@ -388,6 +388,37 @@ func (b *bus) admitted(t *testing.T) task {
 	return admitted
 }
 
+// keyValues is the rows of text's first Key/Value block, by key.
+func keyValues(text string) map[string]string {
+	rows := map[string]string{}
+	_, block, _ := strings.Cut(text, "\n---")
+	_, block, _ = strings.Cut(block, "\n")
+	for _, line := range strings.Split(block, "\n") {
+		key, value, ok := strings.Cut(line, " ")
+		if !ok || key == "" {
+			break
+		}
+		rows[key] = strings.TrimSpace(value)
+	}
+	return rows
+}
+
+// replyText is the reply result prints last, after its Key/Value block and a blank line.
+func replyText(text string) string {
+	_, reply, _ := strings.Cut(text, "\n\n")
+	return reply
+}
+
+// tableRow is the fields of text's line whose first field is first, nil without one.
+func tableRow(text, first string) []string {
+	for _, line := range strings.Split(text, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == first {
+			return fields
+		}
+	}
+	return nil
+}
+
 func TestReceiversJSONOutputShape(t *testing.T) {
 	b := newBus(t)
 	silent := operator.ReceiverConfig{Receiver: "receiver-b", Pool: "pool-a", Profiles: []operator.ProfileSettings{{Name: "lab", Plugin: "nomad", Agent: "claude"}}, PluginSHA256: map[string]string{"nomad": fakeSHA256}}
@@ -395,16 +426,19 @@ func TestReceiversJSONOutputShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if err := runReceivers(b.ctx, b.client, []string{"--json"}, &stdout, &stderr); err != nil {
+	if err := runReceivers(b.ctx, b.client, []string{"--format", "json"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("unexpected stderr: %s", stderr.String())
 	}
-	var rows []map[string]any
-	if err := json.Unmarshal(stdout.Bytes(), &rows); err != nil {
+	var listed struct {
+		Receivers []map[string]any `json:"receivers"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &listed); err != nil {
 		t.Fatal(err)
 	}
+	rows := listed.Receivers
 	if len(rows) != 2 {
 		t.Fatalf("got %d rows, want 2", len(rows))
 	}
@@ -413,54 +447,43 @@ func TestReceiversJSONOutputShape(t *testing.T) {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	wantKeys := []string{"capacity", "in_flight", "last_advertised", "pool", "profiles", "receiver_id", "status"}
+	wantKeys := []string{"capacity", "in_flight", "last_advertised", "pool", "profiles", "receiver", "status"}
 	if !reflect.DeepEqual(keys, wantKeys) {
 		t.Fatalf("got JSON fields %v, want %v", keys, wantKeys)
 	}
 	if advertised, err := time.Parse(time.RFC3339, rows[0]["last_advertised"].(string)); err != nil || time.Since(advertised) > time.Minute {
 		t.Fatalf("last_advertised %v, %v; want the RFC 3339 time of the live receiver's advertisement", rows[0]["last_advertised"], err)
 	}
-	if _, ok := rows[1]["last_advertised"]; ok || rows[1]["receiver_id"] != "receiver-b" || rows[1]["status"] != "silent" {
+	if _, ok := rows[1]["last_advertised"]; ok || rows[1]["receiver"] != "receiver-b" || rows[1]["status"] != "silent" {
 		t.Fatalf("row %#v; want the silent receiver without last_advertised", rows[1])
 	}
-	if rows[0]["receiver_id"] != "receiver-a" || rows[0]["status"] != "live" || rows[0]["pool"] != "pool-a" {
+	if rows[0]["receiver"] != "receiver-a" || rows[0]["status"] != "live" || rows[0]["pool"] != "pool-a" {
 		t.Fatalf("unexpected JSON row: %#v", rows[0])
 	}
-	if !strings.Contains(stdout.String(), `{"name":"model","env":"MODEL_API_KEY","configured":true,"source":"file","status":"ready"}`) ||
-		!strings.Contains(stdout.String(), `{"name":"github-token","env":"GH_TOKEN","description":"GitHub token for gh","optional":true,"configured":false,"status":"missing"}`) {
-		t.Fatalf("receivers JSON %s, want each credential's description, source and status", stdout.String())
+	credentials := rows[0]["profiles"].([]any)[0].(map[string]any)["credentials"]
+	want := []any{
+		map[string]any{"name": "model", "env": "MODEL_API_KEY", "configured": true, "source": "file", "status": "ready"},
+		map[string]any{"name": "github-token", "env": "GH_TOKEN", "description": "GitHub token for gh", "optional": true, "configured": false, "status": "missing"},
 	}
-	// The shared fixture has no credential delivered as a file.
-	optional := false
-	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude", Credentials: []operator.AgentCredential{
-		{TaskCredential: wire.TaskCredential{Name: "model", Env: "MODEL_API_KEY"}},
-		{TaskCredential: wire.TaskCredential{Name: "github-token", Env: "GH_TOKEN"}, Description: "GitHub token for gh", Required: &optional},
-		{TaskCredential: wire.TaskCredential{Name: "deploy-key", File: "id_ed25519"}},
-	}}}, DefaultAgent: "claude", DeliveryLimit: 3, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50,
-		VCS: []string{"git.example.test"}}
-	if err := b.service.PoolApply(b.ctx, "pool-a", terms, false); err != nil {
-		t.Fatal(err)
+	if !reflect.DeepEqual(credentials, want) {
+		t.Fatalf("receivers JSON credentials %v, want each credential's description, source and status", credentials)
 	}
 	stdout.Reset()
 	if err := runReceivers(b.ctx, b.client, nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(stdout.String(), "\n")
-	profile := slices.Index(lines, "  profile=lab plugin=nomad agent=claude ready=true labels=runtime=exec replicas=1 in_flight=0 inline_limit=49152")
-	if profile < 0 || len(lines) < profile+4 {
-		t.Fatalf("receivers output %q has no profile line without credentials= followed by its credentials", stdout.String())
+	if header := strings.Fields(strings.Split(stdout.String(), "\n")[0]); !slices.Equal(header, []string{"RECEIVER", "POOL", "STATUS", "IN_FLIGHT", "CAPACITY", "READY", "AGE", "AGENTS", "GATED"}) {
+		t.Fatalf("receivers header %q", header)
 	}
-	want := []string{
-		"    credential=model target=env:MODEL_API_KEY status=ready",
-		`    credential=github-token target=env:GH_TOKEN status=missing optional=true description="GitHub token for gh"`,
-		"    credential=deploy-key target=file:id_ed25519 status=missing",
+	if row := tableRow(stdout.String(), "receiver-a"); len(row) != 9 || !slices.Equal(row[:6], []string{"receiver-a", "pool-a", "live", "0", "1", "1/1"}) || !slices.Equal(row[7:], []string{"claude", "-"}) {
+		t.Fatalf("receivers output %q; want receiver-a live with its ready profile's agent", stdout.String())
 	}
-	if got := lines[profile+1 : profile+4]; !slices.Equal(got, want) {
-		t.Fatalf("credential lines\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if row := tableRow(stdout.String(), "receiver-b"); !slices.Equal(row, []string{"receiver-b", "pool-a", "silent", "0", "0", "0/1", "-", "claude", "-"}) {
+		t.Fatalf("receivers output %q; want receiver-b silent with no age", stdout.String())
 	}
 }
 
-// A receiver whose advertisement says it claims nothing shows why, in text and JSON.
+// A receiver whose advertisement says it claims nothing shows why, in text and JSON, as the wire's gate token.
 func TestReceiversShowsGated(t *testing.T) {
 	b := newBus(t)
 	b.produce(t, operator.PoolReceiversTopic("pool-a"), "receiver-a", b.sign(t, &wire.Advertisement{Receiver: "receiver-a", Pool: "pool-a",
@@ -469,14 +492,14 @@ func TestReceiversShowsGated(t *testing.T) {
 	if err := runReceivers(b.ctx, b.client, nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if line, _, _ := strings.Cut(stdout.String(), "\n"); !strings.HasSuffix(line, " status=live gated=suspended") {
-		t.Fatalf("receiver line %q; want it to end status=live gated=suspended", line)
+	if row := tableRow(stdout.String(), "receiver-a"); len(row) != 9 || row[2] != "live" || row[8] != "suspended" {
+		t.Fatalf("receivers output %q; want receiver-a live, GATED suspended", stdout.String())
 	}
 	stdout.Reset()
-	if err := runReceivers(b.ctx, b.client, []string{"--json"}, &stdout, &stderr); err != nil {
+	if err := runReceivers(b.ctx, b.client, []string{"-F", "json"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), `"gated":"suspended"`) {
+	if !strings.Contains(stdout.String(), `"gated": "suspended"`) {
 		t.Fatalf("receivers JSON %s; want gated", stdout.String())
 	}
 }
@@ -494,15 +517,17 @@ func TestReceiversShowsEnded(t *testing.T) {
 	if err := runReceivers(b.ctx, b.client, nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if want := "receiver=receiver-a pool=pool-a capacity=0 in_flight=0 advertisement_age=- status=ended\n"; stdout.String() != want || stderr.Len() != 0 {
-		t.Fatalf("stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
+	if row := tableRow(stdout.String(), "receiver-a"); !slices.Equal(row, []string{"receiver-a", "pool-a", "ended", "0", "0", "0/0", "-", "-", "-"}) || stderr.Len() != 0 {
+		t.Fatalf("stdout %q stderr %q, want receiver-a ended", stdout.String(), stderr.String())
 	}
 	stdout.Reset()
-	if err := runReceivers(b.ctx, b.client, []string{"--json"}, &stdout, &stderr); err != nil {
+	if err := runReceivers(b.ctx, b.client, []string{"--format", "json"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if want := `[{"receiver_id":"receiver-a","pool":"pool-a","profiles":[],"capacity":0,"in_flight":0,"status":"ended"}]` + "\n"; stdout.String() != want {
-		t.Fatalf("stdout %q, want %q", stdout.String(), want)
+	var listed map[string]any
+	want := map[string]any{"receivers": []any{map[string]any{"receiver": "receiver-a", "pool": "pool-a", "profiles": []any{}, "capacity": 0.0, "in_flight": 0.0, "status": "ended"}}}
+	if err := json.Unmarshal(stdout.Bytes(), &listed); err != nil || !reflect.DeepEqual(listed, want) {
+		t.Fatalf("stdout %q, want %v", stdout.String(), want)
 	}
 }
 
@@ -517,6 +542,19 @@ func TestSubmitNeverPrintsCredential(t *testing.T) {
 	}
 	if records, err := readTopic(b.ctx, b.receiver, operator.HostTopic("tenant-a", "host-a")); err != nil || len(records) != 1 {
 		t.Fatalf("host topic holds %d records, %v; want the key registration alone", len(records), err)
+	}
+}
+
+// A follow-up command submit cannot build fails before the submit, so no run is left whose ID was never printed.
+func TestSubmitFollowUpErrorSubmitsNothing(t *testing.T) {
+	b := newBus(t)
+	t.Setenv("WHERRY_CONFIG", "~/host.yaml")
+	t.Setenv("HOME", "")
+	var stdout, stderr bytes.Buffer
+	err := runSubmit(b.ctx, b.client, []string{"--prompt", "work"}, &stdout, &stderr)
+	runs, runsErr := b.client.Runs(b.ctx)
+	if err == nil || runsErr != nil || len(runs.Runs) != 0 {
+		t.Fatalf("submit = %v, %d runs (%v); want the error and no run", err, len(runs.Runs), runsErr)
 	}
 }
 
@@ -549,14 +587,14 @@ func TestWaitPrintsNonTextPartPlaceholders(t *testing.T) {
 		{Raw: wire.StdBytes("hello"), MediaType: "text/plain"},
 		{URL: "https://example.test/report.pdf"},
 	})
-	if want := "done\n[raw text/plain 5 bytes]\n[url https://example.test/report.pdf]\n"; got != want {
+	if want := "done\n[raw text/plain 5 bytes]\n[url https://example.test/report.pdf]\n"; replyText(got) != want || keyValues(got)["state"] != "task_state_completed" {
 		t.Fatalf("stdout %q, want %q", got, want)
 	}
 }
 
 func TestWaitPrintsDataPart(t *testing.T) {
 	got := waitOutput(t, []wire.Part{{Data: jsontext.Value(`{"answer":42,"items":["a","b"]}`), MediaType: "application/json"}})
-	if want := "{\"answer\":42,\"items\":[\"a\",\"b\"]}\n"; got != want {
+	if want := "{\"answer\":42,\"items\":[\"a\",\"b\"]}\n"; replyText(got) != want {
 		t.Fatalf("stdout %q, want %q", got, want)
 	}
 }
@@ -602,11 +640,11 @@ func TestWaitPrintsFailed(t *testing.T) {
 	runID := admitted.submission.Wherry.Run
 	var stdout, stderr bytes.Buffer
 	err := runWait(b.ctx, b.client, []string{runID, "--timeout", "5s"}, &stdout, &stderr)
-	if err == nil || err.Error() != "run ended in TASK_STATE_FAILED" {
+	if err == nil || err.Error() != "run ended in task_state_failed" {
 		t.Fatalf("error %v", err)
 	}
 	want := "the agent exited with status 1\n"
-	if got := stdout.String(); got != want || stderr.Len() != 0 {
+	if got := stdout.String(); replyText(got) != want || keyValues(got)["state"] != "task_state_failed" || stderr.Len() != 0 {
 		t.Fatalf("stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
 	}
 }
@@ -619,24 +657,24 @@ func TestCancelCLI(t *testing.T) {
 	if err := runCancel(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if stdout.String() != "run_id="+runID+" cancel=requested\n" || stderr.Len() != 0 {
+	if stdout.String() != "run="+runID+" cancel requested\n" || stderr.Len() != 0 {
 		t.Fatalf("cancel stdout %q stderr %q", stdout.String(), stderr.String())
 	}
 	b.cancelRun(t, admitted)
 	stdout.Reset()
 	err := runWait(b.ctx, b.client, []string{runID, "--timeout", "5s"}, &stdout, &stderr)
-	if err == nil || err.Error() != "run ended in TASK_STATE_CANCELED" {
+	if err == nil || err.Error() != "run ended in task_state_canceled" {
 		t.Fatalf("wait error %v", err)
 	}
-	if stdout.Len() != 0 || stderr.Len() != 0 {
+	if keyValues(stdout.String())["state"] != "task_state_canceled" || replyText(stdout.String()) != "" || stderr.Len() != 0 {
 		t.Fatalf("wait stdout %q stderr %q", stdout.String(), stderr.String())
 	}
 	stdout.Reset()
 	if err := runEvents(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n"); len(lines) != 2 ||
-		!strings.Contains(lines[1], "kind=terminal state=TASK_STATE_CANCELED receiver=receiver-a") {
+	if lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n"); len(lines) != 3 ||
+		!slices.Equal(strings.Fields(lines[2])[1:4], []string{"terminal", "task_state_canceled", "receiver-a"}) {
 		t.Fatalf("events stdout %q", stdout.String())
 	}
 	if err := runCancel(b.ctx, b.client, []string{"run-missing"}, &stdout, &stderr); err == nil || err.Error() != "cancel run-missing: run not found" {
@@ -651,8 +689,8 @@ func TestStatusOfAWorkingRunExitsZero(t *testing.T) {
 	if err := runStatus(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatalf("status of a WORKING run: %v", err)
 	}
-	if want := "TASK_STATE_WORKING\n"; stdout.String() != want || stderr.Len() != 0 {
-		t.Fatalf("stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
+	if rows := keyValues(stdout.String()); rows["run"] != runID || rows["state"] != "task_state_working" || rows["pool"] != "pool-a" || rows["message"] != "" || stderr.Len() != 0 {
+		t.Fatalf("stdout %q stderr %q, want the run task_state_working", stdout.String(), stderr.String())
 	}
 }
 
@@ -663,9 +701,8 @@ func TestStatusPrintsFailed(t *testing.T) {
 	if err := runStatus(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	want := "TASK_STATE_FAILED\nthe agent exited with status 1\n"
-	if stdout.String() != want || stderr.Len() != 0 {
-		t.Fatalf("stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
+	if rows := keyValues(stdout.String()); rows["state"] != "task_state_failed" || rows["message"] != "the agent exited with status 1" || stderr.Len() != 0 {
+		t.Fatalf("stdout %q stderr %q, want the run failed with its message", stdout.String(), stderr.String())
 	}
 }
 
@@ -684,21 +721,21 @@ func TestWaitAndStatusReportAnUnclaimedRunPastItsStartBy(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "not started by task_started_by (") || !strings.HasSuffix(err.Error(), "): no receiver claimed the task; now: lab on receiver-a advertises room") {
 		t.Fatalf("wait error %v", err)
 	}
-	if stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Fatalf("wait stdout %q stderr %q, want nothing", stdout.String(), stderr.String())
+	if rows := keyValues(stdout.String()); rows["state"] != "task_state_submitted" || len(rows) != 2 || replyText(stdout.String()) != "" || stderr.Len() != 0 {
+		t.Fatalf("wait stdout %q stderr %q, want the run's state alone", stdout.String(), stderr.String())
 	}
 	unclaimed := err.Error()
 	stdout.Reset()
 	if err := runStatus(b.ctx, b.client, []string{submitted.RunID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if want := "TASK_STATE_SUBMITTED\n" + unclaimed + "\n"; stdout.String() != want || stderr.Len() != 0 {
-		t.Fatalf("status stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
+	if rows := keyValues(stdout.String()); rows["state"] != "task_state_submitted" || rows["unclaimed"] != unclaimed || stderr.Len() != 0 {
+		t.Fatalf("status stdout %q stderr %q, want unclaimed %q", stdout.String(), stderr.String(), unclaimed)
 	}
 }
 
-// When wait's timeout passes on a queued run, it says on standard error why the run waits and that a cancel waits for a
-// claim, as status does on standard output.
+// When wait's timeout passes on a queued run, it says why the run waits and that a cancel waits for a claim, as status
+// does.
 func TestWaitTimeoutSaysWhyARunWaits(t *testing.T) {
 	b := newBus(t)
 	submitted, err := b.client.Submit(b.ctx, busclient.SubmitInput{Selector: []wire.Requirement{}, Prompt: "work", EndBy: time.Now().Add(time.Hour), StartBy: time.Now().Add(10 * time.Minute)})
@@ -714,16 +751,16 @@ func TestWaitTimeoutSaysWhyARunWaits(t *testing.T) {
 	if err := runWait(b.ctx, b.client, []string{submitted.RunID, "--timeout", "1s"}, &stdout, &stderr); !errors.As(err, &exit) || exit.code != timeoutCode {
 		t.Fatalf("wait = %v, want the timeout", err)
 	}
-	lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")
-	if stdout.Len() != 0 || len(lines) != 2 || lines[0] != "queued: lab on receiver-a advertises room" || !strings.HasPrefix(lines[1], "cancel requested ") {
+	waited := keyValues(stdout.String())
+	if waited["state"] != "task_state_submitted" || waited["waiting"] != "queued: lab on receiver-a advertises room" || !strings.HasPrefix(waited["cancel"], "requested ") || stderr.Len() != 0 {
 		t.Fatalf("wait stdout %q stderr %q, want the waiting reason and the pending cancel", stdout.String(), stderr.String())
 	}
-	stderr.Reset()
+	stdout.Reset()
 	if err := runStatus(b.ctx, b.client, []string{submitted.RunID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if want := "TASK_STATE_SUBMITTED\n" + strings.Join(lines, "\n") + "\n"; stdout.String() != want {
-		t.Fatalf("status stdout %q, want %q", stdout.String(), want)
+	if rows := keyValues(stdout.String()); rows["waiting"] != waited["waiting"] || rows["cancel"] != waited["cancel"] {
+		t.Fatalf("status stdout %q, want wait's waiting and cancel rows %v", stdout.String(), waited)
 	}
 }
 
@@ -759,9 +796,8 @@ func TestWaitTimeoutOfAResubmittedRunSaysWhyItsReplacementWaits(t *testing.T) {
 	if err := runWait(b.ctx, b.client, []string{runID, "--timeout", "1s"}, &stdout, &stderr); !errors.As(err, &exit) || exit.code != timeoutCode {
 		t.Fatalf("wait = %v, want the timeout", err)
 	}
-	lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")
-	if len(lines) != 2 || lines[0] != "queued: lab on receiver-a advertises room" || !strings.HasPrefix(lines[1], "cancel requested ") {
-		t.Fatalf("wait stderr %q, want the replacement's waiting reason and pending cancel", stderr.String())
+	if rows := keyValues(stdout.String()); rows["waiting"] != "queued: lab on receiver-a advertises room" || !strings.HasPrefix(rows["cancel"], "requested ") {
+		t.Fatalf("wait stdout %q, want the replacement's waiting reason and pending cancel", stdout.String())
 	}
 }
 
@@ -776,9 +812,10 @@ func TestStatusOfAnUnknownRunFails(t *testing.T) {
 func TestStatusListsRuns(t *testing.T) {
 	b := newBus(t)
 	var stdout, stderr bytes.Buffer
-	if err := runStatus(b.ctx, b.client, nil, &stdout, &stderr); err != nil || stdout.Len() != 0 || stderr.Len() != 0 {
+	if err := runStatus(b.ctx, b.client, nil, &stdout, &stderr); err != nil || stdout.Len() != 0 || stderr.String() != "No runs\n" {
 		t.Fatalf("empty list: %v, stdout %q stderr %q", err, stdout.String(), stderr.String())
 	}
+	stderr.Reset()
 	working := b.admitted(t).submission.Wherry.Run
 	submitted, err := b.client.Submit(b.ctx, busclient.SubmitInput{Selector: []wire.Requirement{}, Prompt: "work", EndBy: time.Now().Add(time.Minute), StartBy: time.Now().Add(time.Minute)})
 	if err != nil {
@@ -787,9 +824,11 @@ func TestStatusListsRuns(t *testing.T) {
 	if err := runStatus(b.ctx, b.client, nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	want := submitted.RunID + " pool=pool-a TASK_STATE_SUBMITTED\n" + working + " pool=pool-a TASK_STATE_WORKING\n"
-	if stdout.String() != want || stderr.Len() != 0 {
-		t.Fatalf("stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
+	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
+	if len(lines) != 3 || !slices.Equal(strings.Fields(lines[0]), []string{"RUN", "POOL", "MODEL", "STATE"}) ||
+		!slices.Equal(strings.Fields(lines[1]), []string{submitted.RunID, "pool-a", "-", "task_state_submitted"}) ||
+		!slices.Equal(strings.Fields(lines[2]), []string{working, "pool-a", "-", "task_state_working"}) || stderr.Len() != 0 {
+		t.Fatalf("stdout %q stderr %q, want both runs, latest first", stdout.String(), stderr.String())
 	}
 }
 
@@ -821,8 +860,9 @@ func TestEventsPrintsStatusesAndChunkCounts(t *testing.T) {
 	if err := runEvents(b.ctx, b.client, []string{submitted.RunID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	want := "attempt=1 kind=terminal state=TASK_STATE_REJECTED receiver=receiver-a time=2026-10-17T10:00:00.000Z message=\"not started by task_started_by (2026-10-17T10:00:00Z)\"\n" +
-		"attempt=1 transcript_chunks=2\n"
+	want := "ATTEMPT  KIND      STATE                RECEIVER    TIME                      MESSAGE\n" +
+		"1        terminal  task_state_rejected  receiver-a  2026-10-17T10:00:00.000Z  not started by task_started_by (2026-10-17T10:00:00Z)\n" +
+		"\nATTEMPT  CHUNKS\n1        2\n"
 	if stdout.String() != want {
 		t.Fatalf("stdout %q, want %q", stdout.String(), want)
 	}
@@ -859,8 +899,8 @@ func TestStatusShowsPlacing(t *testing.T) {
 	if err := runStatus(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if want := "TASK_STATE_WORKING\n" + placingExhausted + "\n"; stdout.String() != want || stderr.Len() != 0 {
-		t.Fatalf("stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
+	if rows := keyValues(stdout.String()); rows["state"] != "task_state_working" || rows["message"] != placingExhausted || stderr.Len() != 0 {
+		t.Fatalf("stdout %q stderr %q, want the latest placing message", stdout.String(), stderr.String())
 	}
 }
 
@@ -886,15 +926,15 @@ func TestStatusAndEventsShowTheWorkingLine(t *testing.T) {
 	if err := runStatus(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if want := "TASK_STATE_WORKING\n" + workingLine + "\n"; stdout.String() != want || stderr.Len() != 0 {
-		t.Fatalf("status stdout %q stderr %q, want %q", stdout.String(), stderr.String(), want)
+	if rows := keyValues(stdout.String()); rows["state"] != "task_state_working" || rows["message"] != workingLine || stderr.Len() != 0 {
+		t.Fatalf("status stdout %q stderr %q, want the working line", stdout.String(), stderr.String())
 	}
 	stdout.Reset()
 	if err := runEvents(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
-	if want := "attempt=1 kind=working state=TASK_STATE_WORKING receiver=receiver-a time=" + timestamp + " message=\"" + workingLine + "\""; len(lines) != 3 || lines[2] != want || stderr.Len() != 0 {
+	if want := strings.Fields("1 working task_state_working receiver-a " + timestamp + " " + workingLine); len(lines) != 4 || !slices.Equal(strings.Fields(lines[3]), want) || stderr.Len() != 0 {
 		t.Fatalf("events stdout %q stderr %q, want the working status last as %q", stdout.String(), stderr.String(), want)
 	}
 }
@@ -906,9 +946,9 @@ func TestEventsListPlacing(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "attempt=1 kind=claimed state=TASK_STATE_WORKING ") ||
-		lines[1] != "attempt=1 kind=placing state=TASK_STATE_WORKING receiver=receiver-a time="+times[0]+" message=\""+placingFiltered+"\"" ||
-		lines[2] != "attempt=1 kind=placing state=TASK_STATE_WORKING receiver=receiver-a time="+times[1]+" message=\""+placingExhausted+"\"" ||
+	if len(lines) != 4 || !slices.Equal(strings.Fields(lines[1])[:3], []string{"1", "claimed", "task_state_working"}) ||
+		!slices.Equal(strings.Fields(lines[2]), strings.Fields("1 placing task_state_working receiver-a "+times[0]+" "+placingFiltered)) ||
+		!slices.Equal(strings.Fields(lines[3]), strings.Fields("1 placing task_state_working receiver-a "+times[1]+" "+placingExhausted)) ||
 		stderr.Len() != 0 {
 		t.Fatalf("stdout %q stderr %q, want claimed then both placing statuses", stdout.String(), stderr.String())
 	}
@@ -921,7 +961,7 @@ func TestLogsPrintsTheLatestAttemptsLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOut := "{\"type\":\"start\"}\nsecond [redacted:model]\n\xff\xfe\n\"q\"\n\n" + transcriptBig + "\ntail\nstale past the second attempt's first line\n"
-	wantErr := "line at offset 40 not stored: sha256=" + hashOf("x") + " size=600000\nmodel redacted 1 times\n"
+	wantErr := "Warning: line at offset 40 not stored (sha256 " + hashOf("x") + ", 600000 bytes)\nWarning: model redacted 1 times\n"
 	if stdout.String() != wantOut || stderr.String() != wantErr {
 		t.Fatalf("stdout %q stderr %q, want %q and %q", stdout.String(), stderr.String(), wantOut, wantErr)
 	}
@@ -930,7 +970,7 @@ func TestLogsPrintsTheLatestAttemptsLines(t *testing.T) {
 	if err := runEvents(b.ctx, b.client, []string{runID}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), `message="using [redacted:model]"`) || stderr.String() != "model redacted 1 times\n" {
+	if !strings.Contains(stdout.String(), "  using [redacted:model]\n") || stderr.String() != "Warning: model redacted 1 times\n" {
 		t.Fatalf("events stdout %q stderr %q", stdout.String(), stderr.String())
 	}
 }
@@ -979,7 +1019,7 @@ func TestPromptReadsTextFileAndStandardInput(t *testing.T) {
 		if err := runSubmit(b.ctx, b.client, []string{"--prompt", value}, &stdout, &stderr); err != nil {
 			t.Fatalf("submit --prompt %q: %v", value, err)
 		}
-		runID, _, _ := strings.Cut(strings.TrimPrefix(stdout.String(), "run_id="), " ")
+		runID := submittedID(stdout.String())
 		return b.tasks(t, runID)[0].submission.Message.Parts[0].Text
 	}
 	for value, want := range map[string]string{"the text": "the text", "@brief.md": "from the file", "@~/brief.md": "from the file", "@-": "from standard input"} {
@@ -1105,7 +1145,7 @@ func TestUsageErrors(t *testing.T) {
 		}, "unknown host command \"key\""},
 		{"host rotate without --key", func(stderr *bytes.Buffer) error {
 			return run([]string{"host", "rotate"}, stderr, stderr)
-		}, "usage: wherry host rotate --key|--scram [--config-file <file>]"},
+		}, "usage: wherry host rotate --key|--scram [--format json|yaml] [--config-file <file>]"},
 		{"receiver rotate without --key", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "rotate"}, stderr, stderr)
 		}, "usage: wherry receiver rotate --key [--config-file <file>]"},
@@ -1152,7 +1192,7 @@ func TestKeyAndInit(t *testing.T) {
 	if again, err := trust.LoadSigningKeyFile(keyPath); err != nil || !again.Equal(key) {
 		t.Fatal("second init replaced the host key")
 	}
-	if err := run([]string{"host", "rotate", "--key", "--config-file", config, "extra"}, &stdout, &stderr); err == nil || err.Error() != "usage: wherry host rotate --key|--scram [--config-file <file>]" {
+	if err := run([]string{"host", "rotate", "--key", "--config-file", config, "extra"}, &stdout, &stderr); err == nil || err.Error() != "usage: wherry host rotate --key|--scram [--format json|yaml] [--config-file <file>]" {
 		t.Fatalf("got %v, want host rotate usage error", err)
 	}
 }
@@ -1222,7 +1262,7 @@ func TestSubmitGitFlags(t *testing.T) {
 		if err := runSubmit(b.ctx, client, append(slices.Clone(base), flags...), &stdout, &stderr); err != nil {
 			t.Fatal(err)
 		}
-		runID, _, _ := strings.Cut(strings.TrimPrefix(stdout.String(), "run_id="), " ")
+		runID := submittedID(stdout.String())
 		return b.tasks(t, runID)[0].submission
 	}
 	// The longest URL prefix of the remote gives the clone its credential and host key.

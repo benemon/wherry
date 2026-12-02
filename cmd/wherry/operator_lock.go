@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	json "encoding/json/v2"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -24,17 +23,11 @@ type operatorLockHolder struct {
 // another command holds it, and records the holder for the next one to name.
 func lockOperator(path, verb string, args []string, out io.Writer) (func(), error) {
 	release, err := busclient.LockFile(context.Background(), path, func(contents []byte) {
-		var holder operatorLockHolder
-		if json.Unmarshal(contents, &holder) != nil {
-			fmt.Fprintln(out, "waiting for another operator command")
-			return
+		holder := &operatorLockHolder{}
+		if json.Unmarshal(contents, holder) != nil {
+			holder = nil
 		}
-		fmt.Fprintf(out, "waiting for %s (pid %d on %s, since %s)", holder.Command, holder.PID, holder.Host, holder.Since.Format(time.RFC3339))
-		if holder.Verb == "revoke" || holder.Verb == "remove" {
-			fmt.Fprintln(out, "; to go first, interrupt that command and run it again afterwards")
-		} else {
-			fmt.Fprintln(out, "; do not interrupt it: an approve that is interrupted, or that ends on a timeout, can leave an upsert the broker makes later")
-		}
+		writeWarning(out, lockWaitWarning(holder), nil)
 	})
 	if err != nil {
 		return nil, err

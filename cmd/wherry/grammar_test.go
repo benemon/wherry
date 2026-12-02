@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"maps"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -114,20 +118,64 @@ func TestOperatorResourceFlagRules(t *testing.T) {
 	}
 }
 
-// Every flag is a long flag: -f is undefined everywhere it was taken, and --wait is submit's alone, so the operator
-// has no --wait and --timeout belongs to the forms that wait.
-func TestShortFlagsAreGone(t *testing.T) {
+// Exactly nine flags take a one-letter alias, each a second name of one long flag wherever a command lists it, and
+// both spellings parse to one value; the operator's removed -f stays undefined, --wait is submit's alone, so the
+// operator has no --wait, and --timeout belongs to the forms that wait.
+func TestShortFlags(t *testing.T) {
+	want := map[string]string{"F": "format", "c": "config-file", "d": "dir", "f": "follow", "w": "wait", "p": "prompt", "l": "selector", "a": "agent", "m": "model"}
+	if !maps.Equal(shortFlags, want) {
+		t.Fatalf("short flags = %v; want %v", shortFlags, want)
+	}
+	listed := map[string]bool{}
+	oneLetter := regexp.MustCompile(`(?m)^  -{1,2}([A-Za-z])(?:[ ,]|$).*`)
+	for where, text := range helpTexts(t) {
+		for _, match := range oneLetter.FindAllStringSubmatch(text, -1) {
+			short := match[1]
+			if long, ok := shortFlags[short]; !ok || !strings.HasPrefix(match[0], "  -"+short+", --"+long) {
+				t.Errorf("%s lists %q; want only the nine aliases, each as -x, --long", where, match[0])
+			}
+			listed[short] = true
+		}
+	}
+	for short := range shortFlags {
+		if !listed[short] && short != "d" && short != "F" {
+			t.Errorf("no command's help lists -%s", short)
+		}
+	}
+	for _, short := range []string{"d", "F"} {
+		_, options, err := operatorArgs([]string{"check", "-" + short, "json"})
+		if err != nil || options[shortFlags[short]] != "json" {
+			t.Errorf("operator check -%s json = %v, %v; want --%s json", short, options, err, shortFlags[short])
+		}
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("WHERRY_CONFIG", "")
+	absent := filepath.Join(t.TempDir(), "absent")
+	for _, pair := range [][2][]string{
+		{{"host", "status", "-c", absent}, {"host", "status", "--config-file", absent}},
+		{{"receiver", "rotate", "--key", "-c", absent}, {"receiver", "rotate", "--key", "--config-file", absent}},
+		{{"logs", "run-a", "-f", "-c", absent}, {"logs", "run-a", "--follow", "--config-file", absent}},
+		{{"submit", "-p", "@" + absent}, {"submit", "--prompt", "@" + absent}},
+		{{"submit", "-w", "--outputs-dir", absent, "-p", "@" + absent}, {"submit", "--wait", "--outputs-dir", absent, "--prompt", "@" + absent}},
+		{{"submit", "-p", "x", "-l", "=v"}, {"submit", "--prompt", "x", "--selector", "=v"}},
+		{{"submit", "-p", "x", "-a", "a", "-m", "m", "-c", absent}, {"submit", "--prompt", "x", "--agent", "a", "--model", "m", "--config-file", absent}},
+	} {
+		short, long := run(pair[0], io.Discard, io.Discard), run(pair[1], io.Discard, io.Discard)
+		if short == nil || long == nil || short.Error() != long.Error() || strings.Contains(short.Error(), "flag") || strings.Contains(short.Error(), "requires") {
+			t.Errorf("wherry %s = %v; wherry %s = %v; want one error past the flags", strings.Join(pair[0], " "), short, strings.Join(pair[1], " "), long)
+		}
+	}
 	for _, test := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"operator", "apply", "--pool", "pool-a", "-f", "pool.yaml"}, "flag provided but not defined: -f"},
 		{[]string{"operator", "apply", "--receiver", "receiver-a", "-f", "receiver.yaml"}, "flag provided but not defined: -f"},
-		{[]string{"host", "logs", "run-a", "-f"}, "flag provided but not defined: -f"},
-		{[]string{"logs", "run-a", "-f"}, "flag provided but not defined: -f"},
+		{[]string{"host", "events", "run-a", "-f"}, "flag provided but not defined: -f"},
 		{[]string{"operator", "remove", "--receiver", "receiver-a", "--wait", "1s"}, "flag provided but not defined: -wait"},
 		{[]string{"operator", "remove", "--host", "host-a", "--tenant", "tenant-a", "--wait", "1s"}, "flag provided but not defined: -wait"},
 		{[]string{"operator", "remove", "--tenant", "tenant-a", "--timeout", "1s"}, "unknown option --timeout"},
+		{[]string{"dev", "init", "-a", "mock"}, "flag provided but not defined: -a"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if err := run(test.args, &stdout, &stderr); err == nil || err.Error() != test.want {

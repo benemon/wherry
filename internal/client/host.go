@@ -128,7 +128,7 @@ type CancelResult struct {
 // Receiver describes a receiver of a pool the tenant is entitled to, its profiles as wherry.operator records them and its
 // latest advertisement.
 type Receiver struct {
-	ReceiverID     string    `json:"receiver_id"`
+	ReceiverID     string    `json:"receiver"`
 	Pool           string    `json:"pool"`
 	Profiles       []Profile `json:"profiles"`
 	Capacity       int64     `json:"capacity"`

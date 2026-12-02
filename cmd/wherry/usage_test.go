@@ -143,7 +143,7 @@ func TestHelpPrintsUsage(t *testing.T) {
 		{[]string{"host", "submit", "-h"}, "Usage of submit:\n"},
 		{[]string{"submit", "-h"}, "Usage of submit:\n"},
 		{[]string{"host", "mcp", "-h"}, "Usage of mcp:\n"},
-		{[]string{"version", "-h"}, "usage: wherry version\n"},
+		{[]string{"version", "-h"}, "usage: wherry version [--format json|yaml]\n"},
 		{[]string{"receiver", "-h"}, "usage: wherry receiver <run|rotate --key> [--config-file <file>]\n"},
 		{[]string{"dev", "-h"}, "usage: wherry dev <init|up|down [--reset]> [--instance <name>]\n"},
 	} {
