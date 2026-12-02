@@ -362,11 +362,6 @@ func TestLockFileIsMadePrivate(t *testing.T) {
 // scram.next, never in neither.
 func TestPromotionStoppedBetweenItsWritesKeepsThePassword(t *testing.T) {
 	h := newHostFiles(t)
-	// A session long enough to outlive the upsert, so the writer still reads wherry.operator after it.
-	reauth := "60000"
-	if responses, err := kadm.NewClient(h.service.Operator).AlterBrokerConfigs(context.Background(), []kadm.AlterConfig{{Op: kadm.SetConfig, Name: "connections.max.reauth.ms", Value: &reauth}}); err != nil || responses[0].Err != nil {
-		t.Fatalf("broker settings: %v %v", err, responses)
-	}
 	writer := h.process(t)
 	if err := writer.RotateSCRAM(context.Background(), func(SCRAMEvent) {}); err != nil {
 		t.Fatal(err)
@@ -375,6 +370,15 @@ func TestPromotionStoppedBetweenItsWritesKeepsThePassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The broker acknowledges the upsert and keeps the bundle's password, which the writer's reads offer on any new
+	// connection: kgo closes the fetch connection when a read ends with a fetch in flight.
+	h.cluster.ControlKey(int16(kmsg.AlterUserSCRAMCredentials), func(request kmsg.Request) (kmsg.Response, error, bool) {
+		response := kmsg.NewPtrAlterUserSCRAMCredentialsResponse()
+		for _, upsertion := range request.(*kmsg.AlterUserSCRAMCredentialsRequest).Upsertions {
+			response.Results = append(response.Results, kmsg.AlterUserSCRAMCredentialsResponseResult{User: upsertion.Name})
+		}
+		return response, nil, true
+	})
 	if _, err := h.service.ApproveRequests(context.Background(), h.next(t), false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
