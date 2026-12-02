@@ -370,7 +370,7 @@ func TestOneSuspensionReadPerPass(t *testing.T) {
 	}
 }
 
-// With no snapshot pool suspend returns at once, saying so.
+// With no snapshot pool suspend returns false at once.
 func TestSuspendWithNoCustodianReturns(t *testing.T) {
 	f := newBareFixture(t)
 	acknowledged, err := f.service.PoolSuspendAcknowledged(f.ctx, testPool, true, io.Discard)

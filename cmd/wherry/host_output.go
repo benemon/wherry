@@ -215,9 +215,8 @@ func writeEvents(stdout, stderr io.Writer, output eventsOutput) error {
 	return nil
 }
 
-// writeReply prints result's reply: Key/Value of the run, or with notes pending, of why it waits, its outputs with the git command for each git output and
-// not_fetched under them, then the reply text, last, so a caller that keeps only the tail of the output still sees it;
-// its notes go to stderr.
+// writeReply prints result's reply as Key/Value, its outputs table and hints, then the reply text last, so a caller
+// keeping only the tail still sees it; notes go to stderr.
 func writeReply(stdout, stderr io.Writer, reply waitReply, notes waitNotes) error {
 	rows := []pair{{"run", reply.ID}, {"state", textState(reply.State)}}
 	if reply.Model != "" {

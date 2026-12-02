@@ -215,13 +215,7 @@ func runReceiver(args []string, stdout, stderr io.Writer) (err error) {
 		return err
 	}
 	// An error once the flags parsed prints in the format they asked for.
-	if *format != "" {
-		defer func() {
-			if err != nil {
-				err = formatErr{err, *format}
-			}
-		}()
-	}
+	defer func() { err = inFormat(err, *format) }()
 	if flags.NArg() != 0 {
 		return errors.New(usage)
 	}

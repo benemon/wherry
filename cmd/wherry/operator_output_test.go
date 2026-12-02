@@ -110,7 +110,7 @@ func TestOperatorShapes(t *testing.T) {
 	report := checkedOf([]operator.CredentialProblem{{Tenant: "ben", Host: "old", Credential: "none"}, {Tenant: "ben", Host: "work", Credential: "enrolment"}},
 		[]operator.Leftover{{Topic: "wherry.host.ben.old", Tenant: "ben", Host: "old", Offsets: 2}, {Topic: "wherry.receiver.r9", Receiver: "r9", Kept: true}})
 	listed := requestsListedOf(operator.RequestList{Requests: []operator.ListedRequest{{Request: "3f9c", Tenant: "ben", Host: "work", Kind: "scram-sha-512", State: "pending"}}, BadSignatures: 3})
-	receiver := receiverApplied{Receiver: "r1", Action: "configured", Bundle: "bundles/receivers/r1.bundle", Restart: true, Doc: operatorDocs + "install-receiver-nomad",
+	receiver := receiverApplied{Receiver: "r1", Action: "configured", Bundle: "bundles/receivers/r1.bundle", Restart: true, Doc: docsSite + "install-receiver-nomad",
 		LocalConfig: "receivers/r1.config.yaml", LocalConfigState: "present"}
 	revoked := hostBundled{Tenant: "ben", Host: "work", Bundle: "bundles/hosts/ben/work.bundle", Action: "revoked", Next: []hint{hostInitHint("bundles/hosts/ben/work.bundle")},
 		Warnings: []string{"a session opened with the old password can last up to 800ms more"}}
@@ -143,9 +143,9 @@ func TestOperatorShapes(t *testing.T) {
 			"receiver=r1 configured\n  bundle: bundles/receivers/r1.bundle\n  restart: true\n  doc: https://benemon.github.io/wherry/install-receiver-nomad\n  local_config: receivers/r1.config.yaml\n  local_config_state: present\n", "",
 			map[string]any{"receiver": "r1", "action": "configured", "bundle": "bundles/receivers/r1.bundle", "restart": true, "doc": "https://benemon.github.io/wherry/install-receiver-nomad",
 				"local_config": "receivers/r1.config.yaml", "local_config_state": "present", "dry_run": false}},
-		{"receiver unchanged", receiverApplied{Receiver: "r1", Action: "unchanged", Doc: operatorDocs + "install"},
+		{"receiver unchanged", receiverApplied{Receiver: "r1", Action: "unchanged", Doc: docsSite + "install"},
 			func(stdout, stderr *bytes.Buffer) error {
-				return writeReceiverApplied(stdout, receiverApplied{Receiver: "r1", Action: "unchanged", Doc: operatorDocs + "install"})
+				return writeReceiverApplied(stdout, receiverApplied{Receiver: "r1", Action: "unchanged", Doc: docsSite + "install"})
 			},
 			"receiver=r1 unchanged\n", "", map[string]any{"receiver": "r1", "action": "unchanged", "restart": false, "doc": "https://benemon.github.io/wherry/install", "dry_run": false}},
 		{"revoke", revoked, func(stdout, stderr *bytes.Buffer) error { return writeHostBundled(stdout, stderr, revoked) },
@@ -242,8 +242,8 @@ func TestReceiverDocIsADocsPage(t *testing.T) {
 		{config("nomad", "systemd"), "install"},
 		{config("fake"), "install"},
 	} {
-		if got := receiverDoc(test.config); got != operatorDocs+test.want {
-			t.Errorf("receiverDoc(%v) = %s; want %s", test.config.Profiles, got, operatorDocs+test.want)
+		if got := receiverDoc(test.config); got != docsSite+test.want {
+			t.Errorf("receiverDoc(%v) = %s; want %s", test.config.Profiles, got, docsSite+test.want)
 		}
 	}
 	for _, page := range append(slices.Clone(receiverInstallPages), "") {

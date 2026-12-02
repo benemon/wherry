@@ -548,8 +548,9 @@ func runWait(ctx context.Context, client *busclient.Host, args []string, stdout,
 
 // awaitRun waits for runID to end, up to timeout when explicit, else to its resultBound, and collects its outputs into
 // outputsDir. It returns the run's reply, its message the whole reply text, with the error result exits with: the
-// timeout's, a state other than COMPLETED's, the unclaimed note, or a failed collect's; a reply with no run is a failure
-// with nothing to print. A run unfinished at the wait's end has its message begin not ended by <instant>.
+// timeout's, the unclaimed note, a failed collect's, a state other than COMPLETED's, or the count of outputs that
+// failed verification; a reply with no run is a failure with nothing to print. A run unfinished at the wait's end has
+// its message begin not ended by <instant>.
 func awaitRun(ctx context.Context, client *busclient.Host, runID string, timeout time.Duration, explicit bool, outputsDir string) (waitReply, waitNotes, error) {
 	submitted, endBy := client.RecordedBounds(runID)
 	if !explicit {

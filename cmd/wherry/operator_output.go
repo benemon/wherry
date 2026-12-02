@@ -10,9 +10,6 @@ import (
 	"github.com/benemon/wherry/internal/operator"
 )
 
-// operatorDocs is the docs site the operator's doc: lines name pages of.
-const operatorDocs = "https://benemon.github.io/wherry/"
-
 // receiverInstallPages are the plugin types with an install guide of their own, install-receiver-<type>.
 var receiverInstallPages = []string{"kubernetes", "nomad", "systemd"}
 
@@ -24,9 +21,9 @@ func receiverDoc(config operator.ReceiverConfig) string {
 		kinds[profile.Plugin] = true
 	}
 	if kind := slices.Collect(maps.Keys(kinds)); len(kind) == 1 && slices.Contains(receiverInstallPages, kind[0]) {
-		return operatorDocs + "install-receiver-" + kind[0]
+		return docsSite + "install-receiver-" + kind[0]
 	}
-	return operatorDocs + "install"
+	return docsSite + "install"
 }
 
 // verb is action as an action line prints it, marked when nothing was written.

@@ -85,11 +85,7 @@ var listKinds = []string{"tenants", "pools", "receivers", "hosts", "requests"}
 func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 	// An error once the flags parsed prints in the format they asked for.
 	format := ""
-	defer func() {
-		if err != nil && format != "" {
-			err = formatErr{err, format}
-		}
-	}()
+	defer func() { err = inFormat(err, format) }()
 	// Each command's first dial is inside it, so a broker certificate the connection does not trust is explained here,
 	// once, naming the working directory's operator.yaml, whose ca_cert takes the CA, and whether it holds one; init
 	// explains its own, naming the file it writes, and an explanation made is left as it is.

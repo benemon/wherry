@@ -76,9 +76,9 @@ Call `submit` with `prompt`, and `agent`, `selector` and `git` when you
 need them. For a long brief, write it to a file and give `prompt` as `@` followed by
 its path; the server reads it as it reads `inputs`, and refuses an empty one.
 It returns `run`, `pool`, `action` (`submitted`) and `next` straight away.
-`next` is a list of hints; `next[0].command` is the shell command, `wherry result <run>`. Where your harness runs shell
-commands in the background and tells you when they finish, start that command
-in the background now, before anything else. The command:
+`next[0].command` is the shell command, `wherry result <run>`. Where your
+harness runs shell commands in the background and tells you when they finish,
+start that command in the background now, before anything else. The command:
 
 - blocks until the run ends, or until its `task_ended_by` plus 10 minutes 30
   seconds (`--timeout` changes that);
