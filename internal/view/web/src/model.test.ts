@@ -255,7 +255,7 @@ describe('the info panel', () => {
     const got = modelRows({ ...model, counts, bounds, errors: [] }, now, null).slice(6);
     expect(got).toEqual([
       { title: 'Runs dropped', lines: ['3'] },
-      { title: 'Run histories trimmed', lines: ['4'] },
+      { title: 'Run histories cut', lines: ['4'] },
       { title: 'Waiting records dropped', lines: ['5'] },
       { title: 'Responses cut', lines: ['8'] },
       { title: 'Reads turned away', lines: ['13'] },
