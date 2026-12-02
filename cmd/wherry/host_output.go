@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -125,7 +124,7 @@ func writeReceivers(stdout, stderr io.Writer, output receiversOutput) error {
 		rows = append(rows, []string{receiver.ReceiverID, receiver.Pool, receiver.Status, strconv.FormatInt(receiver.InFlight, 10),
 			strconv.FormatInt(receiver.Capacity, 10), fmt.Sprintf("%d/%d", ready, len(receiver.Profiles)), age, cellList(agents), receiver.Gated})
 	}
-	return writeTable(stdout, stderr, "receivers", []string{"receiver", "pool", "status", "in_flight", "capacity", "ready", "age", "agents", "gated"}, rows)
+	return writeTable(stdout, stderr, "receivers", []string{"receiver", "pool", "status", "in_flight", "capacity", "ready", "last_advertised", "agents", "gated"}, rows)
 }
 
 // writeSubmitted prints submit's action line, and on stderr the hidden entries its directory inputs skipped and the
@@ -280,7 +279,7 @@ func writeReply(stdout, stderr io.Writer, reply waitReply, notes waitNotes) erro
 	switch {
 	case reply.Reply == nil:
 	case reply.Reply.Rejected != "":
-		writeWarning(stderr, "reply rejected by this host: "+reply.Reply.Rejected+"; printed its preview", nil)
+		writeWarning(stderr, "reply rejected by this host: "+reply.Reply.Rejected, nil)
 	case reply.Reply.Cut:
 		writeWarning(stderr, "reply cut at the pool's limit", nil)
 	}
@@ -301,24 +300,19 @@ func warnSkipped(stderr io.Writer, count int) {
 	}
 }
 
-// formatFlag registers --format, which -F names too once shortened.
-func formatFlag(flags *flag.FlagSet) *string {
-	return flags.String("format", "", "print the result as json or yaml")
-}
-
-// inFormat is err as it prints under format, json or yaml, once the flags parsed.
-func inFormat(err error, format string) error {
-	if err != nil && format != "" {
-		return formatErr{err, format}
-	}
-	return err
-}
-
-// keyRotated is what host rotate --key prints.
+// keyRotated is what host rotate --key and receiver rotate --key print.
 type keyRotated struct {
 	KeyID    string `json:"key_id"`
 	OldKeyID string `json:"old_key_id"`
 	Action   string `json:"action"`
+}
+
+// writeKeyRotated prints the new key as an action line with its old key, or as format.
+func writeKeyRotated(w io.Writer, format, old, next string) error {
+	rotated := keyRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
+	return render(w, format, rotated, func(w io.Writer) error {
+		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil)
+	})
 }
 
 // requestSent is what host rotate --scram prints: the request's state once the rotation ran.

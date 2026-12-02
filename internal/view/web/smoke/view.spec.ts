@@ -88,7 +88,7 @@ test('the page renders every surface under its Content-Security-Policy', async (
   await page.getByRole('row', { name: new RegExp(failedRun.slice(0, 16)) }).click();
   await expect(page.getByText(failedRun, { exact: true })).toBeVisible();
   await expect(page.getByText('agent exited with status 1', { exact: false }).first()).toBeVisible();
-  await expect(page.getByText('Run history trimmed', { exact: true })).toBeVisible();
+  await expect(page.getByText('Run history cut', { exact: true })).toBeVisible();
   await expect(page.getByText('key refused · nomad-1 · pool suspended', { exact: true })).toBeVisible();
   await expect(page.getByText('terminal · task_state_failed', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Transcript' }).click();

@@ -51,7 +51,7 @@ func compromiseFixture(t *testing.T) (*kfake.Cluster, *Service, context.Context)
 	cluster, service, closeFixture := kfakeService(t)
 	t.Cleanup(closeFixture)
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := entitleFixture(t, service, ctx, "tenant-a", "pool-a"); err != nil {
@@ -186,7 +186,7 @@ func TestRotateKeyReportListsRetainedTasksUnderSuspectKeys(t *testing.T) {
 	// The terms renaming the agent's credential come after run-current and run-other.
 	renamed := modelTerms()
 	renamed.Agents[0].Credentials[0].Name = "model-renamed"
-	if err := service.PoolApply(ctx, "pool-a", renamed, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", renamed, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.PoolRotateKey(ctx, "pool-a", nil, io.Discard); err == nil || !strings.Contains(err.Error(), "pool pool-a is not suspended") {
@@ -230,7 +230,7 @@ func TestRotateKeyReportListsRetainedTasksUnderSuspectKeys(t *testing.T) {
 		if result.err != nil {
 			t.Fatal(result.err)
 		}
-		if !strings.HasPrefix(waiting.String(), "waiting: custodian, up to ") {
+		if !strings.HasPrefix(waiting.String(), "waiting: key custodian, up to ") {
 			t.Fatalf("progress %q", waiting.String())
 		}
 		return result.report

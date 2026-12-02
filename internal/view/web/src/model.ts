@@ -328,7 +328,7 @@ const skipped: [string, string][] = [
 
 const limitPhrases: [string[], string][] = [
   [['runs', 'events', 'attempts', 'echoes', 'cancels', 'opens', 'bytes'], 'Runs dropped'],
-  [['run_events', 'run_attempts', 'run_echoes', 'run_cancels', 'run_opens', 'run_bytes'], 'Run histories trimmed'],
+  [['run_events', 'run_attempts', 'run_echoes', 'run_cancels', 'run_opens', 'run_bytes'], 'Run histories cut'],
   [['progress'], 'Progress notes dropped'],
   [['digests'], 'Digests dropped'],
   [['pending'], 'Waiting records dropped'],

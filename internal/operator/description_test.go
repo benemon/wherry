@@ -34,7 +34,8 @@ func TestCredentialDescriptionValidation(t *testing.T) {
 					t.Fatalf("unsafe or unqualified error: %v", err)
 				}
 			}
-			check(service.PoolApply(context.Background(), "pool-a", terms, true))
+			_, err := service.PoolApplied(context.Background(), "pool-a", terms, true)
+			check(err)
 			encoded, err := EncodeRecord(Record{Kind: "pool", Pool: "pool-a", Terms: &terms})
 			check(err)
 			if valid {
@@ -127,7 +128,7 @@ func TestCredentialDescriptionOnlyApply(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+		if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 			t.Fatal(err)
 		}
 		if got := kafkaChanges(t, service); (i == 2 && got != changes) || (i < 2 && got[0] != changes[0]+1) {

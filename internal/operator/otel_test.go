@@ -38,7 +38,7 @@ func TestTracedCommandFailuresCarryAClass(t *testing.T) {
 	dir := t.TempDir()
 	bundlePath := filepath.Join(dir, "host.yaml")
 	for _, command := range []func() error{
-		func() error { return service.PoolApply(ctx, "p", modelTerms(), false) },
+		func() error { _, err := service.PoolApplied(ctx, "p", modelTerms(), false); return err },
 		func() error { return service.TenantAdd(ctx, "t") },
 		func() error { return service.TenantPoolAdd(ctx, "t", "p") },
 		func() error { return service.HostAdd(ctx, "t", "h", bundlePath) },
@@ -61,7 +61,7 @@ func TestTracedCommandFailuresCarryAClass(t *testing.T) {
 	// The failing paths: an invalid pool name, a host that exists, a refresh of a bundle that is not the host's, an
 	// unknown host's revocation, and a revocation whose probe fails at step 3 with a reason quoting a sentinel.
 	failures := map[string]func() error{
-		"pool apply":      func() error { return service.PoolApply(ctx, "Not A Pool", modelTerms(), false) },
+		"pool apply":      func() error { _, err := service.PoolApplied(ctx, "Not A Pool", modelTerms(), false); return err },
 		"tenant host add": func() error { return service.HostAdd(ctx, "t", "h", bundlePath) },
 		"tenant host refresh": func() error {
 			return revocationErrorOf(service.HostRefresh(ctx, "t", "absent", filepath.Join(dir, "absent.yaml")))
@@ -158,7 +158,7 @@ func TestTracedCommandsValidateArgumentsBeforeAttributing(t *testing.T) {
 	var names []string
 	for _, bad := range sentinels {
 		commands := map[string]func() error{
-			"pool apply":         func() error { return service.PoolApply(ctx, bad, modelTerms(), false) },
+			"pool apply":         func() error { _, err := service.PoolApplied(ctx, bad, modelTerms(), false); return err },
 			"tenant add":         func() error { return service.TenantAdd(ctx, bad) },
 			"tenant pool add":    func() error { return service.TenantPoolAdd(ctx, "t", bad) },
 			"tenant pool remove": func() error { return service.TenantPoolRemove(ctx, bad, "p") },
@@ -174,8 +174,11 @@ func TestTracedCommandsValidateArgumentsBeforeAttributing(t *testing.T) {
 			"receiver reissue": func() error {
 				return service.ReceiverReissue(ctx, bad, service.Broker, filepath.Join(dir, "reissue.yaml"))
 			},
-			"receiver reconfigure": func() error { _, err := service.ReceiverUpdate(ctx, ReceiverConfig{Receiver: bad}, true); return err },
-			"receiver remove":      func() error { return revocationError(service.RevokeReceiver(ctx, bad, 0, denied, nil)) },
+			"receiver reconfigure": func() error {
+				_, _, err := service.ReceiverUpdated(ctx, ReceiverConfig{Receiver: bad}, true)
+				return err
+			},
+			"receiver remove": func() error { return revocationError(service.RevokeReceiver(ctx, bad, 0, denied, nil)) },
 		}
 		names = slices.Sorted(maps.Keys(commands))
 		for _, name := range names {

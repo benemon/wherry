@@ -57,7 +57,6 @@ export interface HeldRun {
   attempt: number;
   stage: string;
   stale?: boolean;
-  source: string;
 }
 
 export interface Receiver {

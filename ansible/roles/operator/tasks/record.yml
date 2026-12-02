@@ -91,12 +91,3 @@
            (__wherry_operator_receiver.plugins | list | map('regex_escape') | join('|')) ~ ')(/plugin[.]yaml|/profiles)?$') }}
   register: __wherry_operator_record_stale
   changed_when: __wherry_operator_record_stale.changed and __wherry_operator_record_tracked
-
-- name: Note a changed record of {{ __wherry_operator_receiver_name }}
-  ansible.builtin.set_fact:
-    __wherry_operator_changed_receivers: "{{ __wherry_operator_changed_receivers + [__wherry_operator_receiver_name] }}"
-  when:
-    - __wherry_operator_record_tracked
-    - >-
-      __wherry_operator_record_config.changed or __wherry_operator_record_head.changed or __wherry_operator_record_dirs.changed or
-      __wherry_operator_record_plugins.changed or __wherry_operator_record_profiles.changed or __wherry_operator_record_stale.changed

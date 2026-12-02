@@ -109,14 +109,12 @@ type Offer struct {
 	InFlight int64  `json:"in_flight"`
 }
 
-// HeldRun is a run a receiver's progress records say it holds. Progress records are unsigned, so Source is the
-// progress topic the record was read from, written under the receiver's ACL, not a signer.
+// HeldRun is a run a receiver's progress records say it holds. Progress records are unsigned, so it carries no signer.
 type HeldRun struct {
 	Run     string `json:"run"`
 	Attempt int64  `json:"attempt"`
 	Stage   string `json:"stage"`
 	Stale   bool   `json:"stale,omitzero"`
-	Source  string `json:"source"`
 }
 
 // Custodian is a pool's latest snapshot; Signer is the principal whose key verified it.
@@ -494,12 +492,11 @@ func (v *View) Snapshot(maxRuns int) Snapshot {
 				}
 			}
 		}
-		source := operator.ReceiverProgressTopic(receiver)
 		for _, h := range held.Identified {
-			node.Held = append(node.Held, HeldRun{Run: h.Run, Attempt: h.Attempt, Stage: h.Stage, Stale: h.Stale, Source: source})
+			node.Held = append(node.Held, HeldRun{Run: h.Run, Attempt: h.Attempt, Stage: h.Stage, Stale: h.Stale})
 		}
 		for _, h := range held.Stale {
-			node.Stale = append(node.Stale, HeldRun{Run: h.Run, Attempt: h.Attempt, Stage: h.Stage, Stale: h.Stale, Source: source})
+			node.Stale = append(node.Stale, HeldRun{Run: h.Run, Attempt: h.Attempt, Stage: h.Stage, Stale: h.Stale})
 		}
 		s.Receivers = append(s.Receivers, node)
 	}

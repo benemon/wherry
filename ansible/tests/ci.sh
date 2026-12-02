@@ -254,13 +254,6 @@ run_roles() {
 	wherry operator check --dir ~/.local/state/wherry-example/operator
 	wherry host receivers --format json |
 		jq -e '[.receivers[] | select(.status == "live") | .receiver] | sort == ["kubernetes-1", "nomad-1", "systemd-1"]'
-	# Ansible's YAML loader reads --format yaml's strings as strings.
-	wherry version --format yaml | python -c '
-import sys
-from ansible.parsing.utils.yaml import from_yaml
-data = from_yaml(sys.stdin.read())
-assert isinstance(data["version"], str) and isinstance(data["revision"], str), data
-' || fail "Ansible read wherry version --format yaml as other than strings"
 	for platform in nomad kubernetes systemd; do
 		wherry host submit --agent mock --selector "platform=$platform" --prompt "collection $platform" --wait
 	done

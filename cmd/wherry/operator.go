@@ -292,7 +292,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			if principal := operator.ReceiverPrincipal(receiver); kept.Principal != principal {
 				return fmt.Errorf("%s is the bundle of %s, not of %s", bundle, kept.Principal, principal)
 			}
-			if _, err := service.ReceiverUpdate(ctx, config, false); err != nil {
+			if _, _, err := service.ReceiverUpdated(ctx, config, false); err != nil {
 				return err
 			}
 			written, err := refreshBundle(bundle, kept, service.Bundle(config.Broker, kept.Principal, kept.Password))

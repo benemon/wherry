@@ -962,7 +962,7 @@ func devOperator(ctx context.Context, env devEnv, broker string) (*operator.Serv
 // devBootstrap writes the development instance configuration and bundles.
 func devBootstrap(ctx context.Context, env devEnv, agents []string, sources map[string]credential.Source, service operator.Service) error {
 	instance, dir := env.instance, env.instance.env("operator")
-	if err := service.PoolApply(ctx, devPool, devTerms(agents, env.manifest.DefaultAgent, env.storage(), sources), false); err != nil {
+	if _, err := service.PoolApplied(ctx, devPool, devTerms(agents, env.manifest.DefaultAgent, env.storage(), sources), false); err != nil {
 		return fmt.Errorf("apply --pool: %w", err)
 	}
 	if err := service.TenantAdd(ctx, devTenant); err != nil {

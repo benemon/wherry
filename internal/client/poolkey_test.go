@@ -117,7 +117,7 @@ func TestSuspendedPoolRefusesSubmitBeforeResolvingAnything(t *testing.T) {
 	f.host.roots = o.roots
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-a", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	f.host.storage = map[string]StorageConfig{"pool-a": *o.config}
@@ -551,7 +551,7 @@ func keyLostS3Run(t *testing.T) (*uploadOracle, *fixture, *testReceiver, claimed
 	f.host.roots = o.roots
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-a", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	f.host.storage = map[string]StorageConfig{"pool-a": *o.config}

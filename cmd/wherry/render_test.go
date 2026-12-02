@@ -80,7 +80,7 @@ func TestWriteWarningAndError(t *testing.T) {
 		t.Fatalf("warning = %q; want %q", out.String(), want)
 	}
 	out.Reset()
-	err := formatErr{&hintedError{errors.New("request=r1 still approving"), next, nil}, ""}
+	err := formatErr{&hintedError{errors.New("request=r1 still approving"), next}, ""}
 	if err := writeError(&out, "", err); err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +141,27 @@ func TestRenderJSON(t *testing.T) {
 `
 	if out.String() != want {
 		t.Fatalf("json = %s; want %s", out.String(), want)
+	}
+}
+
+// yaml.v3 alone, given the document's strings in plain style, quotes only what YAML 1.2 reads as another type, so it
+// leaves plain the forms Ansible's YAML 1.1 loader reads as a bool or a sexagesimal int, or cannot construct; were it to
+// quote them, renderYAML's own quoting could go.
+func TestYAMLV3LeavesYAML11ScalarsPlain(t *testing.T) {
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(`["yes", "Yes", "on", "off", "no", "1:30", "<<", "="]`), &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range document.Content[0].Content {
+		node.Style = 0
+	}
+	document.Content[0].Style = 0
+	var out bytes.Buffer
+	if err := yaml.NewEncoder(&out).Encode(&document); err != nil {
+		t.Fatal(err)
+	}
+	if want := "- yes\n- Yes\n- on\n- off\n- no\n- 1:30\n- <<\n- =\n"; out.String() != want {
+		t.Errorf("yaml.v3 encoded\n%s\nwant\n%s", out.String(), want)
 	}
 }
 
@@ -210,7 +231,7 @@ func TestFormatErrors(t *testing.T) {
 		t.Errorf("exit code under --format = %d; want %d", code, timeoutCode)
 	}
 	stderr.Reset()
-	err := formatErr{&hintedError{errors.New("tenant=ben host=work exists"), []hint{{Command: "wherry operator revoke --tenant ben --host work"}}, nil}, "json"}
+	err := formatErr{&hintedError{errors.New("tenant=ben host=work exists"), []hint{{Command: "wherry operator revoke --tenant ben --host work"}}}, "json"}
 	if err := writeError(&stderr, "json", err); err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +239,8 @@ func TestFormatErrors(t *testing.T) {
 	if err := json.Unmarshal(stderr.Bytes(), &object); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := object["alt"]; ok || object["error"] != "tenant=ben host=work exists" || len(object["next"].([]any)) != 1 {
-		t.Errorf("error object = %v; want error and next, no alt", object)
+	if len(object) != 2 || object["error"] != "tenant=ben host=work exists" || len(object["next"].([]any)) != 1 {
+		t.Errorf("error object = %v; want error and next", object)
 	}
 }
 
@@ -286,7 +307,7 @@ func TestHostAddOutput(t *testing.T) {
 		t.Fatalf("stderr %q: %v", stderr.String(), err)
 	}
 	want := errorObject{Error: "tenant=ben host=work exists", Next: []hint{{Command: "wherry operator revoke --tenant ben --host work"}}}
-	if code != 1 || stdout.Len() != 0 || object.Error != want.Error || len(object.Next) != 1 || object.Next[0] != want.Next[0] || object.Alt != nil {
+	if code != 1 || stdout.Len() != 0 || object.Error != want.Error || len(object.Next) != 1 || object.Next[0] != want.Next[0] {
 		t.Errorf("add of an existing host -F json = %d, stdout %q, stderr %q; want 1 and %+v", code, stdout.String(), stderr.String(), want)
 	}
 	stderr.Reset()

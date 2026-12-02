@@ -69,10 +69,10 @@ func TestSignerLabels(t *testing.T) {
 	if len(s.Custodians) != 1 || s.Custodians[0].Signer != b {
 		t.Errorf("custodian signer: %+v", s.Custodians)
 	}
-	// The progress record is unsigned: the run it says receiver-a holds shows the progress topic, no signer.
+	// The progress record is unsigned: the run it says receiver-a holds shows no signer.
 	holder := receiverOf(t, s, receiverA)
-	if len(holder.Held) != 1 || holder.Held[0].Run != held || holder.Held[0].Source != operator.ReceiverProgressTopic(receiverA) {
-		t.Errorf("held run's source: %+v", holder.Held)
+	if len(holder.Held) != 1 || holder.Held[0].Run != held {
+		t.Errorf("held run: %+v", holder.Held)
 	}
 	encoded, err := json.Marshal(holder.Held)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestEndedCustodianSnapshotPresent(t *testing.T) {
 		t.Errorf("counts %v", s.Counts)
 	}
 	// One naming another pool than the topic it was read from is refused.
-	if err := f.service.PoolApply(f.ctx, poolB, testTerms(bucketB), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, poolB, testTerms(bucketB), false); err != nil {
 		t.Fatal(err)
 	}
 	f.addReceiver(receiverC, poolB)
@@ -121,7 +121,7 @@ func TestEndedCustodianSnapshotPresent(t *testing.T) {
 // in is refused: the run is not placed in that pool.
 func TestFeedRecordInItsPool(t *testing.T) {
 	f := newFixture(t)
-	if err := f.service.PoolApply(f.ctx, poolB, testTerms(bucketB), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, poolB, testTerms(bucketB), false); err != nil {
 		t.Fatal(err)
 	}
 	t0 := f.now.Add(-10 * time.Minute)

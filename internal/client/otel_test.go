@@ -238,7 +238,7 @@ func TestTracedUploadInputsCarryTheTerms(t *testing.T) {
 	f.host.roots = o.roots
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-s3", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-s3", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-s3"); err != nil {
@@ -293,7 +293,7 @@ func TestTracedUploadFailureKeepsTheStorageKeys(t *testing.T) {
 	}
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: server.URL, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-s3", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-s3", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-s3"); err != nil {

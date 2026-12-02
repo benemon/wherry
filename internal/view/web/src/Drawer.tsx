@@ -128,7 +128,7 @@ function RunsInWindow({ view, runs, byState, byClass, filters }: { view: View; r
       <div className="w-row">{stateBadges(states)}</div>
       {endedAs.length > 0 && (
         <div className="w-row">
-          <span className="w-subdued">Ended as</span>
+          <span className="w-subdued">Class</span>
           {classBadges(classes, endedAs)}
         </div>
       )}

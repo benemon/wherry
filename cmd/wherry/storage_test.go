@@ -46,7 +46,7 @@ func storageKeysTerms() operator.Terms {
 func TestTenantStorageCommand(t *testing.T) {
 	service := operatorEnv(t)
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", storageKeysTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", storageKeysTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	localFixture(t, ".", "receiver-a")

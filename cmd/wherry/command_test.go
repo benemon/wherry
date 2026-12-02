@@ -146,7 +146,7 @@ func newBusStorage(t *testing.T, storage *s3Store) *bus {
 		terms.Storage = &operator.Storage{Endpoint: storage.endpoint, Bucket: s3Bucket}
 		b.service.Storage = func(string) (operator.StorageKeys, error) { return storage.keys, nil }
 	}
-	if err := b.service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := b.service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.service.TenantAdd(ctx, "tenant-a"); err != nil {
@@ -472,7 +472,7 @@ func TestReceiversJSONOutputShape(t *testing.T) {
 	if err := runReceivers(b.ctx, b.client, nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if header := strings.Fields(strings.Split(stdout.String(), "\n")[0]); !slices.Equal(header, []string{"RECEIVER", "POOL", "STATUS", "IN_FLIGHT", "CAPACITY", "READY", "AGE", "AGENTS", "GATED"}) {
+	if header := strings.Fields(strings.Split(stdout.String(), "\n")[0]); !slices.Equal(header, []string{"RECEIVER", "POOL", "STATUS", "IN_FLIGHT", "CAPACITY", "READY", "LAST_ADVERTISED", "AGENTS", "GATED"}) {
 		t.Fatalf("receivers header %q", header)
 	}
 	if row := tableRow(stdout.String(), "receiver-a"); len(row) != 9 || !slices.Equal(row[:6], []string{"receiver-a", "pool-a", "live", "0", "1", "1/1"}) || !slices.Equal(row[7:], []string{"claude", "-"}) {
@@ -1148,10 +1148,10 @@ func TestUsageErrors(t *testing.T) {
 		}, "usage: wherry host rotate --key|--scram [--format json|yaml] [--config-file <file>]"},
 		{"receiver rotate without --key", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "rotate"}, stderr, stderr)
-		}, "usage: wherry receiver rotate --key [--config-file <file>]"},
+		}, "usage: wherry receiver rotate --key [--format json|yaml] [--config-file <file>]"},
 		{"receiver rotate with an extra argument", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "rotate", "--key", "extra"}, stderr, stderr)
-		}, "usage: wherry receiver rotate --key [--config-file <file>]"},
+		}, "usage: wherry receiver rotate --key [--format json|yaml] [--config-file <file>]"},
 		{"receiver run with the removed rotation flag", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "run", "--rotate-key"}, stderr, stderr)
 		}, "flag provided but not defined: -rotate-key"},

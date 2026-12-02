@@ -311,8 +311,7 @@ type rotatedTask struct {
 	Appended    string   `json:"appended"`
 }
 
-// poolRotated is what rotate --pool prints: the suspect keys, the oldest retained task and its age at now, and every
-// retained task wrapped to a suspect key.
+// poolRotated is what rotate --pool prints.
 type poolRotated struct {
 	Pool          string        `json:"pool"`
 	Action        string        `json:"action"`
@@ -361,7 +360,7 @@ func writePoolRotated(stdout, stderr io.Writer, rotated poolRotated) error {
 	return writeWarnings(stderr, rotated.Warnings)
 }
 
-// hostBundled is what rotate --storage and revoke print: the host's bundle and the host init that installs it.
+// hostBundled is what rotate --storage and revoke print.
 type hostBundled struct {
 	Tenant   string   `json:"tenant"`
 	Host     string   `json:"host"`
@@ -402,7 +401,7 @@ func requestApprovedOf(outcome operator.RequestOutcome) requestApproved {
 	revoke := hint{Command: fmt.Sprintf("wherry operator revoke --tenant %s --host %s", outcome.Tenant, outcome.Host)}
 	switch {
 	case outcome.Open:
-		approved.Error = fmt.Sprintf("request=%s still approving; the broker may still apply it", outcome.Request)
+		approved.Error = fmt.Sprintf("request=%s still approving error=%q", outcome.Request, outcome.Err.Error())
 		approved.Next, approved.Alt = []hint{{Command: "wherry operator approve " + outcome.Request}}, []hint{revoke}
 	case outcome.Revoke:
 		approved.Next = []hint{revoke}
@@ -427,8 +426,7 @@ func writeRequestsApproved(stdout, stderr io.Writer, approved requestsApproved) 
 	return nil
 }
 
-// storageRecorded is what storage --tenant prints: the file holding the pair and the rotation that refreshes each live
-// host's bundle with it.
+// storageRecorded is what storage --tenant prints.
 type storageRecorded struct {
 	Tenant  string `json:"tenant"`
 	Storage string `json:"storage"`
@@ -528,15 +526,15 @@ func writeListed(stdout, stderr io.Writer, list any, tenant string) error {
 	return fmt.Errorf("unknown list %T", list)
 }
 
-// lockWaitWarning is the warning lockOperator prints while another command holds operator.lock: interrupting a revoke
-// or remove is safe, an approve's is not.
-func lockWaitWarning(holder *operatorLockHolder) string {
+// lockWaitWarning is the warning lockOperator prints while another command holds operator.lock, and how to go first:
+// interrupting a revoke or remove is safe, an approve's is not.
+func lockWaitWarning(holder *operatorLockHolder) (string, []hint) {
 	if holder == nil {
-		return "operator.lock held by another operator command"
+		return "operator.lock held by another operator command", nil
 	}
 	fact := fmt.Sprintf("operator.lock held by %q (pid %d on %s)", holder.Command, holder.PID, holder.Host)
 	if holder.Verb == "revoke" || holder.Verb == "remove" {
-		return fact + "; to go first, interrupt it and run it again afterwards"
+		return fact + " interrupt=safe", []hint{{Command: fmt.Sprintf("kill -INT %d", holder.PID), Where: holder.Host}, {Command: holder.Command}}
 	}
-	return fact + "; do not interrupt it"
+	return fact + " interrupt=unsafe", nil
 }

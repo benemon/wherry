@@ -144,7 +144,7 @@ func TestQuickstartOperatorOutput(t *testing.T) {
 		}
 		return stdout.String()
 	}
-	if err := service.PoolApply(context.Background(), "acme-agents", terms.Terms, false); err != nil {
+	if _, err := service.PoolApplied(context.Background(), "acme-agents", terms.Terms, false); err != nil {
 		t.Fatal(err)
 	}
 	wherry("add", "--tenant", "acme")

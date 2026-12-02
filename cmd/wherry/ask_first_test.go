@@ -54,10 +54,6 @@ var askFirstExceptions = []string{
 	"replaces `unrequested`",
 }
 
-// superseded marks a section of a page that describes an old rule as history, and is left out of the check: the
-// section's body opens with it, and the section ends at the next heading of any level.
-const superseded = "Superseded by "
-
 // foldSpace is text in lower case with each run of white space, line breaks included, as one space, so a phrase a page
 // wraps or indents still matches, and for each byte of the result the offset of its first byte in text.
 func foldSpace(text string) (string, []int) {
@@ -111,33 +107,6 @@ func askFirstFindings(text string) []askFirstFinding {
 	return findings
 }
 
-// withoutSuperseded is text without each section whose body opens with the superseded marker: from its heading line
-// to the next heading of any level, or the end of the text when none follows.
-func withoutSuperseded(text string) string {
-	lines := strings.Split(text, "\n")
-	var kept []string
-	for i := 0; i < len(lines); i++ {
-		if strings.HasPrefix(lines[i], "#") && strings.HasPrefix(firstBodyLine(lines[i+1:]), superseded) {
-			for i++; i < len(lines) && !strings.HasPrefix(lines[i], "#"); i++ {
-			}
-			i--
-			continue
-		}
-		kept = append(kept, lines[i])
-	}
-	return strings.Join(kept, "\n")
-}
-
-// firstBodyLine is the first line of lines that is not blank.
-func firstBodyLine(lines []string) string {
-	for _, line := range lines {
-		if strings.TrimSpace(line) != "" {
-			return line
-		}
-	}
-	return ""
-}
-
 // markdownPages are the paths of every .md file under root, nested directories included, sorted.
 func markdownPages(root string) ([]string, error) {
 	var paths []string
@@ -152,8 +121,7 @@ func markdownPages(root string) ([]string, error) {
 }
 
 // askFirstPages are the shipped instructions and pages the check reads, beyond the MCP tool descriptions: the plugin's
-// skill and snippet, which agents follow, the README, and every page under docs, nested directories included. A
-// section marked superseded, upgrade.md's on v0.1.2, describes the old rule as history and is left out.
+// skill and snippet, which agents follow, the README, and every page under docs, nested directories included.
 func askFirstPages(t *testing.T) map[string]string {
 	t.Helper()
 	docs, err := markdownPages("../../docs")
@@ -162,7 +130,7 @@ func askFirstPages(t *testing.T) map[string]string {
 	}
 	pages := map[string]string{}
 	for _, path := range slices.Concat([]string{"../../plugins/wherry/skills/wherry/SKILL.md", "../../plugins/AGENTS.snippet.md", "../../README.md"}, docs) {
-		pages[path] = withoutSuperseded(docRead(t, path))
+		pages[path] = docRead(t, path)
 	}
 	return pages
 }
@@ -182,17 +150,10 @@ func TestNoAskFirstLanguageRemains(t *testing.T) {
 			t.Errorf("%s is not read", path)
 		}
 	}
-	// The marker, not a heading, keeps upgrade.md's history out: its section on v0.1.2 names the old report.
-	if full := docRead(t, "../../docs/upgrade.md"); !strings.Contains(full, "\n"+superseded) || !strings.Contains(full, "`unrequested=") {
-		t.Error("upgrade.md no longer carries the superseded v0.1.2 section this check exercises the exclusion on")
-	}
-	if strings.Contains(pages["../../docs/upgrade.md"], "`unrequested=") {
-		t.Error("upgrade.md's superseded section was read")
-	}
 }
 
-// The matcher reports the old rule wherever a page wraps it, accepts the text that says the rule is gone, reads
-// nested pages, and leaves out a superseded section only as far as its next heading.
+// The matcher reports the old rule wherever a page wraps it, accepts the text that says the rule is gone, and reads
+// nested pages.
 func TestAskFirstCheckMatchesTheStaleClaimsAlone(t *testing.T) {
 	for _, text := range []string{
 		"Optional credentials are no longer delivered only when requested.",
@@ -216,16 +177,6 @@ func TestAskFirstCheckMatchesTheStaleClaimsAlone(t *testing.T) {
 		if findings := askFirstFindings(test.text); len(findings) != 1 || findings[0] != (askFirstFinding{test.stale, test.line}) {
 			t.Errorf("%q: %v; want %q at line %d", test.text, findings, test.stale, test.line)
 		}
-	}
-	page := "# Page\n\nCurrent text.\n\n## Old rule\n\nSuperseded by the new rule.\nDelivered only when requested.\n\n### Still old\n\nunrequested here is read.\n\n## Next\n\nCurrent again.\n"
-	if findings := askFirstFindings(withoutSuperseded(page)); len(findings) != 1 || findings[0].stale != "unrequested" {
-		t.Errorf("superseded exclusion: %v; want the subsection's phrase alone", findings)
-	}
-	if findings := askFirstFindings(withoutSuperseded("## Old rule\n\nSuperseded by the new rule.\nunrequested to the end.\n")); len(findings) != 0 {
-		t.Errorf("superseded section to the end of the page: %v; want nothing", findings)
-	}
-	if findings := askFirstFindings(withoutSuperseded("## Old rule\n\nNot marked.\nunrequested here is read.\n")); len(findings) != 1 {
-		t.Errorf("section without the marker: %v; want its phrase", findings)
 	}
 	docs := filepath.Join(t.TempDir(), "docs")
 	for _, path := range []string{"a.md", "guide/b.md", "guide/diagrams/c.svg"} {

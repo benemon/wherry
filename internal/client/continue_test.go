@@ -42,7 +42,7 @@ func continueFixture(t *testing.T) (*fixture, *uploadOracle, *testReceiver) {
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
 	terms.VCS = []string{"git.example.test"}
-	if err := f.service.PoolApply(f.ctx, "pool-c", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-c", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-c"); err != nil {
@@ -413,7 +413,7 @@ func TestSubmitRefusesAContinuationToAPoolWithoutStorage(t *testing.T) {
 	f.end(t, "receiver-c")
 	terms := testTerms()
 	terms.VCS = []string{"git.example.test"}
-	if err := f.service.PoolApply(f.ctx, "pool-a", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	f.host.storage["pool-a"] = *o.config

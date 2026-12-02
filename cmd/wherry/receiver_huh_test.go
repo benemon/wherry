@@ -422,7 +422,7 @@ func TestReceiverInterruptBeforeWrite(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			service := operatorEnv(t)
 			terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-			if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
+			if _, err := service.PoolApplied(context.Background(), "pool-a", terms, false); err != nil {
 				t.Fatal(err)
 			}
 			forms := []receiverForm{pickForm("pool-a", "\r"), pickForm("nomad", "\r"), inputForm("", receiverSHA+"\r"), inputForm("{}", "\r"), pickForm("claude", "\r")}

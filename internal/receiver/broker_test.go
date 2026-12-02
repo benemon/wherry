@@ -85,7 +85,7 @@ func trustRoots(t *testing.T) *x509.CertPool {
 
 func (b brokerPool) applyTerms(t *testing.T, ctx context.Context, terms operator.Terms) {
 	t.Helper()
-	if err := b.service.PoolApply(ctx, b.pool, terms, false); err != nil {
+	if _, err := b.service.PoolApplied(ctx, b.pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -265,7 +265,7 @@ func (b brokerPool) configure(t *testing.T, ctx context.Context, profiles ...ope
 	t.Helper()
 	config := testConfig(b.receiver)
 	config.Pool, config.Profiles = b.pool, profiles
-	if _, err := b.service.ReceiverUpdate(ctx, config, false); err != nil {
+	if _, _, err := b.service.ReceiverUpdated(ctx, config, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -507,7 +507,7 @@ func TestUnreadyReleaseSpendsAtMostTwoDeliveriesOnRealBroker(t *testing.T) {
 		{Name: "a", Plugin: "fake", Agent: "claude", Labels: map[string]string{"sig": "a"}, Config: map[string]any{}},
 		{Name: "b", Plugin: "fake", Agent: "claude", Labels: map[string]string{"sig": "b"}, Config: map[string]any{}},
 	}
-	if _, err := b.service.ReceiverUpdate(ctx, config, false); err != nil {
+	if _, _, err := b.service.ReceiverUpdated(ctx, config, false); err != nil {
 		t.Fatal(err)
 	}
 	topicA := operator.SignatureTopic(b.pool, "claude", map[string]string{"sig": "a"})

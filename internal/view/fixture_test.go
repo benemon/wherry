@@ -85,7 +85,7 @@ func newFixture(t *testing.T) *fixture {
 	// the operator records the service writes now.
 	f := &fixture{t: t, ctx: ctx, cluster: cluster, client: client, root: root, keys: map[string]ed25519.PrivateKey{}, now: time.Now().Add(3 * time.Hour).Truncate(time.Millisecond)}
 	f.service = &operator.Service{Operator: client, Broker: cluster.ListenAddrs()[0], DeliveryCeiling: 10, LockCeilingMS: 60000}
-	if err := f.service.PoolApply(ctx, poolA, testTerms(bucketA), false); err != nil {
+	if _, err := f.service.PoolApplied(ctx, poolA, testTerms(bucketA), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantAdd(ctx, tenantA); err != nil {

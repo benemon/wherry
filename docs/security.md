@@ -542,8 +542,7 @@ reports any of these grants that is missing. An install set up before host
 credential rotation must be [reset](operations-operator.md#reset-a-deployment)
 before this release can read its records. On an install set up before the
 group `Describe` it reports `missing DESCRIBE ACL on p- for wherry.operator`;
-a re-run of `init` grants it, and creates the trace topics, as
-[Upgrade](upgrade.md#trace-topics-and-the-operator-s-group-grant) describes.
+a re-run of `init` grants it, and creates the trace topics.
 
 `Read` on the `wherry.` prefix lets `wherry.operator` read every tenant's
 feed, transcript and task topic, so whoever holds `operator.password` can read
@@ -593,7 +592,7 @@ fetches. wherry hands the value to Go and does not validate it; a value from
 which Go reads no certificate is refused as `ca_cert in <file> holds no
 certificate`. A renewed CA is a new value in the configuration and a
 restart. A bundle or configuration keeping a CA setting of earlier releases
-is refused naming the key ([Upgrade](upgrade.md#broker-trust)).
+is refused naming the key.
 
 A failure to verify the broker's certificate says so once and names the
 configuration file. With no `ca_cert` set, it names the one remedy: install

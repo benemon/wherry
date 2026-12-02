@@ -257,7 +257,7 @@ export function stateText(s: State, working: boolean): string {
     parts.push('start expired');
   }
   if (s.truncated.length) {
-    parts.push('Transcript cut');
+    parts.push('transcript cut');
   }
   if (s.complete) {
     parts.push('complete');

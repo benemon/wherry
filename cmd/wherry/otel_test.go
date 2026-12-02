@@ -171,7 +171,7 @@ func TestTracedRoundTrip(t *testing.T) {
 			Config: map[string]any{"outputs": true, "finish": true, "inline_limit": 1000, "credential": "fake-token", "note": tracedSetting, "large_input": largeInput}}},
 		PluginSHA256: map[string]string{"fake": fakeSHA256}}
 	for _, step := range []func() error{
-		func() error { return service.PoolApply(ctx, "pool-a", terms, false) },
+		func() error { _, err := service.PoolApplied(ctx, "pool-a", terms, false); return err },
 		func() error { return service.TenantAdd(ctx, "tenant-a") },
 		func() error { return service.TenantPoolAdd(ctx, "tenant-a", "pool-a") },
 		func() error { return service.HostAdd(ctx, "tenant-a", "host-a", hostBundle) },

@@ -103,7 +103,7 @@ export function RunDrawer({ view, id, fromList, setFromList, wide, setWide }: Pr
           {r.storage_unknown && <EuiBadge color="hollow">storage unknown</EuiBadge>}
           {r.truncated?.length ? (
             <EuiBadge color="warning" title={r.truncated.join(', ')}>
-              Run history trimmed
+              Run history cut
             </EuiBadge>
           ) : null}
         </div>
@@ -171,7 +171,7 @@ function Overview({ view, detail, t0 }: { view: View; detail: RunDetail; t0: num
   return (
     <>
       <Section title="Path">
-        {detail.mismatched_echoes ? <span className="w-subdued">{detail.mismatched_echoes} mismatched records</span> : null}
+        {detail.mismatched_echoes ? <span className="w-subdued">{detail.mismatched_echoes} mismatched echoes</span> : null}
         {groups.map((g) => (
           <div key={g.head}>
             {groups.length > 1 && <div className="w-subdued" style={{ fontWeight: 600, padding: '6px 0 2px' }}>{g.head}</div>}

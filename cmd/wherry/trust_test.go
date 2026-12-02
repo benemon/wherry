@@ -675,7 +675,7 @@ func TestKeptBundleWithACAIsReissuedWithForce(t *testing.T) {
 	service := operatorEnv(t)
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	localFixture(t, ".", "receiver-a")

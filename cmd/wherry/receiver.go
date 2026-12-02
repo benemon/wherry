@@ -185,7 +185,7 @@ func readReceiverLocalConfig(path string) (receiverLocalConfig, *x509.CertPool, 
 
 func runReceiver(args []string, stdout, stderr io.Writer) (err error) {
 	const usage = "usage: wherry receiver <run|rotate --key> [--config-file <file>]"
-	const rotateUsage = "usage: wherry receiver rotate --key [--config-file <file>] [--format json|yaml]"
+	const rotateUsage = "usage: wherry receiver rotate --key [--format json|yaml] [--config-file <file>]"
 	if len(args) == 1 && slices.Contains([]string{"-h", "-help", "--help"}, args[0]) {
 		fmt.Fprintln(stderr, usage)
 		return flag.ErrHelp
@@ -200,7 +200,7 @@ func runReceiver(args []string, stdout, stderr io.Writer) (err error) {
 	format := new(string)
 	if args[0] == "rotate" {
 		key = flags.Bool("key", false, "replace the receiver's signing key")
-		format = flags.String("format", "", "print as json or yaml")
+		format = formatFlag(flags)
 		shorten(flags, "c", "F")
 	} else {
 		shorten(flags, "c")
@@ -395,19 +395,4 @@ func pluginPath(dir, kind string) (string, error) {
 		return "", fmt.Errorf("plugin %s is not a regular file", path)
 	}
 	return path, nil
-}
-
-// receiverRotated is what receiver rotate --key prints.
-type receiverRotated struct {
-	KeyID    string `json:"key_id"`
-	OldKeyID string `json:"old_key_id"`
-	Action   string `json:"action"`
-}
-
-// writeKeyRotated prints the receiver's new key as an action line with its old key, or as format.
-func writeKeyRotated(w io.Writer, format, old, next string) error {
-	rotated := receiverRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
-	return render(w, format, rotated, func(w io.Writer) error {
-		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil)
-	})
 }

@@ -304,7 +304,7 @@ func TestRevocationRunsAllSixStepsInOrder(t *testing.T) {
 	_ = cluster
 	ctx := context.Background()
 	terms := modelTerms()
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	config := modelConfig("receiver-a", "pool-a")
@@ -355,7 +355,7 @@ func TestRevocationWithoutAWaitWaitsTheBrokersLongestTimeout(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "bundle.yaml")); err != nil {
@@ -376,7 +376,7 @@ func TestRevocationRefusesAWaitBelowTheBrokersLongestTimeout(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "bundle.yaml")); err != nil {
@@ -442,7 +442,7 @@ func TestReconcileDuringRevocationRestoresNoGrant(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "bundle.yaml")); err != nil {
@@ -474,7 +474,7 @@ func TestRevocationReRunContinuesAfterAFailedStep(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "bundle.yaml")); err != nil {
@@ -576,7 +576,7 @@ func TestProvisioningSurvivesReconciliation(t *testing.T) {
 	pool, receiver := "p"+suffix, "r"+suffix
 	ctx := context.Background()
 	terms := modelTerms()
-	if err := service.PoolApply(ctx, pool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	config := modelConfig(receiver, pool)
@@ -845,7 +845,7 @@ func TestLoadNamesALaterReleasesRecord(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	reader := NewReader(service.Operator)
@@ -910,7 +910,7 @@ func TestLoadRefusesAnUndecodableRecord(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	removed := []byte(`{"v":1,"kind":"skip","offset":0,"sha256":"` + strings.Repeat("0", 64) + `","at_ms":1}`)
@@ -960,7 +960,7 @@ func TestReceiverUpdateKeepsThePrincipal(t *testing.T) {
 	cluster, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "bundle.yaml")
@@ -988,7 +988,7 @@ func TestReceiverUpdateKeepsThePrincipal(t *testing.T) {
 	}
 	changed := modelConfig("receiver-a", "pool-b")
 	changed.Profiles[0].Replicas = 3
-	if _, err := service.ReceiverUpdate(ctx, changed, false); err != nil {
+	if _, _, err := service.ReceiverUpdated(ctx, changed, false); err != nil {
 		t.Fatal(err)
 	}
 	state, err := service.LoadState(ctx)
@@ -1004,7 +1004,7 @@ func TestReceiverUpdateKeepsThePrincipal(t *testing.T) {
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "again.yaml")); err == nil {
 		t.Fatal("re-added an existing receiver, rotating its password")
 	}
-	if _, err := service.ReceiverUpdate(ctx, modelConfig("receiver-z", "pool-a"), false); err == nil {
+	if _, _, err := service.ReceiverUpdated(ctx, modelConfig("receiver-z", "pool-a"), false); err == nil {
 		t.Fatal("configured a receiver that was never added")
 	}
 }
@@ -1013,7 +1013,7 @@ func TestRevocationProbeRetriesWhileBrokersSettle(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "bundle.yaml")); err != nil {

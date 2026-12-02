@@ -66,7 +66,7 @@ func newInitHost(t *testing.T, pools map[string]operator.Terms) initHost {
 
 func (h initHost) entitle(t *testing.T, pool string, terms operator.Terms) {
 	t.Helper()
-	if err := h.service.PoolApply(h.ctx, pool, terms, false); err != nil {
+	if _, err := h.service.PoolApplied(h.ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.service.TenantPoolAdd(h.ctx, "tenant-a", pool); err != nil {
@@ -213,7 +213,10 @@ func TestHostInitWithoutAnEntitlement(t *testing.T) {
 	if _, err := operator.ReadBundle(filepath.Join(h.dir, "bundle.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(prompts, "Warning: this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>") {
+	want := "Warning: tenant=tenant-a entitled to no pool\n" +
+		"  next: wherry operator allow --tenant tenant-a --pool <pool> (on the operator)\n" +
+		"  next: wherry host init\n"
+	if !strings.Contains(prompts, want) {
 		t.Fatalf("init printed\n%s\nwant it told to run again once entitled", prompts)
 	}
 }

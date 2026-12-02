@@ -220,10 +220,7 @@ func hostRotate(args []string, stdout, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	rotated := keyRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
-	return render(stdout, *format, rotated, func(w io.Writer) error {
-		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil)
-	})
+	return writeKeyRotated(stdout, *format, old, next)
 }
 
 func runReceivers(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {

@@ -292,7 +292,7 @@ of nothing else is refused. A `storage` block holds both keys or is refused.
 The Kafka platform owns and renews its CA. The host trusts it through the
 machine's trust store plus the configuration's `ca_cert`; a bundle carries
 no CA, and one keeping the CA earlier operators wrote is refused naming the
-key ([Upgrade](upgrade.md#broker-trust)).
+key.
 [Broker and S3 trust](security.md#broker-and-s3-trust) says how to install a private CA.
 
 ## Environment variables

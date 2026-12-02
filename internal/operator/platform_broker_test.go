@@ -153,7 +153,7 @@ func TestHostAddAppliesPoolQuotasOnRealBroker(t *testing.T) {
 		_, _ = kadm.NewClient(service.Operator).AlterUserSCRAMs(ctx, []kadm.DeleteSCRAM{{User: principal, Mechanism: kadm.ScramSha512}}, nil)
 		_, _ = service.appendChecked(ctx, []byte("end."+principal), Record{Kind: "end", Tenant: tenant, Host: host})
 	})
-	if err := service.PoolApply(ctx, pool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := entitleFixture(t, service, ctx, tenant, pool); err != nil {
@@ -201,7 +201,7 @@ func sharePool(t *testing.T) shareTest {
 	terms.LockDurationMS = 15000
 	s := shareTest{service: service, pool: fmt.Sprintf("share-%d", time.Now().UnixNano()), lock: terms.LockDuration()}
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, s.pool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, s.pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	groupTerms(t, service, s.pool, strconv.Itoa(int(terms.DeliveryLimit)), strconv.FormatInt(int64(terms.LockDurationMS), 10))

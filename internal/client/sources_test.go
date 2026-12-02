@@ -249,7 +249,7 @@ func TestAReplacementResolvesTheTermsAfresh(t *testing.T) {
 			if test.terms != nil {
 				terms := testTerms()
 				test.terms(&terms.Agents[1])
-				if err := f.service.PoolApply(f.ctx, "pool-a", terms, false); err != nil {
+				if _, err := f.service.PoolApplied(f.ctx, "pool-a", terms, false); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -291,7 +291,7 @@ func TestAReplacementWaitsForANewlyRequiredCredential(t *testing.T) {
 	submitted, _ := f.keyLostCodex(t, nil)
 	terms := testTerms()
 	terms.Agents[1].Credentials[1].Required = nil
-	if err := f.service.PoolApply(f.ctx, "pool-a", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if status, err := f.host.Status(f.ctx, submitted.RunID); err != nil || status.Replacement != "" {

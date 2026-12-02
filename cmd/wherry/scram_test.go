@@ -546,7 +546,7 @@ func TestOperatorLockHelper(t *testing.T) {
 }
 
 // Tests 21 and 32: each operator command of G-1 reads and writes nothing while another process holds operator.lock,
-// names it and says whether it may be interrupted, waits past any timeout, and proceeds once it is killed; the lock file
+// names it and how to go first when it may be interrupted, waits past any timeout, and proceeds once it is killed; the lock file
 // stays; a receiver's removal and add --host take no lock.
 func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 	e := newSCRAMEnv(t, "1")
@@ -560,11 +560,11 @@ func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 		args   []string
 		line   string
 	}{
-		{"approve", []string{"approve", id}, "); do not interrupt it\n"},
-		{"revoke", []string{"reject", id}, "); to go first, interrupt it and run it again afterwards\n"},
-		{"remove", []string{"revoke", "--tenant", "tenant-a", "--host", "host-b"}, "); to go first, interrupt it and run it again afterwards\n"},
-		{"approve", []string{"remove", "--host", "host-b", "--tenant", "tenant-a"}, "; do not interrupt it"},
-		{"approve", []string{"remove", "--tenant", "tenant-a"}, "; do not interrupt it"},
+		{"approve", []string{"approve", id}, ") interrupt=unsafe\n"},
+		{"revoke", []string{"reject", id}, ") interrupt=safe\n  next: kill -INT "},
+		{"remove", []string{"revoke", "--tenant", "tenant-a", "--host", "host-b"}, ") interrupt=safe\n  next: kill -INT "},
+		{"approve", []string{"remove", "--host", "host-b", "--tenant", "tenant-a"}, ") interrupt=unsafe\n"},
+		{"approve", []string{"remove", "--tenant", "tenant-a"}, ") interrupt=unsafe\n"},
 	} {
 		holder := lockHolder(t, test.holder)
 		records := len(e.state().Hosts) + len(e.state().Decisions)
@@ -585,7 +585,8 @@ func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 		default:
 		}
 		want := fmt.Sprintf("Warning: operator.lock held by \"wherry operator %s --tenant tenant-a\" (pid %d on ", test.holder, holder.Process.Pid)
-		if got := stderr.String(); !strings.HasPrefix(got, want) || !strings.Contains(got, test.line) || strings.Count(got, "operator.lock held by") != 1 {
+		if got := stderr.String(); !strings.HasPrefix(got, want) || !strings.Contains(got, test.line) || strings.Count(got, "operator.lock held by") != 1 ||
+			test.holder == "approve" && strings.Contains(got, "next:") {
 			t.Fatalf("%v while waiting printed %q; want %q ... %q", test.args, got, want, test.line)
 		}
 		if e.upserts.Hits() != hits || len(e.state().Hosts)+len(e.state().Decisions) != records {
@@ -609,7 +610,7 @@ func TestReceiverRemovalTakesNoLock(t *testing.T) {
 	ctx := context.Background()
 	revocationBounds(t, e.service, "60000")
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := e.service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := e.service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	config := operator.ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Profiles: []operator.ProfileSettings{{Name: "fake", Plugin: "fake", Agent: "claude"}}, PluginSHA256: map[string]string{"fake": fakeSHA256}}

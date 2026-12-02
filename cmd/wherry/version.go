@@ -19,7 +19,7 @@ func runVersion(args []string, stdout, stderr io.Writer) error {
 	const versionUsage = "usage: wherry version [--format json|yaml]"
 	flags := flag.NewFlagSet("version", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	format := flags.String("format", "", "print as json or yaml")
+	format := formatFlag(flags)
 	shorten(flags, "F")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, versionUsage)

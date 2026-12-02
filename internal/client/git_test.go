@@ -513,7 +513,7 @@ func gitFixture(t *testing.T) *fixture {
 	f := newFixture(t)
 	terms := testTerms()
 	terms.VCS = []string{"git.example.test"}
-	if err := f.service.PoolApply(f.ctx, "pool-g", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-g", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-g"); err != nil {

@@ -40,7 +40,7 @@ func TestPoolApplyRecordsTheQuotaDefaults(t *testing.T) {
 	ctx := context.Background()
 	omitted := modelTerms()
 	omitted.ProducerByteRate, omitted.RequestPercentage = 0, 0
-	if err := service.PoolApply(ctx, "pool-a", omitted, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", omitted, false); err != nil {
 		t.Fatal(err)
 	}
 	records := poolRecords(t, ctx, service)
@@ -51,7 +51,7 @@ func TestPoolApplyRecordsTheQuotaDefaults(t *testing.T) {
 	if err != nil || state.Pools["pool-a"].ProducerByteRate != DefaultProducerByteRate || state.Pools["pool-a"].RequestPercentage != DefaultRequestPercentage {
 		t.Fatalf("loaded terms %+v, %v; want the defaults", state.Pools["pool-a"], err)
 	}
-	if err := service.PoolApply(ctx, "pool-a", omitted, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", omitted, false); err != nil {
 		t.Fatal(err)
 	}
 	if again := poolRecords(t, ctx, service); len(again) != 1 {
@@ -59,7 +59,7 @@ func TestPoolApplyRecordsTheQuotaDefaults(t *testing.T) {
 	}
 	explicit := modelTerms()
 	explicit.ProducerByteRate, explicit.RequestPercentage = 2000000, 25
-	if err := service.PoolApply(ctx, "pool-b", explicit, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-b", explicit, false); err != nil {
 		t.Fatal(err)
 	}
 	records = poolRecords(t, ctx, service)
@@ -86,7 +86,7 @@ func TestLoadRefusesARecordedZeroQuota(t *testing.T) {
 			_, service, closeFixture := kfakeService(t)
 			defer closeFixture()
 			ctx := context.Background()
-			if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+			if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 				t.Fatal(err)
 			}
 			reader := NewReader(service.Operator)

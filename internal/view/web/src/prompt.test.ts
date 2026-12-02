@@ -23,10 +23,10 @@ describe('prompt rows', () => {
     expect(promptRows({ state: 'ok', text: '', size: 0, truncated: false, files: [] })).toEqual({ state: null, text: null, size: '0 B', files: [] });
   });
 
-  it('shows a task not read as its state, an invalid one as not retained', () => {
+  it('shows a task not read as its state', () => {
     const empty = { text: '', size: 0, truncated: false, files: [] };
     expect(promptRows({ ...empty, state: 'not_claimed' }).state).toBe('Not claimed');
     expect(promptRows({ ...empty, state: 'not_retained' }).state).toBe('Not retained');
-    expect(promptRows({ ...empty, state: 'invalid' })).toEqual({ state: 'Not retained', text: null, size: '', files: [] });
+    expect(promptRows({ ...empty, state: 'invalid' })).toEqual({ state: 'Invalid', text: null, size: '', files: [] });
   });
 });

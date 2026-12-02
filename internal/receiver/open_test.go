@@ -1108,7 +1108,7 @@ func TestCustodianChecksEnvelopesAgainstTheBinding(t *testing.T) {
 			f := newFixtureWith(t, resultStream, withOptional(), testConfig(testReceiver), map[string]*fakePlugin{"nomad": {stream: resultStream}})
 			f.quiet()
 			keyB := f.addPeer(t, "receiver-b", testPool)
-			if err := f.service.PoolApply(f.ctx, testPool, testTerms(), false); err != nil {
+			if _, err := f.service.PoolApplied(f.ctx, testPool, testTerms(), false); err != nil {
 				t.Fatal(err)
 			}
 			record := f.submit(t, f.host, func(submission *wire.Submission) {
@@ -1864,7 +1864,7 @@ func TestAForgedClaimIsServedToALivePoolMemberAlone(t *testing.T) {
 			f.quiet()
 			pool := testPool
 			if test.name == "another pool's member" {
-				if err := f.service.PoolApply(f.ctx, "pool-b", testTerms(), false); err != nil {
+				if _, err := f.service.PoolApplied(f.ctx, "pool-b", testTerms(), false); err != nil {
 					t.Fatal(err)
 				}
 				pool = "pool-b"

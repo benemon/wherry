@@ -675,7 +675,7 @@ func TestKnownSeriesAtZero(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := f.service.PoolApply(f.ctx, "pool-b", testTerms(), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-b", testTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, tuple := range [][2]string{{"tenant-b", testPool}, {"other-pool", "pool-b"}, {"ended", testPool}} {
@@ -766,7 +766,7 @@ func TestRefreshPreservesMetricValues(t *testing.T) {
 	}
 	terms := testTerms()
 	terms.Agents[1].Models = []string{"m1", "m2", "m3"}
-	if err := f.service.PoolApply(f.ctx, testPool, terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, testPool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.receiver.refresh(f.ctx); err != nil {

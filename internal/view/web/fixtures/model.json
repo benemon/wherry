@@ -179,8 +179,7 @@
         {
           "run": "run-06adb71b13c69028ce654d659761fcad",
           "attempt": 1,
-          "stage": "working",
-          "source": "wherry.receiver.nomad-1.progress"
+          "stage": "working"
         }
       ],
       "stale": [
@@ -188,8 +187,7 @@
           "run": "run-70d8ac40e9b3698697931f97558420d5",
           "attempt": 1,
           "stage": "working",
-          "stale": true,
-          "source": "wherry.receiver.nomad-1.progress"
+          "stale": true
         }
       ],
       "unidentified": 1

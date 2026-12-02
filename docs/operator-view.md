@@ -68,7 +68,7 @@ a closed interval also remains. The view shows each such signed fact with its
 It never comes from record text, so a wrap the key custodian signed naming another
 receiver is labelled with the key custodian. Operator, progress and trace records
 are unsigned and authenticated by their topic. A held run therefore carries
-the progress topic as `source` and carries no signer.
+no signer.
 
 The view tails every host and receiver key topic before it folds each record
 batch. A key rotation is therefore seen within a tick. A retired key stops
@@ -350,7 +350,7 @@ Every other screen is a drawer beside the map.
 | broker | each node's address, role and listeners; the wherry topics with their offsets, each marked when missing, `start expired` or in error |
 | storage | endpoint, bucket, pools, runs, outputs, bytes, outputs not returned and failed runs |
 | run list | the runs of the window, newest first, filtered by state, tenant, pool, receiver, host and agent and searched by run ID |
-| run | its state, attempt, duration, class and failure reason; its path from admission through claim decision, key request and answer or refusal, start failure, start, working updates, terminal, cancels and result, each step with its signer and any message in line; its outputs tagged inline or storage, with the outputs declared but not returned; its transcript; on request, its trace as a waterfall of spans with each marker noted; its prompt, read when the Prompt tab is selected: the text the host sent, without the receiver's preamble, its size, and each input's name and size, or `Not claimed` or `Not retained` |
+| run | its state, attempt, duration, class and failure reason; its path from admission through claim decision, key request and answer or refusal, start failure, start, working updates, terminal, cancels and result, each step with its signer and any message in line; its outputs tagged inline or storage, with the outputs declared but not returned; its transcript; on request, its trace as a waterfall of spans with each marker noted; its prompt, read when the Prompt tab is selected: the text the host sent, without the receiver's preamble, its size, and each input's name and size, or `Not claimed`, `Not retained` or `Invalid` |
 
 The transcript opens at its tail. It pages back on request and follows an open run. The receiver's status messages
 sit in line at their times. A line cut at 16 KiB, a binary line, an oversize line and an empty line are each
@@ -370,7 +370,7 @@ shown, and Runs as replayed to it unless the run list was cut; the other rows ha
 | Runs | The runs in the window, and how many the page lists when the list was cut to fit the response. |
 | Records waiting | Records held for a key or for their run to appear, each for up to 10 minutes. |
 | Unreadable, Refused, Mismatched, Expired or Retracted records; Refused transcript chunks; Retracted transcript indexes; Invalid tasks | Records not applied, by reason, when any were. |
-| Runs dropped, Run histories trimmed, Progress notes dropped, Digests dropped, Waiting records dropped, Topics not followed, Oversized records, Responses cut, Updates cut, Sessions dropped, Transcripts cut, Traces cut, Reads turned away, Cached reads dropped | A [bound](#bounds) reached, with how often, when it was. |
+| Runs dropped, Run histories cut, Progress notes dropped, Digests dropped, Waiting records dropped, Topics not followed, Oversized records, Responses cut, Updates cut, Sessions dropped, Transcripts cut, Traces cut, Reads turned away, Cached reads dropped | A [bound](#bounds) reached, with how often, when it was. |
 | Errors | Errors since the view started, counted to 10; the view's log has each one. |
 
 The page is built from `internal/view/web` with Elastic's EUI components and embedded in the binary; it loads nothing

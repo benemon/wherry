@@ -36,8 +36,21 @@ func (e formatErr) Error() string { return e.err.Error() }
 
 func (e formatErr) Unwrap() error { return e.err }
 
-// hint is a command that follows an action, error or warning: where it runs when not where the user is, host or
-// receiver.
+// formatFlag registers --format, which -F names too once shortened.
+func formatFlag(flags *flag.FlagSet) *string {
+	return flags.String("format", "", "print the result as json or yaml")
+}
+
+// inFormat is err as it prints under format, json or yaml, once the flags parsed.
+func inFormat(err error, format string) error {
+	if err != nil && format != "" {
+		return formatErr{err, format}
+	}
+	return err
+}
+
+// hint is a command that follows an action, error or warning: where it runs when not where the user is, operator,
+// host or receiver.
 type hint struct {
 	Command string `json:"command"`
 	Where   string `json:"where,omitempty"`
@@ -50,10 +63,10 @@ func (h hint) String() string {
 	return h.Command
 }
 
-// hintedError is an error with the commands to run next, or instead.
+// hintedError is an error with the commands to run next.
 type hintedError struct {
-	err       error
-	next, alt []hint
+	err  error
+	next []hint
 }
 
 func (e *hintedError) Error() string { return e.err.Error() }
@@ -64,19 +77,18 @@ func (e *hintedError) Unwrap() error { return e.err }
 type errorObject struct {
 	Error string `json:"error"`
 	Next  []hint `json:"next,omitempty"`
-	Alt   []hint `json:"alt,omitempty"`
 }
 
 // writeError prints err in format: as the error object, or as its line and its hints'.
 func writeError(w io.Writer, format string, err error) error {
 	object := errorObject{Error: err.Error()}
 	if hinted := (*hintedError)(nil); errors.As(err, &hinted) {
-		object.Next, object.Alt = hinted.next, hinted.alt
+		object.Next = hinted.next
 	}
 	if format != "" {
 		return render(w, format, object, nil)
 	}
-	return writeNote(w, "Error: "+object.Error, object.Next, object.Alt)
+	return writeNote(w, "Error: "+object.Error, object.Next, nil)
 }
 
 // writeWarning prints a Warning: line on stderr and its hints.

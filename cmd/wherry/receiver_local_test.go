@@ -350,7 +350,7 @@ func TestReceiverLocalEscape(t *testing.T) {
 func receiverApplyEnv(t *testing.T) (*operator.Service, string) {
 	service := operatorEnv(t)
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", ProducerByteRate: 1 << 20, RequestPercentage: 50, DeliveryLimit: 5, LockDurationMS: 15000}
-	if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(context.Background(), "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\nplugins:\n  nomad:\n    profiles:\n      - name: a\n        agent: claude\n        config: {credential: nomad-token}\n"}), "receiver.yaml")
@@ -498,7 +498,7 @@ func TestReceiverLocalApplyRefusals(t *testing.T) {
 			service := operatorEnv(t)
 			ctx := context.Background()
 			terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", ProducerByteRate: 1 << 20, RequestPercentage: 50, DeliveryLimit: 5, LockDurationMS: 15000}
-			if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+			if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 				t.Fatal(err)
 			}
 			agent := "claude"
@@ -556,7 +556,7 @@ func TestReceiverLocalApplyDryRun(t *testing.T) {
 				service := operatorEnv(t)
 				ctx := context.Background()
 				terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", ProducerByteRate: 1 << 20, RequestPercentage: 50, DeliveryLimit: 5, LockDurationMS: 15000}
-				if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+				if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 					t.Fatal(err)
 				}
 				file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: r\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")

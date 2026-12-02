@@ -24,7 +24,7 @@ func fakeStorageFixture(t *testing.T) (*fixture, *uploadOracle, *testReceiver) {
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
 	f.host.storage = map[string]StorageConfig{"pool-s3": *o.config}
 	maps.Copy(f.host.credentials, o.sources)
-	if err := f.service.PoolApply(f.ctx, "pool-s3", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-s3", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-s3"); err != nil {
