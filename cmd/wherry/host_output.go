@@ -2,12 +2,9 @@ package main
 
 import (
 	"cmp"
-	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"slices"
 	"sort"
@@ -134,14 +131,14 @@ func writeReceivers(stdout, stderr io.Writer, output receiversOutput) error {
 // writeSubmitted prints submit's action line, and on stderr the hidden entries its directory inputs skipped and the
 // optional credentials the run goes without.
 func writeSubmitted(stdout, stderr io.Writer, output submitOutput, hidden []string) error {
-	if err := writeAction(stdout, []pair{{"run", output.ID}}, output.Action, []pair{{"pool", output.Pool}}, nil, nil); err != nil {
+	if err := writeAction(stdout, []pair{{"run", output.ID}}, output.Action, []pair{{"pool", output.Pool}}, nil); err != nil {
 		return err
 	}
 	for _, line := range hidden {
-		writeWarning(stderr, line, nil, nil)
+		writeWarning(stderr, line, nil)
 	}
 	if len(output.Unsupplied) > 0 {
-		writeWarning(stderr, "unsupplied credentials: "+cellList(output.Unsupplied), nil, nil)
+		writeWarning(stderr, "unsupplied credentials: "+cellList(output.Unsupplied), nil)
 	}
 	return nil
 }
@@ -275,17 +272,17 @@ func writeReply(stdout, stderr io.Writer, reply waitReply, notes waitNotes) erro
 		}
 	}
 	for i := 1; i < len(reply.Runs); i++ {
-		writeWarning(stderr, reply.Runs[i-1]+" resubmitted as "+reply.Runs[i], nil, nil)
+		writeWarning(stderr, reply.Runs[i-1]+" resubmitted as "+reply.Runs[i], nil)
 	}
 	for _, output := range reply.NotReturned {
-		writeWarning(stderr, "output "+output.Name+" not returned: "+output.Reason, nil, nil)
+		writeWarning(stderr, "output "+output.Name+" not returned: "+output.Reason, nil)
 	}
 	switch {
 	case reply.Reply == nil:
 	case reply.Reply.Rejected != "":
-		writeWarning(stderr, "reply rejected by this host: "+reply.Reply.Rejected+"; printed its preview", nil, nil)
+		writeWarning(stderr, "reply rejected by this host: "+reply.Reply.Rejected+"; printed its preview", nil)
 	case reply.Reply.Cut:
-		writeWarning(stderr, "reply cut at the pool's limit", nil, nil)
+		writeWarning(stderr, "reply cut at the pool's limit", nil)
 	}
 	warnRedacted(stderr, reply.Redacted)
 	warnSkipped(stderr, reply.Skipped)
@@ -294,13 +291,13 @@ func writeReply(stdout, stderr io.Writer, reply waitReply, notes waitNotes) erro
 
 func warnRedacted(stderr io.Writer, counts map[string]int) {
 	for _, name := range slices.Sorted(maps.Keys(counts)) {
-		writeWarning(stderr, fmt.Sprintf("%s redacted %d times", name, counts[name]), nil, nil)
+		writeWarning(stderr, fmt.Sprintf("%s redacted %d times", name, counts[name]), nil)
 	}
 }
 
 func warnSkipped(stderr io.Writer, count int) {
 	if count > 0 {
-		writeWarning(stderr, fmt.Sprintf("skipped %d unverifiable records", count), nil, nil)
+		writeWarning(stderr, fmt.Sprintf("skipped %d unverifiable records", count), nil)
 	}
 }
 
@@ -329,62 +326,4 @@ type requestSent struct {
 	Request string `json:"request"`
 	Action  string `json:"action"`
 	Resent  bool   `json:"resent"`
-}
-
-func hostRotate(args []string, stdout, stderr io.Writer) (err error) {
-	const rotateUsage = "usage: wherry host rotate --key|--scram [--format json|yaml] [--config-file <file>]"
-	flags := flag.NewFlagSet("host rotate", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	configFile := flags.String("config-file", "", "host configuration file")
-	key := flags.Bool("key", false, "replace the host's signing key")
-	scram := flags.Bool("scram", false, "request a new SCRAM credential")
-	format := formatFlag(flags)
-	shorten(flags, "F", "c")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 || *key == *scram {
-		return errors.New(rotateUsage)
-	}
-	if err := checkFormat(*format); err != nil {
-		return err
-	}
-	defer func() { err = inFormat(err, *format) }()
-	config, err := loadConfig(*configFile)
-	if err != nil {
-		return err
-	}
-	if *scram {
-		logger := log.New(stderr, "", 0)
-		host, err := busclient.Connect(config, logger)
-		if err != nil {
-			return err
-		}
-		defer host.Close()
-		// The rotation's last request state is its result; one before it, a pending approval, prints as connecting's do.
-		var events []busclient.SCRAMEvent
-		if err := host.RotateSCRAM(context.Background(), func(event busclient.SCRAMEvent) { events = append(events, event) }); err != nil {
-			return err
-		}
-		if len(events) == 0 {
-			return nil
-		}
-		for _, event := range events[:len(events)-1] {
-			logger.Print(event)
-		}
-		last := events[len(events)-1]
-		sent := requestSent{Request: last.Request, Action: last.Action, Resent: last.Resent}
-		return render(stdout, *format, sent, func(w io.Writer) error {
-			_, err := fmt.Fprintln(w, last)
-			return err
-		})
-	}
-	old, next, err := busclient.RotateKey(context.Background(), config)
-	if err != nil {
-		return err
-	}
-	rotated := keyRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
-	return render(stdout, *format, rotated, func(w io.Writer) error {
-		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil, nil)
-	})
 }

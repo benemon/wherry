@@ -285,7 +285,7 @@ func TestHostMutationsPrintOneActionLine(t *testing.T) {
 		}
 	}
 	var stdout bytes.Buffer
-	if err := writeAction(&stdout, []pair{{"key_id", "k2"}}, "rotated", []pair{{"old_key_id", "k1"}}, nil, nil); err != nil || actionLines(stdout.String()) != 1 {
+	if err := writeAction(&stdout, []pair{{"key_id", "k2"}}, "rotated", []pair{{"old_key_id", "k1"}}, nil); err != nil || actionLines(stdout.String()) != 1 {
 		t.Fatalf("rotate --key's action %q", stdout.String())
 	}
 }

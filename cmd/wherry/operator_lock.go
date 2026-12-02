@@ -27,7 +27,7 @@ func lockOperator(path, verb string, args []string, out io.Writer) (func(), erro
 		if json.Unmarshal(contents, holder) != nil {
 			holder = nil
 		}
-		writeWarning(out, lockWaitWarning(holder), nil, nil)
+		writeWarning(out, lockWaitWarning(holder), nil)
 	})
 	if err != nil {
 		return nil, err

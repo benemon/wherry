@@ -408,6 +408,6 @@ type receiverRotated struct {
 func writeKeyRotated(w io.Writer, format, old, next string) error {
 	rotated := receiverRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
 	return render(w, format, rotated, func(w io.Writer) error {
-		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil, nil)
+		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil)
 	})
 }

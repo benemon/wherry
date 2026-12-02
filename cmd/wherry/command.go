@@ -168,6 +168,64 @@ func commandClient(client *busclient.Host, configFile string, stderr io.Writer) 
 	return client, client.Close, nil
 }
 
+func hostRotate(args []string, stdout, stderr io.Writer) (err error) {
+	const rotateUsage = "usage: wherry host rotate --key|--scram [--format json|yaml] [--config-file <file>]"
+	flags := flag.NewFlagSet("host rotate", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	configFile := flags.String("config-file", "", "host configuration file")
+	key := flags.Bool("key", false, "replace the host's signing key")
+	scram := flags.Bool("scram", false, "request a new SCRAM credential")
+	format := formatFlag(flags)
+	shorten(flags, "F", "c")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *key == *scram {
+		return errors.New(rotateUsage)
+	}
+	if err := checkFormat(*format); err != nil {
+		return err
+	}
+	defer func() { err = inFormat(err, *format) }()
+	config, err := loadConfig(*configFile)
+	if err != nil {
+		return err
+	}
+	if *scram {
+		logger := log.New(stderr, "", 0)
+		host, err := busclient.Connect(config, logger)
+		if err != nil {
+			return err
+		}
+		defer host.Close()
+		// The rotation's last request state is its result; one before it, a pending approval, prints as connecting's do.
+		var events []busclient.SCRAMEvent
+		if err := host.RotateSCRAM(context.Background(), func(event busclient.SCRAMEvent) { events = append(events, event) }); err != nil {
+			return err
+		}
+		if len(events) == 0 {
+			return nil
+		}
+		for _, event := range events[:len(events)-1] {
+			logger.Print(event)
+		}
+		last := events[len(events)-1]
+		sent := requestSent{Request: last.Request, Action: last.Action, Resent: last.Resent}
+		return render(stdout, *format, sent, func(w io.Writer) error {
+			_, err := fmt.Fprintln(w, last)
+			return err
+		})
+	}
+	old, next, err := busclient.RotateKey(context.Background(), config)
+	if err != nil {
+		return err
+	}
+	rotated := keyRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
+	return render(stdout, *format, rotated, func(w io.Writer) error {
+		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil)
+	})
+}
+
 func runReceivers(ctx context.Context, client *busclient.Host, args []string, stdout, stderr io.Writer) (err error) {
 	flags := flag.NewFlagSet("receivers", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -225,7 +283,7 @@ func runCancel(ctx context.Context, client *busclient.Host, args []string, stdou
 	}
 	output := cancelOf(result)
 	if err := render(stdout, *format, output, func(w io.Writer) error {
-		return writeAction(w, []pair{{"run", output.ID}}, "cancel "+output.Action, nil, nil, nil)
+		return writeAction(w, []pair{{"run", output.ID}}, "cancel "+output.Action, nil, nil)
 	}); err != nil {
 		return err
 	}
@@ -744,7 +802,7 @@ func runLogs(ctx context.Context, client *busclient.Host, args []string, stdout,
 			case part.MediaType == wire.ReferenceMediaType:
 				var pointer wire.Reference
 				json.Unmarshal(part.Data, &pointer) // validation decoded it
-				writeWarning(stderr, fmt.Sprintf("line at offset %d not stored (sha256 %s, %d bytes)", line.Seq, pointer.SHA256, pointer.Size), nil, nil)
+				writeWarning(stderr, fmt.Sprintf("line at offset %d not stored (sha256 %s, %d bytes)", line.Seq, pointer.SHA256, pointer.Size), nil)
 			case part.Raw != nil:
 				fmt.Fprintf(stdout, "%s\n", part.Raw)
 			default:

@@ -130,9 +130,8 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, format s
 
 	q := &questions{ctx, stdin, &promptLatch{out: prompts}}
 	interactive := promptsEligible(prompts)
-	write := func() error { return writeHostConfig(path, file) }
 	if changed {
-		if err := write(); err != nil {
+		if err := writeHostConfig(path, file); err != nil {
 			return err
 		}
 		// Writing through a link to the default path can make this file the default one; naming the host key and state
@@ -149,7 +148,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, format s
 				if file.StateDir == "" {
 					file.StateDir = paths.StateDir
 				}
-				if err := write(); err != nil {
+				if err := writeHostConfig(path, file); err != nil {
 					return err
 				}
 			}
@@ -450,7 +449,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, format s
 				}
 			case "Summary":
 				if changed {
-					if err = write(); err != nil {
+					if err = writeHostConfig(path, file); err != nil {
 						return err
 					}
 					changed = false
@@ -459,12 +458,12 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, format s
 		}
 	}
 	if changed {
-		if err = write(); err != nil {
+		if err = writeHostConfig(path, file); err != nil {
 			return err
 		}
 	}
 	if len(pools) == 0 {
-		if err = writeWarning(prompts, "this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>", nil, nil); err != nil {
+		if err = writeWarning(prompts, "this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>", nil); err != nil {
 			return err
 		}
 	}
@@ -476,7 +475,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, format s
 		return err
 	}
 	for _, m := range initialised.Missing {
-		if err := writeWarning(prompts, display(m.Kind+"="+m.Name)+" has no source", nil, nil); err != nil {
+		if err := writeWarning(prompts, display(m.Kind+"="+m.Name)+" has no source", nil); err != nil {
 			return err
 		}
 	}
@@ -537,11 +536,11 @@ func initPools(file busclient.Config, pools map[string]operator.Terms) ([]initPo
 // writeInitialised prints host init's result: the key's action line with the configuration, the request's, and a
 // table of each entitled agent's credentials, a row each, with the docs a not-ready agent names under it.
 func writeInitialised(w io.Writer, initialised hostInitialised) error {
-	if err := writeAction(w, []pair{{"key_id", initialised.KeyID}}, initialised.KeyAction, []pair{{"config", display(initialised.Config)}}, nil, nil); err != nil {
+	if err := writeAction(w, []pair{{"key_id", initialised.KeyID}}, initialised.KeyAction, []pair{{"config", display(initialised.Config)}}, nil); err != nil {
 		return err
 	}
 	if initialised.Request != "" {
-		if err := writeAction(w, []pair{{"request", initialised.Request}}, initialised.RequestAction, nil, nil, nil); err != nil {
+		if err := writeAction(w, []pair{{"request", initialised.Request}}, initialised.RequestAction, nil, nil); err != nil {
 			return err
 		}
 	}

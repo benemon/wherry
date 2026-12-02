@@ -11,7 +11,7 @@ import (
 // Every docs link the CLI prints is a heading of wherry's docs with its explicit {#anchor}, under the published site.
 func TestDocLinksAreDocsHeadings(t *testing.T) {
 	heading := regexp.MustCompile(`(?m)^#{1,6} .* \{#([a-z0-9-]+)\}$`)
-	for _, link := range docLinks {
+	for _, link := range []docLink{credentialSources} {
 		page, err := os.ReadFile(filepath.Join("..", "..", "docs", link.page+".md"))
 		if err != nil {
 			t.Fatalf("%s: %v", docURL(link), err)

@@ -12,9 +12,6 @@ type docLink struct {
 // authentication docs.
 var credentialSources = docLink{"install-host", "credential-sources"}
 
-// docLinks are the sections the CLI links to; a test finds each heading in docs.
-var docLinks = []docLink{credentialSources}
-
 func docURL(link docLink) string {
 	return docsSite + link.page + "#" + link.anchor
 }

@@ -157,15 +157,15 @@ func TestOperatorShapes(t *testing.T) {
 			"tenant=ben host=work unchanged\n  bundle: bundles/hosts/ben/work.bundle\n", "",
 			map[string]any{"tenant": "ben", "host": "work", "bundle": "bundles/hosts/ben/work.bundle", "action": "unchanged"}},
 		{"storage", recorded, func(stdout, stderr *bytes.Buffer) error {
-			return writeAction(stdout, []pair{{"tenant", "ben"}}, recorded.Action, []pair{{"storage", recorded.Storage}}, recorded.Next, nil)
+			return writeAction(stdout, []pair{{"tenant", "ben"}}, recorded.Action, []pair{{"storage", recorded.Storage}}, recorded.Next)
 		}, "tenant=ben recorded\n  storage: storage/ben.yaml\n  next: wherry operator rotate --tenant ben --host mbp --storage\n", "",
 			map[string]any{"tenant": "ben", "storage": "storage/ben.yaml", "action": "recorded", "next": []any{map[string]any{"command": "wherry operator rotate --tenant ben --host mbp --storage"}}}},
 		{"init", initialised, func(stdout, stderr *bytes.Buffer) error {
-			return writeAction(stdout, []pair{{"principal", initialised.Principal}}, initialised.Action, []pair{{"password_file", initialised.PasswordFile}}, nil, nil)
+			return writeAction(stdout, []pair{{"principal", initialised.Principal}}, initialised.Action, []pair{{"password_file", initialised.PasswordFile}}, nil)
 		}, "principal=wherry.operator configured\n  password_file: operator.password\n", "",
 			map[string]any{"principal": "wherry.operator", "password_file": "operator.password", "action": "configured"}},
 		{"remove --host", removed, func(stdout, stderr *bytes.Buffer) error {
-			return writeAction(stdout, []pair{{"tenant", "ben"}, {"host", "work"}}, removed.Action, nil, nil, nil)
+			return writeAction(stdout, []pair{{"tenant", "ben"}, {"host", "work"}}, removed.Action, nil, nil)
 		}, "tenant=ben host=work removed\n", "",
 			map[string]any{"tenant": "ben", "host": "work", "action": "removed", "steps": []any{
 				map[string]any{"step": float64(5), "name": "waited", "complete": true, "until": "2026-12-01T16:20:00Z"},
@@ -211,7 +211,7 @@ func TestRemovalProgress(t *testing.T) {
 	for _, step := range []operator.RevocationStep{
 		{Number: 1, Name: operator.RevocationSteps[1], Complete: true}, {Number: 2, Name: operator.RevocationSteps[2], Complete: true},
 		{Number: 3, Name: operator.RevocationSteps[3], Complete: true}, {Number: 4, Name: operator.RevocationSteps[4], Complete: true},
-		{Number: 5, Name: "waiting", Until: until}, {Number: 5, Name: operator.RevocationSteps[5], Complete: true},
+		{Number: 5, Until: until}, {Number: 5, Name: operator.RevocationSteps[5], Complete: true},
 		{Number: 6, Name: operator.RevocationSteps[6], Complete: true},
 	} {
 		progress(step)

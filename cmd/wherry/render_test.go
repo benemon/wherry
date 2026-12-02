@@ -17,14 +17,12 @@ import (
 func TestWriteAction(t *testing.T) {
 	var out bytes.Buffer
 	next := []hint{{Command: "wherry host init work.bundle", Where: "host"}}
-	alt := []hint{{Command: "wherry operator revoke --tenant ben --host work"}}
-	if err := writeAction(&out, []pair{{"tenant", "ben"}, {"host", "work"}}, "created", []pair{{"bundle", "bundles/hosts/ben/work.bundle"}}, next, alt); err != nil {
+	if err := writeAction(&out, []pair{{"tenant", "ben"}, {"host", "work"}}, "created", []pair{{"bundle", "bundles/hosts/ben/work.bundle"}}, next); err != nil {
 		t.Fatal(err)
 	}
 	want := "tenant=ben host=work created\n" +
 		"  bundle: bundles/hosts/ben/work.bundle\n" +
-		"  next: wherry host init work.bundle (on the host)\n" +
-		"  alt: wherry operator revoke --tenant ben --host work\n"
+		"  next: wherry host init work.bundle (on the host)\n"
 	if out.String() != want {
 		t.Fatalf("action = %q; want %q", out.String(), want)
 	}
@@ -74,11 +72,10 @@ func TestWriteKeyValue(t *testing.T) {
 func TestWriteWarningAndError(t *testing.T) {
 	var out bytes.Buffer
 	next := []hint{{Command: "wherry operator approve r1"}}
-	alt := []hint{{Command: "wherry host rotate --scram", Where: "host"}}
-	if err := writeWarning(&out, "no custodian yet", next, alt); err != nil {
+	if err := writeWarning(&out, "no custodian yet", next); err != nil {
 		t.Fatal(err)
 	}
-	want := "Warning: no custodian yet\n  next: wherry operator approve r1\n  alt: wherry host rotate --scram (on the host)\n"
+	want := "Warning: no custodian yet\n  next: wherry operator approve r1\n"
 	if out.String() != want {
 		t.Fatalf("warning = %q; want %q", out.String(), want)
 	}

@@ -364,7 +364,7 @@ func tenantStorage(ctx context.Context, service *operator.Service, dir, tenant s
 		recorded.Next = append(recorded.Next, hint{Command: fmt.Sprintf("wherry operator rotate --tenant %s --host %s --storage", tenant, host)})
 	}
 	return render(stdout, format, recorded, func(w io.Writer) error {
-		return writeAction(w, []pair{{"tenant", tenant}}, recorded.Action, []pair{{"storage", path}}, recorded.Next, nil)
+		return writeAction(w, []pair{{"tenant", tenant}}, recorded.Action, []pair{{"storage", path}}, recorded.Next)
 	})
 }
 

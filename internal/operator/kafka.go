@@ -394,128 +394,122 @@ func (service *Service) PoolApply(ctx context.Context, pool string, terms Terms,
 
 // PoolApplied is PoolApply returning what it did, or with dryRun would do: created for an absent pool, configured for
 // other terms, and unchanged for the same terms, whose missing topics it completes.
-func (service *Service) PoolApplied(ctx context.Context, pool string, terms Terms, dryRun bool) (string, error) {
-	action := ""
-	err := service.poolApply(ctx, pool, terms, dryRun, &action)
-	return action, err
-}
-
-func (service *Service) poolApply(ctx context.Context, pool string, terms Terms, dryRun bool, action *string) (err error) {
+func (service *Service) PoolApplied(ctx context.Context, pool string, terms Terms, dryRun bool) (action string, err error) {
 	ctx, span := service.marker(ctx, "pool apply", telemetry.AttrPool.String(pool))
 	defer ended(span, &err)
 	if err := validateNames(pool); err != nil {
-		return err
+		return action, err
 	}
 	c, err := catalog.Embedded()
 	if err != nil {
-		return err
+		return action, err
 	}
 	terms, err = Expand(terms, c)
 	if err != nil {
-		return err
+		return action, err
 	}
 	effective := withDefaults(terms)
 	// The record holds the quota defaults, since validateTerms refuses a recorded 0 on load.
 	terms.ProducerByteRate, terms.RequestPercentage = effective.ProducerByteRate, effective.RequestPercentage
 	if err := validateTerms(effective); err != nil {
-		return err
+		return action, err
 	}
 	retention, err := poolRetention(effective)
 	if err != nil {
-		return err
+		return action, err
 	}
 	// A run's presigned URLs must last from submit to its end and the upload grace after it.
 	if effective.Storage != nil && effective.StartByLimitMS+MaxRunDurationMS+Millis(UploadGrace.Milliseconds()) > Millis(MaxPresign.Milliseconds()) {
-		return errors.New("start_by_limit plus the 6h run cap and the 10m upload grace exceeds 7 days, the longest an S3 SigV4 presigned URL lasts")
+		return action, errors.New("start_by_limit plus the 6h run cap and the 10m upload grace exceeds 7 days, the longest an S3 SigV4 presigned URL lasts")
 	}
 	if service.DeliveryCeiling == 0 {
 		ceiling, err := service.brokerSetting(ctx, "group.share.max.delivery.count.limit", func(a, b int64) int64 { return min(a, b) })
 		if err != nil {
-			return err
+			return action, err
 		}
 		service.DeliveryCeiling = int32(ceiling)
 	}
 	if effective.DeliveryLimit > service.DeliveryCeiling {
-		return fmt.Errorf("delivery limit exceeds broker ceiling %d", service.DeliveryCeiling)
+		return action, fmt.Errorf("delivery limit exceeds broker ceiling %d", service.DeliveryCeiling)
 	}
 	// The broker refuses the share group's lock duration only once the terms are recorded.
 	if service.LockCeilingMS == 0 {
 		if service.LockCeilingMS, err = service.brokerSetting(ctx, "group.share.max.record.lock.duration.ms", func(a, b int64) int64 { return min(a, b) }); err != nil {
-			return err
+			return action, err
 		}
 	}
 	if int64(effective.LockDurationMS) > service.LockCeilingMS {
-		return fmt.Errorf("lock_duration %s exceeds the broker's group.share.max.record.lock.duration.ms %s", effective.LockDuration(), time.Duration(service.LockCeilingMS)*time.Millisecond)
+		return action, fmt.Errorf("lock_duration %s exceeds the broker's group.share.max.record.lock.duration.ms %s", effective.LockDuration(), time.Duration(service.LockCeilingMS)*time.Millisecond)
 	}
 	current, err := service.loadPoolState(ctx, dryRun)
 	if err != nil {
-		return err
+		return action, err
 	}
 	_, exists := current.Pools[pool]
 	if exists {
 		if err := strandedReceivers(current, pool, terms); err != nil {
-			return err
+			return action, err
 		}
 	}
 	if !dryRun {
 		if err := service.configureTopics(ctx, feedConfigs, tenantFeeds(current)...); err != nil {
-			return err
+			return action, err
 		}
 	}
 	// A dry run measures each feed at the limit the update would raise it to.
 	if terms.RecordLimit, err = service.checkLimits(ctx, current, pool, dryRun); err != nil {
-		return err
+		return action, err
 	}
 	// The same terms at the same record limit again complete an apply that failed after recording them.
 	recorded := current.Pools[pool]
 	update := exists && (!sameTerms(recorded, terms) || recorded.RecordLimit != terms.RecordLimit)
 	switch {
 	case !exists:
-		*action = "created"
+		action = "created"
 	case update:
-		*action = "configured"
+		action = "configured"
 	default:
-		*action = "unchanged"
+		action = "unchanged"
 	}
 	if err := service.checkPoolFeedsRetention(ctx, current, pool, retention.feed); err != nil {
-		return err
+		return action, err
 	}
 	tasks, err := service.taskTopics(ctx, pool)
 	if err != nil {
-		return err
+		return action, err
 	}
 	if dryRun {
-		return service.onePartition(ctx, true, append(tasks, PoolEventsTopic(pool))...)
+		return action, service.onePartition(ctx, true, append(tasks, PoolEventsTopic(pool))...)
 	}
 	// Every recorded profile of a receiver whose membership has not ended has its signature topic, recreated here when it
 	// was deleted, before the record and before the no-update path; a new pool has no receivers.
 	if exists {
 		if err := service.createTaskTopics(ctx, retention.tasks, signatureTopics(current, pool)...); err != nil {
-			return err
+			return action, err
 		}
 	}
 	// Terms with a longer start_by_limit take effect only once the retention they need has.
 	if update {
 		if err := service.poolTopics(ctx, current, pool, retention.tasks); err != nil {
-			return err
+			return action, err
 		}
 	} else if err := service.onePartition(ctx, true, append(tasks, PoolEventsTopic(pool))...); err != nil {
-		return err
+		return action, err
 	}
 	// A recorded pool always has its receivers topic, which readers of the record expect. Pool names hold no dots, so the
 	// topic cannot collide with another derived name before CheckNames accepts the record.
 	if err := service.createTopicsWith(ctx, receiversConfigs, PoolReceiversTopic(pool)); err != nil {
-		return err
+		return action, err
 	}
 	// A topic created with older configs converges on the next apply.
 	if err := service.configureTopics(ctx, receiversConfigs, PoolReceiversTopic(pool)); err != nil {
-		return err
+		return action, err
 	}
 	state := current
 	if update || !exists {
 		record := Record{Kind: "pool", Pool: pool, Terms: &terms}
 		if state, err = service.appendChecked(ctx, []byte("pool."+pool), record); err != nil {
-			return err
+			return action, err
 		}
 	}
 	// Once the record is appended, a failure still converges.
@@ -534,7 +528,7 @@ func (service *Service) poolApply(ctx context.Context, pool string, terms Terms,
 		}
 		return service.configureGroup(ctx, pool, effective)
 	}()
-	return errors.Join(err, service.converge(ctx))
+	return action, errors.Join(err, service.converge(ctx))
 }
 
 // loadPoolState is the recorded state, creating wherry.operator unless dryRun: a dry run changes nothing, and an absent

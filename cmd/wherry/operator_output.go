@@ -42,7 +42,7 @@ func instant(t time.Time) string {
 // writeWarnings prints each of warnings as a Warning: line.
 func writeWarnings(w io.Writer, warnings []string) error {
 	for _, warning := range warnings {
-		if err := writeWarning(w, warning, nil, nil); err != nil {
+		if err := writeWarning(w, warning, nil); err != nil {
 			return err
 		}
 	}
@@ -77,9 +77,9 @@ func writeCredentialProblems(w io.Writer, problems []credentialProblem) error {
 		identity := fmt.Sprintf("tenant=%s host=%s", problem.Tenant, problem.Host)
 		var err error
 		if problem.Credential == "enrolment" {
-			err = writeWarning(w, identity+" is on its enrolment password", []hint{{Command: "wherry operator list requests"}}, nil)
+			err = writeWarning(w, identity+" is on its enrolment password", []hint{{Command: "wherry operator list requests"}})
 		} else {
-			err = writeWarning(w, identity+" has no credential ID", []hint{{Command: fmt.Sprintf("wherry operator revoke --tenant %s --host %s", problem.Tenant, problem.Host)}}, nil)
+			err = writeWarning(w, identity+" has no credential ID", []hint{{Command: fmt.Sprintf("wherry operator revoke --tenant %s --host %s", problem.Tenant, problem.Host)}})
 		}
 		if err != nil {
 			return err
@@ -199,7 +199,7 @@ func writeRequestsListed(stdout, stderr io.Writer, listed requestsListed) error 
 		return err
 	}
 	if listed.BadSignature > 0 {
-		if err := writeWarning(stderr, fmt.Sprintf("%d requests have a bad signature", listed.BadSignature), nil, nil); err != nil {
+		if err := writeWarning(stderr, fmt.Sprintf("%d requests have a bad signature", listed.BadSignature), nil); err != nil {
 			return err
 		}
 	}
@@ -239,7 +239,7 @@ func writeReceiverApplied(w io.Writer, applied receiverApplied) error {
 	if applied.LocalConfig != "" {
 		results = append(results, pair{"local_config", applied.LocalConfig}, pair{"local_config_state", applied.LocalConfigState})
 	}
-	return writeAction(w, []pair{{"receiver", applied.Receiver}}, verb(applied.Action, applied.DryRun), results, nil, nil)
+	return writeAction(w, []pair{{"receiver", applied.Receiver}}, verb(applied.Action, applied.DryRun), results, nil)
 }
 
 // tenantChanged, entitlementChanged and requestChanged are what a command changing one tenant, entitlement or request
@@ -338,7 +338,7 @@ func poolRotatedOf(pool string, report operator.RotateReport, now time.Time) poo
 }
 
 func writePoolRotated(stdout, stderr io.Writer, rotated poolRotated) error {
-	if err := writeAction(stdout, []pair{{"pool", rotated.Pool}}, rotated.Action, nil, nil, nil); err != nil {
+	if err := writeAction(stdout, []pair{{"pool", rotated.Pool}}, rotated.Action, nil, nil); err != nil {
 		return err
 	}
 	rows := []pair{{"suspect_keys", cellList(rotated.SuspectKeys)}}
@@ -373,7 +373,7 @@ type hostBundled struct {
 }
 
 func writeHostBundled(stdout, stderr io.Writer, bundled hostBundled) error {
-	if err := writeAction(stdout, []pair{{"tenant", bundled.Tenant}, {"host", bundled.Host}}, bundled.Action, []pair{{"bundle", bundled.Bundle}}, bundled.Next, nil); err != nil {
+	if err := writeAction(stdout, []pair{{"tenant", bundled.Tenant}, {"host", bundled.Host}}, bundled.Action, []pair{{"bundle", bundled.Bundle}}, bundled.Next); err != nil {
 		return err
 	}
 	return writeWarnings(stderr, bundled.Warnings)
@@ -419,7 +419,7 @@ func writeRequestsApproved(stdout, stderr io.Writer, approved requestsApproved) 
 		if request.Error != "" {
 			err = writeNote(stderr, "Error: "+request.Error, request.Next, request.Alt)
 		} else {
-			err = writeAction(stdout, []pair{{"request", request.Request}, {"tenant", request.Tenant}, {"host", request.Host}}, request.Action, nil, nil, nil)
+			err = writeAction(stdout, []pair{{"request", request.Request}, {"tenant", request.Tenant}, {"host", request.Host}}, request.Action, nil, nil)
 		}
 		if err != nil {
 			return err

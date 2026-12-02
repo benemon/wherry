@@ -138,7 +138,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		}
 		initialised := operatorInitialised{Principal: operator.OperatorPrincipal, PasswordFile: passwordFile, Action: action}
 		return render(stdout, format, initialised, func(w io.Writer) error {
-			return writeAction(w, []pair{{"principal", initialised.Principal}}, action, []pair{{"password_file", passwordFile}}, nil, nil)
+			return writeAction(w, []pair{{"principal", initialised.Principal}}, action, []pair{{"password_file", passwordFile}}, nil)
 		})
 	}
 	service, config, err := operatorService(dir)
@@ -186,7 +186,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 				results = append(results, pair{"file", path})
 			}
 			return render(stdout, format, applied, func(w io.Writer) error {
-				return writeAction(w, []pair{{"pool", applied.Pool}}, verb(action, dryRun), results, nil, nil)
+				return writeAction(w, []pair{{"pool", applied.Pool}}, verb(action, dryRun), results, nil)
 			})
 		}
 		_, force := options["force"]
@@ -344,7 +344,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			}
 			added := tenantChanged{Tenant: tenant, Action: "created"}
 			return render(stdout, format, added, func(w io.Writer) error {
-				return writeAction(w, []pair{{"tenant", tenant}}, added.Action, nil, nil, nil)
+				return writeAction(w, []pair{{"tenant", tenant}}, added.Action, nil, nil)
 			})
 		}
 		bundle, err := bundlePath(dir, "hosts", true, tenant, host)
@@ -358,7 +358,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		}
 		added := hostAdded{Tenant: tenant, Host: host, Action: "created", Bundle: bundle, Next: []hint{hostInitHint(bundle)}}
 		return render(stdout, format, added, func(w io.Writer) error {
-			return writeAction(w, []pair{{"tenant", tenant}, {"host", host}}, added.Action, []pair{{"bundle", bundle}}, added.Next, nil)
+			return writeAction(w, []pair{{"tenant", tenant}, {"host", host}}, added.Action, []pair{{"bundle", bundle}}, added.Next)
 		})
 	case "storage":
 		// A trailing - takes the pair from standard input.
@@ -401,7 +401,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			changed.Action = "unchanged"
 		}
 		return render(stdout, format, changed, func(w io.Writer) error {
-			return writeAction(w, []pair{{"tenant", tenant}, {"pool", pool}}, changed.Action, nil, nil, nil)
+			return writeAction(w, []pair{{"tenant", tenant}, {"pool", pool}}, changed.Action, nil, nil)
 		})
 	case "suspend", "resume":
 		acknowledged, err := service.PoolSuspendAcknowledged(ctx, pool, command == "suspend", stderr)
@@ -413,7 +413,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			suspended.Warnings = append(suspended.Warnings, "no custodian yet")
 		}
 		return render(stdout, format, suspended, func(w io.Writer) error {
-			if err := writeAction(w, []pair{{"pool", pool}}, suspended.Action, nil, nil, nil); err != nil {
+			if err := writeAction(w, []pair{{"pool", pool}}, suspended.Action, nil, nil); err != nil {
 				return err
 			}
 			return writeWarnings(stderr, suspended.Warnings)
@@ -473,7 +473,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 		}
 		rejected := requestChanged{Request: pos[1], Action: "rejected"}
 		return render(stdout, format, rejected, func(w io.Writer) error {
-			return writeAction(w, []pair{{"request", rejected.Request}}, rejected.Action, nil, nil, nil)
+			return writeAction(w, []pair{{"request", rejected.Request}}, rejected.Action, nil, nil)
 		})
 	case "revoke":
 		bundle, err := bundlePath(dir, "hosts", false, tenant, host)
@@ -500,7 +500,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			}
 			removed := tenantChanged{Tenant: tenant, Action: "removed"}
 			return render(stdout, format, removed, func(w io.Writer) error {
-				return writeAction(w, []pair{{"tenant", tenant}}, removed.Action, nil, nil, nil)
+				return writeAction(w, []pair{{"tenant", tenant}}, removed.Action, nil, nil)
 			})
 		}
 		timeout, err := time.ParseDuration(cmp.Or(options["timeout"], "0s"))
@@ -555,7 +555,7 @@ func runOperator(args []string, stdout, stderr io.Writer) (err error) {
 			removed.Steps = append(removed.Steps, done)
 		}
 		return render(stdout, format, removed, func(w io.Writer) error {
-			return writeAction(w, identity, removed.Action, nil, nil, nil)
+			return writeAction(w, identity, removed.Action, nil, nil)
 		})
 	case "check":
 		if err := service.Check(ctx); err != nil {

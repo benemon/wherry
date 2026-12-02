@@ -15,15 +15,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// formats are what -F/--format takes; text, the default, is none of them.
-var formats = []string{"json", "yaml"}
-
 // errFormat is a --format value other than json or yaml, a usage error.
 var errFormat = &exitError{2, errors.New("--format takes json or yaml")}
 
-// checkFormat refuses a --format value that is not one of formats.
+// checkFormat refuses a --format value other than json or yaml.
 func checkFormat(format string) error {
-	if format == "" || format == formats[0] || format == formats[1] {
+	if format == "" || format == "json" || format == "yaml" {
 		return nil
 	}
 	return errFormat
@@ -83,8 +80,8 @@ func writeError(w io.Writer, format string, err error) error {
 }
 
 // writeWarning prints a Warning: line on stderr and its hints.
-func writeWarning(w io.Writer, fact string, next, alt []hint) error {
-	return writeNote(w, "Warning: "+fact, next, alt)
+func writeWarning(w io.Writer, fact string, next []hint) error {
+	return writeNote(w, "Warning: "+fact, next, nil)
 }
 
 func writeNote(w io.Writer, line string, next, alt []hint) error {
@@ -183,7 +180,7 @@ type pair struct {
 
 // writeAction prints an action line, identity's key=value pairs then the verb, then its result lines and hints, each
 // indented two spaces.
-func writeAction(w io.Writer, identity []pair, verb string, results []pair, next, alt []hint) error {
+func writeAction(w io.Writer, identity []pair, verb string, results []pair, next []hint) error {
 	var b strings.Builder
 	for _, p := range identity {
 		b.WriteString(p.key + "=" + p.value + " ")
@@ -192,7 +189,7 @@ func writeAction(w io.Writer, identity []pair, verb string, results []pair, next
 	for _, p := range results {
 		b.WriteString("  " + p.key + ": " + p.value + "\n")
 	}
-	writeHints(&b, next, alt)
+	writeHints(&b, next, nil)
 	_, err := io.WriteString(w, b.String())
 	return err
 }
