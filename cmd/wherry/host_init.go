@@ -537,7 +537,8 @@ func initPools(file busclient.Config, pools map[string]operator.Terms) ([]initPo
 }
 
 // writeInitialised prints host init's result: the key's action line with the configuration, the request's, and a
-// table of each entitled agent's credentials, a row each, with the docs a not-ready agent names under it.
+// table of each entitled agent's credentials, a row each, with the docs on credential sources under it once a not-ready
+// agent names them.
 func writeInitialised(w io.Writer, initialised hostInitialised) error {
 	if err := writeAction(w, []pair{{"key_id", initialised.KeyID}}, initialised.KeyAction, []pair{{"config", display(initialised.Config)}}, nil); err != nil {
 		return err
@@ -551,7 +552,7 @@ func writeInitialised(w io.Writer, initialised hostInitialised) error {
 		return nil
 	}
 	var rows [][]string
-	var docs []string
+	doc := false
 	for _, pool := range initialised.Pools {
 		row := []string{display(pool.Pool), display(pool.Agent), strconv.FormatBool(pool.Ready)}
 		if len(pool.Credentials) == 0 {
@@ -564,18 +565,15 @@ func writeInitialised(w io.Writer, initialised hostInitialised) error {
 			}
 			rows = append(rows, append(slices.Clone(row), display(c.Name), display(target), c.Source, c.Status))
 		}
-		if pool.Doc != "" && !slices.Contains(docs, pool.Doc) {
-			docs = append(docs, pool.Doc)
-		}
+		doc = doc || pool.Doc != ""
 	}
 	fmt.Fprintln(w)
 	if err := writeTable(w, io.Discard, "pools", []string{"pool", "agent", "ready", "credential", "target", "source", "status"}, rows); err != nil {
 		return err
 	}
-	for _, doc := range docs {
-		if _, err := fmt.Fprintf(w, "  doc: %s\n", doc); err != nil {
-			return err
-		}
+	if doc {
+		_, err := fmt.Fprintf(w, "  doc: %s\n", docURL(credentialSources))
+		return err
 	}
 	return nil
 }

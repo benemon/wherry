@@ -146,7 +146,7 @@ func newBusStorage(t *testing.T, storage *s3Store) *bus {
 		terms.Storage = &operator.Storage{Endpoint: storage.endpoint, Bucket: s3Bucket}
 		b.service.Storage = func(string) (operator.StorageKeys, error) { return storage.keys, nil }
 	}
-	if err := b.service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := b.service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.service.TenantAdd(ctx, "tenant-a"); err != nil {

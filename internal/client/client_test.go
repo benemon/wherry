@@ -141,7 +141,7 @@ func newFixture(t *testing.T, opts ...kfake.Opt) *fixture {
 
 func (f *fixture) pool(t *testing.T, pool string) {
 	t.Helper()
-	if err := f.service.PoolApply(f.ctx, pool, testTerms(), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, pool, testTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", pool); err != nil {
@@ -654,7 +654,7 @@ func (f *fixture) modelPool(t *testing.T, defaultModel string) *testReceiver {
 	t.Helper()
 	terms := testTerms()
 	terms.Agents[0].Models, terms.Agents[0].DefaultModel = []string{"haiku", "sonnet"}, defaultModel
-	if err := f.service.PoolApply(f.ctx, "pool-b", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-b", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-b"); err != nil {
@@ -770,7 +770,7 @@ func TestSubmitIgnoresStaleOrUnauthorisedAdvertisements(t *testing.T) {
 			f.end(t, "receiver-a")
 		},
 		"pool not entitled": func(t *testing.T, f *fixture) {
-			if err := f.service.PoolApply(f.ctx, "pool-b", testTerms(), false); err != nil {
+			if _, err := f.service.PoolApplied(f.ctx, "pool-b", testTerms(), false); err != nil {
 				t.Fatal(err)
 			}
 			f.addReceiver(t, "receiver-b", "pool-b").advertise(t, f.ctx, nil)
@@ -1390,7 +1390,7 @@ func TestReceiversListsLiveStaleSilentAndEnded(t *testing.T) {
 	f.addReceiver(t, "receiver-d", "pool-a").advertise(t, f.ctx, nil)
 	f.submit(t, defaultSelector())
 	f.end(t, "receiver-d")
-	if err := f.service.PoolApply(f.ctx, "pool-c", testTerms(), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-c", testTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	f.addReceiver(t, "receiver-e", "pool-c").advertise(t, f.ctx, nil)
@@ -1445,7 +1445,7 @@ func TestReceiversCarriesALiveReceiversGated(t *testing.T) {
 func TestReceiversReadsEachEntitledPoolsTopic(t *testing.T) {
 	f := newFixture(t)
 	f.pool(t, "pool-b")
-	if err := f.service.PoolApply(f.ctx, "pool-c", testTerms(), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-c", testTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	for receiver, pool := range map[string]string{"receiver-a": "pool-a", "receiver-b": "pool-b", "receiver-c": "pool-c"} {

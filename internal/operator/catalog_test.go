@@ -112,7 +112,7 @@ func TestPoolApplyRecordsExpandedTerms(t *testing.T) {
 	defer closeFixture()
 	ctx := context.Background()
 	for range 2 {
-		if err := service.PoolApply(ctx, "pool-a", catalogTerms(), false); err != nil {
+		if _, err := service.PoolApplied(ctx, "pool-a", catalogTerms(), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -131,7 +131,7 @@ func TestPoolApplyRecordsExpandedTerms(t *testing.T) {
 	}
 	terms := catalogTerms()
 	terms.Agents[0].Credentials = []AgentCredential{{TaskCredential: wire.TaskCredential{Name: "claude-code-oauth-token", Env: "TOKEN"}}}
-	if err := service.PoolApply(ctx, "pool-a", terms, true); err == nil || !strings.Contains(err.Error(), "credential catalog derives") {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, true); err == nil || !strings.Contains(err.Error(), "credential catalog derives") {
 		t.Errorf("repeated derived credential: %v", err)
 	}
 }
@@ -152,7 +152,7 @@ func TestPoolApplyRenamesAnAgentToItsCatalogIdInStages(t *testing.T) {
 	terms := modelTerms()
 	terms.Agents = []AgentTerms{old}
 	terms.DefaultAgent = "claude"
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	config := ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Profiles: []ProfileSettings{{Name: "container", Plugin: "fake", Agent: "claude", Config: map[string]any{"image": "claude-agent:1.0"}}},
@@ -178,7 +178,7 @@ func TestPoolApplyRenamesAnAgentToItsCatalogIdInStages(t *testing.T) {
 	renamed.Agents = []AgentTerms{catalogNamed}
 	renamed.DefaultAgent = "claude-code"
 	for _, dryRun := range []bool{true, false} {
-		err := service.PoolApply(ctx, "pool-a", renamed, dryRun)
+		_, err := service.PoolApplied(ctx, "pool-a", renamed, dryRun)
 		if err == nil || err.Error() != "pool terms would strand live receivers: receiver receiver-a plugin fake profile container: receiver agent is outside pool terms" {
 			t.Fatalf("pool apply renaming claude to claude-code in one step, dry run %t = %v", dryRun, err)
 		}
@@ -190,7 +190,7 @@ func TestPoolApplyRenamesAnAgentToItsCatalogIdInStages(t *testing.T) {
 	// Stage one: the catalog-named agent beside the old one, which keeps its explicit credential.
 	both := terms
 	both.Agents = []AgentTerms{old, catalogNamed}
-	if err := service.PoolApply(ctx, "pool-a", both, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", both, false); err != nil {
 		t.Fatalf("pool apply adding claude-code beside claude = %v", err)
 	}
 	if got, _, recorded := agents(); !reflect.DeepEqual(got, map[string]AgentTerms{"claude": old, "claude-code": expanded}) || recorded.Profiles[0].Agent != "claude" {
@@ -200,10 +200,10 @@ func TestPoolApplyRenamesAnAgentToItsCatalogIdInStages(t *testing.T) {
 	// Stage two: the receiver's profile moves to the new agent, its deployment settings with it.
 	moved := config
 	moved.Profiles = []ProfileSettings{{Name: "container", Plugin: "fake", Agent: "claude-code", Config: map[string]any{"image": "claude-code-agent:1.0"}}}
-	if _, err := service.ReceiverUpdate(ctx, moved, true); err != nil {
+	if _, _, err := service.ReceiverUpdated(ctx, moved, true); err != nil {
 		t.Fatalf("receiver apply --dry-run moving the profile to claude-code = %v", err)
 	}
-	recorded, err := service.ReceiverUpdate(ctx, moved, false)
+	recorded, _, err := service.ReceiverUpdated(ctx, moved, false)
 	if err != nil {
 		t.Fatalf("receiver apply moving the profile to claude-code = %v", err)
 	}
@@ -220,7 +220,7 @@ func TestPoolApplyRenamesAnAgentToItsCatalogIdInStages(t *testing.T) {
 
 	// Stage three: the old agent goes, and the default moves with it.
 	for _, dryRun := range []bool{true, false} {
-		if err := service.PoolApply(ctx, "pool-a", renamed, dryRun); err != nil {
+		if _, err := service.PoolApplied(ctx, "pool-a", renamed, dryRun); err != nil {
 			t.Fatalf("pool apply removing claude, dry run %t = %v", dryRun, err)
 		}
 	}

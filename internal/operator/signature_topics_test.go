@@ -22,7 +22,7 @@ import (
 // modelTopic("pool-a"), receiver apply creates.
 func poolWithReceiver(t *testing.T, service *Service) {
 	t.Helper()
-	if err := service.PoolApply(context.Background(), "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(context.Background(), "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	addModelReceiver(t, service, "receiver-a")
@@ -114,7 +114,7 @@ func TestReceiverApplyCreatesSignatureTopicsBeforeTheRecord(t *testing.T) {
 	cluster, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	bounds, err := poolRetention(withDefaults(modelTerms()))
@@ -161,14 +161,14 @@ func TestReceiverApplyCreatesSignatureTopicsBeforeTheRecord(t *testing.T) {
 	}
 	refused.Store(false)
 	// A dry run creates nothing; the update creates its new profile's topic before the record.
-	if _, err := service.ReceiverUpdate(ctx, zoned("receiver-a", "a", "b", "d"), true); err != nil {
+	if _, _, err := service.ReceiverUpdated(ctx, zoned("receiver-a", "a", "b", "d"), true); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(listedTaskTopics(t, service, "pool-a"), zoneTopic("d")) {
 		t.Fatal("receiver apply --dry-run created a topic")
 	}
 	checked = nil
-	if _, err := service.ReceiverUpdate(ctx, zoned("receiver-a", "a", "b", "d"), false); err != nil {
+	if _, _, err := service.ReceiverUpdated(ctx, zoned("receiver-a", "a", "b", "d"), false); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(checked, zoneTopic("d")) {
@@ -178,7 +178,7 @@ func TestReceiverApplyCreatesSignatureTopicsBeforeTheRecord(t *testing.T) {
 	changed := zoned("receiver-a", "a", "b", "d")
 	changed.Profiles[1].Labels = map[string]string{"zone": "e"}
 	checked = nil
-	if _, err := service.ReceiverUpdate(ctx, changed, false); err != nil {
+	if _, _, err := service.ReceiverUpdated(ctx, changed, false); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(checked, zoneTopic("e")) {
@@ -194,7 +194,7 @@ func TestPoolApplyCreatesMissingSignatureTopicsBeforeTheRecord(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if topics := listedTaskTopics(t, service, "pool-a"); len(topics) != 0 {
@@ -211,7 +211,7 @@ func TestPoolApplyCreatesMissingSignatureTopicsBeforeTheRecord(t *testing.T) {
 	// receiver-b's profile moves to zone b2, so zone b's topic is an old signature's that no recorded profile has.
 	moved := zoned("receiver-b", "b")
 	moved.Profiles[0].Labels = map[string]string{"zone": "b2"}
-	if _, err := service.ReceiverUpdate(ctx, moved, false); err != nil {
+	if _, _, err := service.ReceiverUpdated(ctx, moved, false); err != nil {
 		t.Fatal(err)
 	}
 	want := slices.Sorted(slices.Values([]string{zoneTopic("a"), zoneTopic("b"), zoneTopic("b2"), zoneTopic("c")}))
@@ -222,7 +222,7 @@ func TestPoolApplyCreatesMissingSignatureTopicsBeforeTheRecord(t *testing.T) {
 	setTopicConfig(t, service, zoneTopic("b"), "cleanup.policy", "compact")
 	longer := modelTerms()
 	longer.StartByLimitMS = Millis((10 * 24 * time.Hour).Milliseconds())
-	if err := service.PoolApply(ctx, "pool-a", longer, true); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", longer, true); err != nil {
 		t.Fatal(err)
 	}
 	if topics := listedTaskTopics(t, service, "pool-a"); slices.Contains(topics, zoneTopic("a")) {
@@ -240,7 +240,7 @@ func TestPoolApplyCreatesMissingSignatureTopicsBeforeTheRecord(t *testing.T) {
 			t.Errorf("pool apply created ended receiver-c's topic %s", zoneTopic("c"))
 		}
 	})
-	if err := service.PoolApply(ctx, "pool-a", longer, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", longer, false); err != nil {
 		t.Fatal(err)
 	}
 	if recorded != 1 {
@@ -256,7 +256,7 @@ func TestPoolApplyCreatesMissingSignatureTopicsBeforeTheRecord(t *testing.T) {
 	if err := service.Check(ctx); err == nil || !strings.Contains(err.Error(), zoneTopic("b2")+" is missing") {
 		t.Fatalf("check without %s = %v; want it named missing", zoneTopic("b2"), err)
 	}
-	if err := service.PoolApply(ctx, "pool-a", longer, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", longer, false); err != nil {
 		t.Fatal(err)
 	}
 	if recorded != 1 {
@@ -266,7 +266,7 @@ func TestPoolApplyCreatesMissingSignatureTopicsBeforeTheRecord(t *testing.T) {
 	if err := service.Check(ctx); err != nil {
 		t.Fatalf("check after the re-apply: %v", err)
 	}
-	if err := service.PoolApply(ctx, "pool-b", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-b", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if topics := listedTaskTopics(t, service, "pool-b"); len(topics) != 0 {

@@ -413,7 +413,7 @@ func storageFixture(t *testing.T) (*fixture, *oracle, *testReceiver) {
 	f.host.roots = o.roots
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-s3", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-s3", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-s3"); err != nil {
@@ -501,7 +501,7 @@ func TestSubmitMovesInputsOverSmallestProfileLimitToS3(t *testing.T) {
 	f.host.roots = o.roots
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-inline", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-inline", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-inline"); err != nil {
@@ -540,14 +540,14 @@ func recordLimitFixture(t *testing.T, stored bool) (*fixture, *uploadOracle, *te
 		f.host.storage = map[string]StorageConfig{"pool-r": *o.config}
 		maps.Copy(f.host.credentials, o.sources)
 	}
-	if err := f.service.PoolApply(f.ctx, "pool-r", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-r", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	// The receiver's signature topics exist once it is added; pool apply then reads their limit.
 	receiver := f.addReceiver(t, "receiver-r", "pool-r")
 	limit := "100000"
 	f.setTaskTopicsConfig(t, "pool-r", "max.message.bytes", limit)
-	if err := f.service.PoolApply(f.ctx, "pool-r", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-r", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-r"); err != nil {
@@ -667,7 +667,7 @@ func TestSubmitAppliesTheProfileLimitOfAStaleReceiver(t *testing.T) {
 	f.host.roots = o.roots
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-inline", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-inline", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-inline"); err != nil {
@@ -1160,7 +1160,7 @@ func twoPoolS3Fixture(t *testing.T, pool string) (*uploadOracle, *fixture, *test
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
 	f.host.storage = map[string]StorageConfig{}
 	for _, name := range []string{"pool-a", "pool-b"} {
-		if err := f.service.PoolApply(f.ctx, name, terms, false); err != nil {
+		if _, err := f.service.PoolApplied(f.ctx, name, terms, false); err != nil {
 			t.Fatal(err)
 		}
 		f.host.storage[name] = StorageConfig{AccessKey: name + "-access", SecretKey: name + "-secret"}
@@ -1315,7 +1315,7 @@ func TestBundleStorageKeysReachNoStateRecordOrLog(t *testing.T) {
 	f.host.roots = o.roots
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: o.endpoint, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-s3", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-s3", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-s3"); err != nil {
@@ -1411,7 +1411,7 @@ func TestStorageErrorsAndLogsNameNoStorageKey(t *testing.T) {
 	f.host.roots = serverRoots(t, server)
 	terms := testTerms()
 	terms.Storage = &operator.Storage{Endpoint: server.URL, Bucket: testBucket}
-	if err := f.service.PoolApply(f.ctx, "pool-s3", terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-s3", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-s3"); err != nil {

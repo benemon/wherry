@@ -17,7 +17,7 @@ import (
 // forged last chunk, are refused, and the run's real lines stand at their attempt.
 func TestTranscriptForgedPoolRefused(t *testing.T) {
 	f := newFixture(t)
-	if err := f.service.PoolApply(f.ctx, poolB, testTerms(bucketB), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, poolB, testTerms(bucketB), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, tenantA, poolB); err != nil {

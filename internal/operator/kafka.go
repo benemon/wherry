@@ -383,17 +383,10 @@ func kafkaOpts(broker, user, password string, roots *x509.CertPool, mechanism fu
 	}, nil
 }
 
-// PoolApply records terms for pool and converges its topics and share group: an absent pool is created, a present one
-// with other terms is updated, and one with the same terms has its missing topics completed. With dryRun it makes the
-// checks and writes nothing. Each agent named by a usable credential catalog id first gets the credentials its entry
-// derives (Expand); the terms recorded are the expanded ones.
-func (service *Service) PoolApply(ctx context.Context, pool string, terms Terms, dryRun bool) error {
-	_, err := service.PoolApplied(ctx, pool, terms, dryRun)
-	return err
-}
-
-// PoolApplied is PoolApply returning what it did, or with dryRun would do: created for an absent pool, configured for
-// other terms, and unchanged for the same terms, whose missing topics it completes.
+// PoolApplied records terms for pool and converges its topics and share group, returning what it did, or with dryRun
+// would do: created for an absent pool, configured for other terms, and unchanged for the same terms, whose missing
+// topics it completes. With dryRun it makes the checks and writes nothing. Each agent named by a usable credential
+// catalog id first gets the credentials its entry derives (Expand); the terms recorded are the expanded ones.
 func (service *Service) PoolApplied(ctx context.Context, pool string, terms Terms, dryRun bool) (action string, err error) {
 	ctx, span := service.marker(ctx, "pool apply", telemetry.AttrPool.String(pool))
 	defer ended(span, &err)
@@ -765,18 +758,10 @@ func (service *Service) reissue(ctx context.Context, principal, bundlePath strin
 	return writeBundle(file, bundle(password))
 }
 
-// ReceiverUpdate records a new configuration for an existing receiver in its
-// pool and returns it as recorded. The principal, its password and the bundle
-// are untouched; the receiver exits on the new record and its platform restarts
-// it. With dryRun it writes nothing and returns the configuration as the record
-// would hold it.
-func (service *Service) ReceiverUpdate(ctx context.Context, config ReceiverConfig, dryRun bool) (ReceiverConfig, error) {
-	recorded, _, err := service.ReceiverUpdated(ctx, config, dryRun)
-	return recorded, err
-}
-
-// ReceiverUpdated is ReceiverUpdate also returning whether the record differs from the one it replaces, as the receiver
-// compares them.
+// ReceiverUpdated records a new configuration for an existing receiver in its pool and returns it as recorded, and
+// whether the record differs from the one it replaces, as the receiver compares them. The principal, its password and
+// the bundle are untouched; the receiver exits on the new record and its platform restarts it. With dryRun it writes
+// nothing and returns the configuration as the record would hold it.
 func (service *Service) ReceiverUpdated(ctx context.Context, config ReceiverConfig, dryRun bool) (recorded ReceiverConfig, changed bool, err error) {
 	ctx, span := service.marker(ctx, "receiver reconfigure", telemetry.AttrReceiver.String(config.Receiver), telemetry.AttrPool.String(config.Pool))
 	defer ended(span, &err)

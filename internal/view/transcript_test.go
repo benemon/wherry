@@ -129,7 +129,7 @@ func TestTranscriptPaging(t *testing.T) {
 // its chunks were indexed, drops the index, which the next request rebuilds without them.
 func TestTranscriptAuthorisation(t *testing.T) {
 	f := newFixture(t)
-	if err := f.service.PoolApply(f.ctx, poolB, testTerms(bucketB), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, poolB, testTerms(bucketB), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, tenantA, poolB); err != nil {

@@ -610,7 +610,7 @@ func TestReceiverRemovalTakesNoLock(t *testing.T) {
 	ctx := context.Background()
 	revocationBounds(t, e.service, "60000")
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := e.service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := e.service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	config := operator.ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Profiles: []operator.ProfileSettings{{Name: "fake", Plugin: "fake", Agent: "claude"}}, PluginSHA256: map[string]string{"fake": fakeSHA256}}

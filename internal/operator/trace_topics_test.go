@@ -230,7 +230,7 @@ func TestCheckReportsTraceTopics(t *testing.T) {
 func traceFixture(t *testing.T, service *Service) (host, receiver string, rows []ACL) {
 	t.Helper()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "p", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("r", "p"), service.Broker, filepath.Join(t.TempDir(), "r.yaml")); err != nil {
@@ -407,7 +407,7 @@ func TestTraceTopicGrantsOnKfake(t *testing.T) {
 	defer closeFixture()
 	ctx := t.Context()
 	dir := t.TempDir()
-	if err := service.PoolApply(ctx, "p", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("r", "p"), service.Broker, filepath.Join(dir, "r.yaml")); err != nil {

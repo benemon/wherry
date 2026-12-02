@@ -23,7 +23,7 @@ func TestDesignTopicCountFormula(t *testing.T) {
 	defer closeFixture()
 	ctx := context.Background()
 	for _, pool := range []string{"pool-a", "pool-b"} {
-		if err := service.PoolApply(ctx, pool, modelTerms(), false); err != nil {
+		if _, err := service.PoolApplied(ctx, pool, modelTerms(), false); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -693,7 +693,7 @@ func newService(t *testing.T, ctx context.Context, terms operator.Terms) (*kfake
 	}
 	t.Cleanup(operatorClient.Close)
 	service := &operator.Service{Operator: operatorClient, Broker: cluster.ListenAddrs()[0], DeliveryCeiling: 10, LockCeilingMS: 60000}
-	if err := service.PoolApply(ctx, testPool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, testPool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.TenantAdd(ctx, testTenant); err != nil {
@@ -1387,7 +1387,7 @@ func TestRunAppliesUpdatedTerms(t *testing.T) {
 	}
 	terms := testTerms()
 	terms.OutputLimit = 1000
-	if err := f.service.PoolApply(f.ctx, testPool, terms, false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, testPool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	for {

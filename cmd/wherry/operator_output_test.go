@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,61 +29,72 @@ func decoded(t *testing.T, value any) map[string]any {
 	return object
 }
 
-// jsonValues is every scalar in value, as text prints it.
-func jsonValues(value any) []string {
+// carries reports whether value holds fact: in a string, as text prints it, or as a number or bool.
+func carries(value any, fact string) bool {
 	switch value := value.(type) {
-	case map[string]any:
-		var values []string
-		for _, inner := range value {
-			values = append(values, jsonValues(inner)...)
-		}
-		return values
-	case []any:
-		var values []string
-		for _, inner := range value {
-			values = append(values, jsonValues(inner)...)
-		}
-		return values
 	case string:
-		return []string{value}
+		return strings.Contains(value, fact) || strings.Contains(strings.ToLower(value), fact)
+	case map[string]any:
+		for _, child := range value {
+			if carries(child, fact) {
+				return true
+			}
+		}
+		return false
+	case []any:
+		for _, child := range value {
+			if carries(child, fact) {
+				return true
+			}
+		}
+		return false
 	case nil:
-		return nil
+		return false
 	}
-	encoded, _ := json.Marshal(value)
-	return []string{string(encoded)}
+	return fmt.Sprint(value) == fact
 }
 
-// missingFacts is each value text prints that the command's JSON does not carry: each token after a key= or key: or in a
-// table cell, split at commas, words of the fixed vocabulary aside. A Warning: or Error: line's facts are its key=value
-// pairs and numbers, the rest its fixed words; hint lines are commands built from the facts.
-func missingFacts(text string, object map[string]any) []string {
+// missingFacts is each fact text prints that value, a --format json result decoded, does not carry: each action line's
+// identity values and verb, result line values, Key/Value values and table cells, split at commas, words of the fixed
+// vocabulary aside; not keys, headers, rules or a - for an empty cell. A Warning: or Error: line's facts are its
+// key=value pairs and numbers, the rest its fixed words; hint lines are commands built from the facts.
+func missingFacts(text string, value any) []string {
 	var missing []string
-	values := jsonValues(object)
-	known := func(token string) bool {
-		return slices.Contains(values, token) || slices.ContainsFunc(values, func(value string) bool { return strings.Contains(value, token) })
-	}
 	// check: ok is the ok field.
-	vocabulary := []string{"Key", "Value", "---", "-----", "-", "(on", "the", "host)", "(dry", "run)", "ok"}
+	vocabulary := []string{"(on", "the", "host)", "(dry", "run)", "ok"}
+	block := ""
 	for _, line := range strings.Split(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "next: ") || strings.HasPrefix(trimmed, "alt: ") {
-			continue
-		}
+		fields := strings.Fields(line)
 		note := strings.HasPrefix(line, "Warning: ") || strings.HasPrefix(line, "Error: ")
-		for _, field := range strings.Fields(line) {
-			value, pair := "", false
-			if _, value, pair = strings.Cut(field, "="); pair {
-				field = value
+		switch {
+		case len(fields) == 0:
+			block = ""
+			continue
+		case fields[0] == "next:" || fields[0] == "alt:":
+			continue
+		case fields[0] == "Key" || fields[0] == "---":
+			block = "keyvalue"
+			continue
+		case strings.ToUpper(line) == line && block == "":
+			block = "table"
+			continue
+		case block == "keyvalue":
+			fields = fields[1:]
+		}
+		for _, field := range fields {
+			_, after, pair := strings.Cut(field, "=")
+			if pair {
+				field = after
 			}
 			field = strings.TrimSuffix(field, ";")
 			if note && !pair && strings.Trim(field, "0123456789") != "" {
 				continue
 			}
-			if strings.HasSuffix(field, ":") || slices.Contains(vocabulary, field) || strings.ToUpper(field) == field && strings.Trim(field, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_") == "" {
+			if strings.HasSuffix(field, ":") || slices.Contains(vocabulary, field) {
 				continue
 			}
 			for _, token := range strings.Split(field, ",") {
-				if token != "" && !known(token) && !known(strings.Trim(token, "\"")) {
+				if token != "" && token != "-" && !carries(value, token) && !carries(value, strings.Trim(token, "\"")) {
 					missing = append(missing, token)
 				}
 			}

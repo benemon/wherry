@@ -144,6 +144,27 @@ func TestRenderJSON(t *testing.T) {
 	}
 }
 
+// yaml.v3 alone, given the document's strings in plain style, quotes only what YAML 1.2 reads as another type, so it
+// leaves plain the forms Ansible's YAML 1.1 loader reads as a bool or a sexagesimal int, or cannot construct; were it to
+// quote them, renderYAML's own quoting could go.
+func TestYAMLV3LeavesYAML11ScalarsPlain(t *testing.T) {
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(`["yes", "Yes", "on", "off", "no", "1:30", "<<", "="]`), &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range document.Content[0].Content {
+		node.Style = 0
+	}
+	document.Content[0].Style = 0
+	var out bytes.Buffer
+	if err := yaml.NewEncoder(&out).Encode(&document); err != nil {
+		t.Fatal(err)
+	}
+	if want := "- yes\n- Yes\n- on\n- off\n- no\n- 1:30\n- <<\n- =\n"; out.String() != want {
+		t.Errorf("yaml.v3 encoded\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
 // YAML is block style indented 4, each string plain unless YAML 1.1 would read it as another type, then double-quoted;
 // a whole float prints whole, and the document decodes to the JSON's values.
 func TestRenderYAML(t *testing.T) {

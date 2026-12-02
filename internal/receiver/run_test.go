@@ -754,7 +754,7 @@ func TestAdoptionReadFailureReleases(t *testing.T) {
 func TestAdoptionTrustsPeerProgress(t *testing.T) {
 	f := newFixture(t, resultStream)
 	peerSigning := f.addPeer(t, "receiver-peer", testPool)
-	if err := f.service.PoolApply(f.ctx, "pool-b", testTerms(), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-b", testTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	otherSigning := f.addPeer(t, "receiver-other-pool", "pool-b")
@@ -1340,7 +1340,7 @@ func TestConcludeReadsTermsOnce(t *testing.T) {
 	lowered := testTerms()
 	lowered.OutputLimit = 8
 	f.plugin.collecting = func() {
-		if err := f.service.PoolApply(f.ctx, testPool, lowered, false); err != nil {
+		if _, err := f.service.PoolApplied(f.ctx, testPool, lowered, false); err != nil {
 			t.Error(err)
 		}
 		if err := f.receiver.refresh(f.ctx); err != nil {

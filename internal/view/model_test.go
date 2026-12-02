@@ -367,7 +367,7 @@ func TestRebuildAccuracy(t *testing.T) {
 func TestModelCompleteness(t *testing.T) {
 	f := newFixture(t)
 	t0 := f.now.Add(-30 * time.Minute)
-	if err := f.service.PoolApply(f.ctx, poolB, testTerms(bucketB), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, poolB, testTerms(bucketB), false); err != nil {
 		t.Fatal(err)
 	}
 	f.addHost(tenantA, "host-idle")

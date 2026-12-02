@@ -164,7 +164,7 @@ func TestPoolApplyCreateSetsDerivedRetentionOnNewAndExistingTopics(t *testing.T)
 		setTopicRetention(t, service, topic, 1)
 		setTopicConfig(t, service, topic, "message.timestamp.type", "CreateTime")
 	}
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	types, err := service.topicConfigs(ctx, "message.timestamp.type", topics...)
@@ -189,7 +189,7 @@ func TestPoolApplyUpdateNeverLowersPoolTopicRetention(t *testing.T) {
 	ctx := context.Background()
 	terms := modelTerms()
 	terms.StartByLimitMS = Millis((10 * 24 * time.Hour).Milliseconds())
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	addModelReceiver(t, service, "receiver-a")
@@ -201,7 +201,7 @@ func TestPoolApplyUpdateNeverLowersPoolTopicRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	cluster.ApplyRetention()
@@ -247,7 +247,7 @@ func TestPoolApplyUpdateRaisesRetentionBeforeLongerTerms(t *testing.T) {
 		}
 		return response, nil, true
 	})
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err == nil || !strings.Contains(err.Error(), "write operator record") {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err == nil || !strings.Contains(err.Error(), "write operator record") {
 		t.Fatalf("pool apply = %v; want the terms record refused", err)
 	}
 	for _, topic := range []string{modelTopic("pool-a"), PoolEventsTopic("pool-a")} {
@@ -280,7 +280,7 @@ func TestPoolApplyUpdateFailsOnRetentionNotApplied(t *testing.T) {
 		}
 		return response, nil, true
 	})
-	err := service.PoolApply(ctx, "pool-a", terms, false)
+	_, err := service.PoolApplied(ctx, "pool-a", terms, false)
 	if err == nil || err.Error() != "configure topics "+modelTopic("pool-a")+": not applied within 10s" {
 		t.Fatalf("pool apply = %v; want the unapplied retention reported", err)
 	}
@@ -326,7 +326,7 @@ func TestPoolApplyUpdateFailsOnRetentionDescribeFailingThenOld(t *testing.T) {
 		}
 		return response, nil, true
 	})
-	err := service.PoolApply(ctx, "pool-a", terms, false)
+	_, err := service.PoolApplied(ctx, "pool-a", terms, false)
 	if err == nil || err.Error() != "configure topics "+modelTopic("pool-a")+": not applied within 10s" {
 		t.Fatalf("pool apply = %v; want the old retention after the failed describe reported", err)
 	}
@@ -347,7 +347,7 @@ func TestPoolApplyCreateRefusesAPartitionedTopicBeforeRecording(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = service.PoolApply(ctx, "pool-a", modelTerms(), false)
+	_, err = service.PoolApplied(ctx, "pool-a", modelTerms(), false)
 	if err == nil || err.Error() != "topic wherry.pool.pool-a.events has 2 partitions, want 1" {
 		t.Fatalf("pool apply = %v; want the partitioned events topic refused", err)
 	}
@@ -369,7 +369,7 @@ func TestPoolApplyDryRunCreatesNoTopic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), true); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), true); err != nil {
 		t.Fatalf("pool apply --dry-run = %v", err)
 	}
 	// kadm's ListTopics answers from cached metadata, which lists a topic the dry run found absent.
@@ -404,10 +404,10 @@ func TestPoolApplyDryRunRefusesAPartitionedTopic(t *testing.T) {
 					}
 				}
 				want := "topic " + topic + " has 2 partitions, want 1"
-				if err := service.PoolApply(ctx, "pool-a", modelTerms(), true); err == nil || err.Error() != want {
+				if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), true); err == nil || err.Error() != want {
 					t.Fatalf("pool apply --dry-run = %v; want %q", err, want)
 				}
-				if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err == nil || err.Error() != want {
+				if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err == nil || err.Error() != want {
 					t.Fatalf("pool apply = %v; want %q", err, want)
 				}
 			})
@@ -468,13 +468,13 @@ func TestPoolApplyRetryCompletesTheTopics(t *testing.T) {
 		}
 		return response, nil, true
 	})
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err == nil || !strings.HasPrefix(err.Error(), "create topic wherry.pool.pool-a.") {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err == nil || !strings.HasPrefix(err.Error(), "create topic wherry.pool.pool-a.") {
 		t.Fatalf("pool apply = %v; want the pool topics' creation refused", err)
 	}
 	if state, err := service.LoadState(ctx); err != nil || state.Pools["pool-a"].DeliveryLimit != modelTerms().DeliveryLimit {
 		t.Fatalf("pools %v, %v; want pool-a recorded", state.Pools, err)
 	}
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatalf("pool apply again = %v; want the topics completed", err)
 	}
 	addModelReceiver(t, service, "receiver-a")
@@ -484,7 +484,7 @@ func TestPoolApplyRetryCompletesTheTopics(t *testing.T) {
 	}
 	terms := modelTerms()
 	terms.DeliveryLimit = 4
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatalf("pool apply with other terms = %v", err)
 	}
 	if state, err := service.LoadState(ctx); err != nil || state.Pools["pool-a"].DeliveryLimit != 4 {
@@ -497,7 +497,7 @@ func TestProgressTopicRetentionIsNeverLowered(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "a.yaml")); err != nil {
@@ -505,7 +505,7 @@ func TestProgressTopicRetentionIsNeverLowered(t *testing.T) {
 	}
 	progress := ReceiverProgressTopic("receiver-a")
 	setTopicRetention(t, service, progress, -1)
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := topicRetention(t, service, progress); got != -1 {
@@ -530,7 +530,7 @@ func TestPoolApplyUpdateRaisesEventsRetentionToTasks(t *testing.T) {
 	poolWithReceiver(t, service)
 	tasks := (20 * 24 * time.Hour).Milliseconds()
 	setTopicRetention(t, service, modelTopic("pool-a"), tasks)
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, topic := range []string{modelTopic("pool-a"), PoolEventsTopic("pool-a")} {
@@ -587,7 +587,7 @@ func TestPoolApplyUpdateEnforcesThePoolTopicLayout(t *testing.T) {
 		setTopicConfig(t, service, topic, "cleanup.policy", "compact")
 		setTopicConfig(t, service, topic, "retention.bytes", "1073741824")
 	}
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	assertPoolTopicLayout(t, service, "pool-a")
@@ -597,7 +597,7 @@ func TestPoolApplyUpdateEnforcesThePoolTopicLayout(t *testing.T) {
 	addPartition(t, service, PoolEventsTopic("pool-a"))
 	terms := modelTerms()
 	terms.DeliveryLimit = 4
-	err := service.PoolApply(ctx, "pool-a", terms, false)
+	_, err := service.PoolApplied(ctx, "pool-a", terms, false)
 	if err == nil || err.Error() != "topic wherry.pool.pool-a.events has 2 partitions, want 1" {
 		t.Fatalf("pool apply = %v; want the partitioned events topic refused", err)
 	}
@@ -640,7 +640,7 @@ func TestPoolApplyCreateRefusesStartByLimitPastFeedRetention(t *testing.T) {
 	defer closeFixture()
 	terms := modelTerms()
 	terms.StartByLimitMS = 30 * 24 * 60 * 60 * 1000
-	err := service.PoolApply(context.Background(), "pool-a", terms, false)
+	_, err := service.PoolApplied(context.Background(), "pool-a", terms, false)
 	if err == nil || err.Error() != "start_by_limit requires tenant feed retention.ms of at least 2613600000" {
 		t.Fatalf("pool apply = %v", err)
 	}
@@ -653,19 +653,19 @@ func TestPoolApplyCreateRefusesAStartByLimitPastThePresignLimitWithStorage(t *te
 	terms := modelTerms()
 	// The presigned PUT URLs must outlast the run by the upload grace.
 	terms.StartByLimitMS = Millis((7*24*time.Hour - 6*time.Hour - UploadGrace + time.Millisecond).Milliseconds())
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatalf("pool apply without storage = %v", err)
 	}
 	terms.Storage = &Storage{Endpoint: "https://s3.example.test:8443", Bucket: "wherry-lab"}
-	err := service.PoolApply(ctx, "pool-b", terms, false)
+	_, err := service.PoolApplied(ctx, "pool-b", terms, false)
 	if err == nil || err.Error() != "start_by_limit plus the 6h run cap and the 10m upload grace exceeds 7 days, the longest an S3 SigV4 presigned URL lasts" {
 		t.Fatalf("pool apply with storage = %v", err)
 	}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err == nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err == nil {
 		t.Fatal("pool apply added storage under a start_by_limit past the presign limit")
 	}
 	terms.StartByLimitMS -= 1
-	if err := service.PoolApply(ctx, "pool-b", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-b", terms, false); err != nil {
 		t.Fatalf("pool apply with storage at the presign limit = %v", err)
 	}
 }
@@ -674,14 +674,14 @@ func TestPoolApplyUpdateRefusesStartByLimitPastAnEntitledFeed(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := entitleFixture(t, service, ctx, "tenant-a", "pool-a"); err != nil {
 		t.Fatal(err)
 	}
 	setTopicRetention(t, service, TenantTopic("tenant-a"), 280799999)
-	err := service.PoolApply(ctx, "pool-a", modelTerms(), false)
+	_, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false)
 	if err == nil || err.Error() != "topic wherry.tenant.tenant-a retention.ms 280799999 is below required 280800000" {
 		t.Fatalf("pool apply = %v", err)
 	}
@@ -693,7 +693,7 @@ func TestPoolApplyUpdateRefusesTermsThatStrandALiveReceiver(t *testing.T) {
 	ctx := context.Background()
 	terms := modelTerms()
 	terms.Agents = append(terms.Agents, AgentTerms{Name: "codex"})
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	config := ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Profiles: []ProfileSettings{{Name: "profile-codex", Plugin: "fake", Agent: "codex"}},
@@ -703,7 +703,7 @@ func TestPoolApplyUpdateRefusesTermsThatStrandALiveReceiver(t *testing.T) {
 	}
 	// A dry run reads the recorded state, so it refuses as the apply does.
 	for _, dryRun := range []bool{true, false} {
-		err := service.PoolApply(ctx, "pool-a", modelTerms(), dryRun)
+		_, err := service.PoolApplied(ctx, "pool-a", modelTerms(), dryRun)
 		if err == nil || err.Error() != "pool terms would strand live receivers: receiver receiver-a plugin fake profile profile-codex: receiver agent is outside pool terms" {
 			t.Fatalf("pool apply without codex, dry run %t = %v", dryRun, err)
 		}
@@ -713,7 +713,7 @@ func TestPoolApplyUpdateRefusesTermsThatStrandALiveReceiver(t *testing.T) {
 	}
 	terms.Agents = terms.Agents[1:]
 	terms.DefaultAgent = "codex"
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatalf("pool apply keeping codex = %v", err)
 	}
 }
@@ -722,7 +722,7 @@ func TestTenantAddRefusesAFeedBelowThePoolsStartByLimit(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.createTopics(ctx, "280799999", TenantTopic("tenant-a")); err != nil {
@@ -799,12 +799,12 @@ func TestPoolApplyCreateRecordsTheRecordLimit(t *testing.T) {
 	defer closeFixture()
 	ctx := context.Background()
 	terms := modelTerms()
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	recorded := func() int64 {
 		t.Helper()
-		if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+		if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 			t.Fatal(err)
 		}
 		state, err := service.LoadState(ctx)
@@ -852,13 +852,13 @@ func TestPoolApplyCreateRecordsTheRecordLimit(t *testing.T) {
 	if err := service.Check(ctx); err == nil || !strings.Contains(err.Error(), "an output chunk record is ") || !strings.Contains(err.Error(), "over the 400000-byte record limit") {
 		t.Fatalf("check = %v; want the output chunk refused against the tenant feed's limit", err)
 	}
-	if err := service.PoolApply(ctx, "pool-a", terms, true); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, true); err != nil {
 		t.Fatalf("pool apply dry run = %v; want the feed measured at the limit the update raises it to", err)
 	}
 	if got := topicLimit(t, service, TenantTopic("tenant-a")); got != "400000" {
 		t.Fatalf("dry run left the feed at %s; want it untouched", got)
 	}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Check(ctx); err != nil {
@@ -890,7 +890,7 @@ func TestTenantFeedsTakeTheFeedRecordLimit(t *testing.T) {
 			}
 		}
 	}
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := hostFixture(t, service, ctx, "tenant-a", "host-a", filepath.Join(t.TempDir(), "host.yaml")); err != nil {
@@ -920,12 +920,12 @@ func TestTenantFeedsTakeTheFeedRecordLimit(t *testing.T) {
 	}
 	setTopicLimit(t, service, TenantTopic("tenant-a"), "1048588")
 	setTopicLimit(t, service, TenantTranscriptTopic("tenant-b"), "1048588")
-	if err := service.PoolApply(ctx, "pool-b", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-b", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	atLimit("pool apply of a new pool", append(feeds("tenant-a"), feeds("tenant-b")...)...)
 	setTopicLimit(t, service, TenantTopic("tenant-c"), "1048588")
-	if err := service.PoolApply(ctx, "pool-b", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-b", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	atLimit("pool apply again", feeds("tenant-c")...)
@@ -938,7 +938,7 @@ func TestCheckReportsLimitsTheBrokerNoLongerCarries(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	// Terms that leave the output limit out are recorded without it; its default applies where the terms are read.
@@ -964,7 +964,7 @@ func TestTenantAddRefusesAFeedThePoolDoesNotFit(t *testing.T) {
 	cluster, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.createTopics(ctx, strconv.Itoa(tenantRetentionMS), TenantTopic("tenant-a")); err != nil {
@@ -995,7 +995,7 @@ func TestCheckFailsOnAMissingTenantFeed(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := entitleFixture(t, service, ctx, "tenant-a", "pool-a"); err != nil {
@@ -1165,7 +1165,7 @@ request_percentage: 50
 		if _, err := EncodeRecord(Record{Kind: "pool", Pool: "pool-a", Terms: &terms, AtMS: 1}); err == nil {
 			t.Errorf("%s encoded", name)
 		}
-		if err := (&Service{}).PoolApply(context.Background(), "pool-a", terms, false); err == nil || !strings.Contains(err.Error(), "agent agent-a: credential") {
+		if _, err := (&Service{}).PoolApplied(context.Background(), "pool-a", terms, false); err == nil || !strings.Contains(err.Error(), "agent agent-a: credential") {
 			t.Errorf("pool apply with %s: %v; want the credential refused before the broker is read", name, err)
 		}
 	}
@@ -1312,7 +1312,7 @@ func TestProgressTopicIsCompactedOnNewAndExistingTopics(t *testing.T) {
 		}
 		return nil, nil, false
 	})
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "bundle.yaml")); err != nil {
@@ -1352,7 +1352,7 @@ func TestProgressTopicIsCompactedOnNewAndExistingTopics(t *testing.T) {
 	if err := service.Check(ctx); err == nil || !strings.Contains(err.Error(), topic) {
 		t.Fatalf("check of a progress topic below the pool's retention: %v", err)
 	}
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := configs(); !reflect.DeepEqual(got, want) {
@@ -1397,7 +1397,7 @@ func TestPoolReceiversTopicIsCompactedOnNewAndExistingPools(t *testing.T) {
 		}
 		return nil, nil, false
 	})
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(appends, []bool{true}) {
@@ -1432,7 +1432,7 @@ func TestPoolReceiversTopicIsCompactedOnNewAndExistingPools(t *testing.T) {
 	}
 	setTopicConfig(t, service, topic, "cleanup.policy", "delete")
 	setTopicConfig(t, service, topic, "segment.ms", "604800000")
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := configs(); !reflect.DeepEqual(got, want) {
@@ -1451,7 +1451,7 @@ func TestPoolReceiversTopicIsCompactedOnNewAndExistingPools(t *testing.T) {
 	deleteTopic()
 	raised := modelTerms()
 	raised.StartByLimitMS = Millis((10 * 24 * time.Hour).Milliseconds())
-	if err := service.PoolApply(ctx, "pool-a", raised, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", raised, false); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(appends, []bool{true, true}) {
@@ -1461,7 +1461,7 @@ func TestPoolReceiversTopicIsCompactedOnNewAndExistingPools(t *testing.T) {
 		t.Fatalf("%s configs after an update %v, want %v", topic, got, want)
 	}
 	deleteTopic()
-	if err := service.PoolApply(ctx, "pool-a", raised, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", raised, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(appends) != 2 {
@@ -1618,7 +1618,7 @@ func TestTenantAddWaitsForItsFeedsToReachEveryBroker(t *testing.T) {
 			defer closeFixture()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*topicWait)
 			defer cancel()
-			if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+			if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 				t.Fatal(err)
 			}
 			feed := func(topic string) bool {

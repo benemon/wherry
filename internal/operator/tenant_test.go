@@ -168,7 +168,7 @@ func TestAbsentTenantCommands(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := t.Context()
-	if err := service.PoolApply(ctx, "p", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	for name, command := range map[string]func() error{
@@ -197,12 +197,12 @@ func TestTenantPoolQuotaRetries(t *testing.T) {
 	terms := modelTerms()
 	terms.ProducerByteRate = 100
 	terms.RequestPercentage = 10
-	if err := service.PoolApply(ctx, "p1", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p1", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	terms.ProducerByteRate = 200
 	terms.RequestPercentage = 20
-	if err := service.PoolApply(ctx, "p2", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p2", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.TenantAdd(ctx, "t"); err != nil {
@@ -340,7 +340,7 @@ func TestTenantRemoveRetriesAndSerializesRecords(t *testing.T) {
 			_, service, closeFixture := kfakeService(t)
 			defer closeFixture()
 			ctx := t.Context()
-			if err := service.PoolApply(ctx, "p", modelTerms(), false); err != nil {
+			if _, err := service.PoolApplied(ctx, "p", modelTerms(), false); err != nil {
 				t.Fatal(err)
 			}
 			if err := service.TenantAdd(ctx, "t"); err != nil {
@@ -422,7 +422,7 @@ func TestTenantRemoveRepairsQuotaAfterEntitlementEnd(t *testing.T) {
 	cluster, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := t.Context()
-	if err := service.PoolApply(ctx, "p", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.TenantAdd(ctx, "t"); err != nil {
@@ -466,7 +466,7 @@ func TestChecksIgnoreEndedTopicsAndUnrelatedPoolRetention(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := t.Context()
-	if err := service.PoolApply(ctx, "p", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, tenant := range []string{"t", "unrelated"} {
@@ -496,7 +496,7 @@ func TestChecksIgnoreEndedTopicsAndUnrelatedPoolRetention(t *testing.T) {
 	}
 	setTopicRetention(t, service, TenantTopic("unrelated"), 1)
 	revocationBounds(t, service, "1", "60000", "1")
-	if err := service.PoolApply(ctx, "p", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "p", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Check(ctx); err != nil {

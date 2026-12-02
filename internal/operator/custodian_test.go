@@ -59,7 +59,7 @@ func TestSnapshotTopicIsCompactedSinglePartitionAndKeptForever(t *testing.T) {
 	}
 	setTopicConfig(t, service, topic, "cleanup.policy", "delete")
 	setTopicRetention(t, service, topic, 60000)
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := configs(topic, "cleanup.policy", "retention.ms", "message.timestamp.type"); !reflect.DeepEqual(got, want) {
@@ -269,7 +269,8 @@ func TestPreflightRefusesATasksTopicTooSmallForAMaximumEnvelope(t *testing.T) {
 	ctx := context.Background()
 	poolWithReceiver(t, service)
 	setTopicLimit(t, service, modelTopic("pool-a"), "88000")
-	for name, err := range map[string]error{"pool apply": service.PoolApply(ctx, "pool-a", modelTerms(), false), "check": service.Check(ctx)} {
+	_, applyErr := service.PoolApplied(ctx, "pool-a", modelTerms(), false)
+	for name, err := range map[string]error{"pool apply": applyErr, "check": service.Check(ctx)} {
 		if err == nil || !strings.Contains(err.Error(), "a task with a maximum envelope record is ") || !strings.Contains(err.Error(), "88000-byte record limit") {
 			t.Fatalf("%s = %v; want the maximum envelope refused against the tasks topic's limit", name, err)
 		}

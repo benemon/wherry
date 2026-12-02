@@ -436,7 +436,7 @@ func TestCustodianReadsTheClaimsTopic(t *testing.T) {
 	f.statusAs(t, record, "receiver-b", claimant.signing, "claimed", 1)
 	config := testConfig("receiver-b")
 	config.Profiles[0].Labels = map[string]string{"zone": "dc2"}
-	if _, err := f.service.ReceiverUpdate(f.ctx, config, false); err != nil {
+	if _, _, err := f.service.ReceiverUpdated(f.ctx, config, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.receiver.refresh(f.ctx); err != nil {
@@ -696,7 +696,7 @@ func labelChange(t *testing.T, shared bool) {
 	})
 	config := testConfig(testReceiver)
 	config.Profiles = []operator.ProfileSettings{signatureProfile("nomad", "claude", map[string]string{"zone": "b"})}
-	if _, err := f.service.ReceiverUpdate(f.ctx, config, false); err != nil {
+	if _, _, err := f.service.ReceiverUpdated(f.ctx, config, false); err != nil {
 		t.Fatal(err)
 	}
 	if !created.Load() || recordFirst.Load() {

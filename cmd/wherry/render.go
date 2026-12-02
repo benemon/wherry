@@ -36,6 +36,19 @@ func (e formatErr) Error() string { return e.err.Error() }
 
 func (e formatErr) Unwrap() error { return e.err }
 
+// formatFlag registers --format, which -F names too once shortened.
+func formatFlag(flags *flag.FlagSet) *string {
+	return flags.String("format", "", "print the result as json or yaml")
+}
+
+// inFormat is err as it prints under format, json or yaml, once the flags parsed.
+func inFormat(err error, format string) error {
+	if err != nil && format != "" {
+		return formatErr{err, format}
+	}
+	return err
+}
+
 // hint is a command that follows an action, error or warning: where it runs when not where the user is, operator,
 // host or receiver.
 type hint struct {

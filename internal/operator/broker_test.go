@@ -339,8 +339,10 @@ func provision(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
-	must(service.PoolApply(ctx, f.poolA, terms, false))
-	must(service.PoolApply(ctx, f.poolB, terms, false))
+	for _, pool := range []string{f.poolA, f.poolB} {
+		_, err := service.PoolApplied(ctx, pool, terms, false)
+		must(err)
+	}
 	must(entitleFixture(t, service, ctx, f.tenantA, f.poolA))
 	must(entitleFixture(t, service, ctx, f.tenantB, f.poolB))
 	for _, receiver := range [][2]string{{f.receiverA, f.poolA}, {f.receiverB, f.poolB}} {
@@ -459,7 +461,7 @@ func TestPoolGroupTakesTermDefaultsOnRealBroker(t *testing.T) {
 	terms.DeliveryLimit, terms.LockDurationMS = 0, 0
 	// The broker keeps wherry.operator between runs and pool apply would update an existing pool, so each run names its own.
 	pool := fmt.Sprintf("defaults-%d", time.Now().UnixNano())
-	if err := service.PoolApply(ctx, pool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	groupTerms(t, service, pool, "5", "15000")
@@ -476,15 +478,15 @@ func TestPoolApplyUpdateReappliesTheShareGroupOnRealBroker(t *testing.T) {
 	terms := modelTerms()
 	terms.DeliveryLimit, terms.LockDurationMS = 5, 15000
 	pool := fmt.Sprintf("update-%d", time.Now().UnixNano())
-	if err := service.PoolApply(ctx, pool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	terms.DeliveryLimit, terms.LockDurationMS = 3, 30000
-	if err := service.PoolApply(ctx, pool, terms, true); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, terms, true); err != nil {
 		t.Fatal(err)
 	}
 	groupTerms(t, service, pool, "5", "15000")
-	if err := service.PoolApply(ctx, pool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	groupTerms(t, service, pool, "3", "30000")
@@ -501,10 +503,10 @@ func TestPoolApplyUpdateKeepsTheLongerRetentionOnRealBroker(t *testing.T) {
 	terms := modelTerms()
 	terms.StartByLimitMS = Millis((10 * 24 * time.Hour).Milliseconds())
 	pool := fmt.Sprintf("retention-%d", time.Now().UnixNano())
-	if err := service.PoolApply(ctx, pool, terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.PoolApply(ctx, pool, modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	want := int64(terms.StartByLimitMS) + MaxRunDurationMS + retentionMarginMS

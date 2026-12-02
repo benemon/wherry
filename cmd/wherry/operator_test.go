@@ -248,7 +248,7 @@ func TestReceiverShowReportsLiveness(t *testing.T) {
 	service := operatorEnv(t)
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	config := operator.ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Profiles: []operator.ProfileSettings{{Name: "claude", Plugin: "nomad", Agent: "claude"}}, PluginSHA256: map[string]string{"nomad": fakeSHA256}}
@@ -342,7 +342,7 @@ func TestReceiverShowAndDryRun(t *testing.T) {
 	localFixture(t, ".", "receiver-a")
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	recorded := operator.ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Profiles: []operator.ProfileSettings{{Name: "old", Plugin: "nomad", Agent: "claude"}},
@@ -536,7 +536,7 @@ func TestRemoveDeletesTheBundleOnceRevocationCompletes(t *testing.T) {
 	}
 	hostBundle := filepath.Join("bundles", "hosts", "tenant-a", "host-a.bundle")
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	receiverBundle, err := bundlePath(".", "receivers", true, "receiver-a")
@@ -659,7 +659,7 @@ func TestReceiverRemoveRetryDeletesTheBundleOfAnEndedReceiver(t *testing.T) {
 	service := operatorEnv(t)
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	bundle, err := bundlePath(".", "receivers", true, "receiver-a")
@@ -835,7 +835,7 @@ func TestReceiverApplyForceReissuesTheIdentity(t *testing.T) {
 	localFixture(t, ".", "receiver-a")
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
@@ -991,7 +991,7 @@ func TestTenantTreeAndList(t *testing.T) {
 			t.Fatal(out, err)
 		}
 	}
-	if err := service.PoolApply(t.Context(), "p", agentTerms(), false); err != nil {
+	if _, err := service.PoolApplied(t.Context(), "p", agentTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := command("allow", "--tenant", "a", "--pool", "p"); err != nil || out != "tenant=a pool=p allowed\n" {
@@ -1090,7 +1090,7 @@ func TestListFormsAndSuspend(t *testing.T) {
 	}
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
 	for _, pool := range []string{"q", "p"} {
-		if err := service.PoolApply(ctx, pool, terms, false); err != nil {
+		if _, err := service.PoolApplied(ctx, pool, terms, false); err != nil {
 			t.Fatal(err)
 		}
 	}

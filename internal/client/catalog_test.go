@@ -83,7 +83,7 @@ func catalogFixture(t *testing.T) (*fixture, *testReceiver) {
 	f := newFixture(t)
 	f.host.catalog = testCatalog(t)
 	f.host.credentials = map[string]credential.Source{}
-	if err := f.service.PoolApply(f.ctx, "pool-c", catalogTerms(), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, "pool-c", catalogTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.TenantPoolAdd(f.ctx, "tenant-a", "pool-c"); err != nil {
@@ -299,7 +299,7 @@ func TestAtLeastOneModelCredentialMustResolve(t *testing.T) {
 		f, _ := catalogFixture(t)
 		terms := catalogTerms()
 		terms.Agents[1].Credentials = append(terms.Agents[1].Credentials, operator.AgentCredential{TaskCredential: wire.TaskCredential{Name: "tool-key", Env: "WHERRY_TEST_TOOL"}})
-		if err := f.service.PoolApply(f.ctx, "pool-c", terms, false); err != nil {
+		if _, err := f.service.PoolApplied(f.ctx, "pool-c", terms, false); err != nil {
 			t.Fatal(err)
 		}
 		f.host.credentials["tool-key"] = credential.Source{File: f.secret}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -301,24 +300,19 @@ func warnSkipped(stderr io.Writer, count int) {
 	}
 }
 
-// formatFlag registers --format, which -F names too once shortened.
-func formatFlag(flags *flag.FlagSet) *string {
-	return flags.String("format", "", "print the result as json or yaml")
-}
-
-// inFormat is err as it prints under format, json or yaml, once the flags parsed.
-func inFormat(err error, format string) error {
-	if err != nil && format != "" {
-		return formatErr{err, format}
-	}
-	return err
-}
-
-// keyRotated is what host rotate --key prints.
+// keyRotated is what host rotate --key and receiver rotate --key print.
 type keyRotated struct {
 	KeyID    string `json:"key_id"`
 	OldKeyID string `json:"old_key_id"`
 	Action   string `json:"action"`
+}
+
+// writeKeyRotated prints the new key as an action line with its old key, or as format.
+func writeKeyRotated(w io.Writer, format, old, next string) error {
+	rotated := keyRotated{KeyID: next, OldKeyID: old, Action: "rotated"}
+	return render(w, format, rotated, func(w io.Writer) error {
+		return writeAction(w, []pair{{"key_id", next}}, rotated.Action, []pair{{"old_key_id", old}}, nil)
+	})
 }
 
 // requestSent is what host rotate --scram prints: the request's state once the rotation ran.

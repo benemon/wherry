@@ -319,7 +319,7 @@ func TestRoundTrip(t *testing.T) {
 	// host-c's bundle is written after the operator forgets the keys: a host without a storage credential.
 	plainBundle := filepath.Join(dir, "plain.yaml")
 	for _, step := range []func() error{
-		func() error { return service.PoolApply(ctx, "pool-a", terms, false) },
+		func() error { _, err := service.PoolApplied(ctx, "pool-a", terms, false); return err },
 		func() error { return service.TenantAdd(ctx, "tenant-a") },
 		func() error { return service.TenantPoolAdd(ctx, "tenant-a", "pool-a") },
 		func() error { return service.HostAdd(ctx, "tenant-a", "host-a", hostBundle) },
@@ -822,7 +822,7 @@ func TestPlatformCredentialIsRedactedFromTheReceiverLog(t *testing.T) {
 	}, PluginSHA256: map[string]string{"fake": fakeSHA256}}
 	dir := t.TempDir()
 	bundlePath := filepath.Join(dir, "receiver.yaml")
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, config, service.Broker, bundlePath); err != nil {

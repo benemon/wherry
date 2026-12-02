@@ -45,7 +45,7 @@ func newKeyHost(t *testing.T) keyHost {
 	h := keyHost{ctx: ctx, service: service, config: filepath.Join(dir, "config.yaml"), keyPath: filepath.Join(dir, "host.key"), stateDir: filepath.Join(dir, "state")}
 	bundle := filepath.Join(dir, "host.yaml")
 	for _, step := range []func() error{
-		func() error { return service.PoolApply(ctx, "pool-a", terms, false) },
+		func() error { _, err := service.PoolApplied(ctx, "pool-a", terms, false); return err },
 		func() error { return service.TenantAdd(ctx, "tenant-a") },
 		func() error { return service.TenantPoolAdd(ctx, "tenant-a", "pool-a") },
 		func() error { return service.HostAdd(ctx, "tenant-a", "host-a", bundle) },
@@ -216,7 +216,7 @@ func TestReceiverRotateKey(t *testing.T) {
 		Broker: address, DeliveryCeiling: 10, LockCeilingMS: 60000}
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude", Credentials: []operator.AgentCredential{{TaskCredential: wire.TaskCredential{Name: "model", Env: "MODEL_API_KEY"}}}}}, DefaultAgent: "claude",
 		DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()

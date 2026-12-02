@@ -99,7 +99,7 @@ func TestEndedCustodianSnapshotPresent(t *testing.T) {
 		t.Errorf("counts %v", s.Counts)
 	}
 	// One naming another pool than the topic it was read from is refused.
-	if err := f.service.PoolApply(f.ctx, poolB, testTerms(bucketB), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, poolB, testTerms(bucketB), false); err != nil {
 		t.Fatal(err)
 	}
 	f.addReceiver(receiverC, poolB)
@@ -121,7 +121,7 @@ func TestEndedCustodianSnapshotPresent(t *testing.T) {
 // in is refused: the run is not placed in that pool.
 func TestFeedRecordInItsPool(t *testing.T) {
 	f := newFixture(t)
-	if err := f.service.PoolApply(f.ctx, poolB, testTerms(bucketB), false); err != nil {
+	if _, err := f.service.PoolApplied(f.ctx, poolB, testTerms(bucketB), false); err != nil {
 		t.Fatal(err)
 	}
 	t0 := f.now.Add(-10 * time.Minute)

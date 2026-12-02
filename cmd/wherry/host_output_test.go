@@ -157,65 +157,6 @@ func TestHostOutputsNameEachIdentityOnce(t *testing.T) {
 	}
 }
 
-// facts are the values a text form shows: each action line's identity values and verb, result line values, Key/Value
-// values, table cells, the reply's words; not the keys, headers, rules or a - for an empty cell.
-func facts(text string) []string {
-	var found []string
-	block := ""
-	for _, line := range strings.Split(text, "\n") {
-		fields := strings.Fields(line)
-		switch {
-		case len(fields) == 0:
-			block = ""
-			continue
-		case fields[0] == "Key" || fields[0] == "---":
-			block = "keyvalue"
-			continue
-		case strings.ToUpper(line) == line && block == "":
-			block = "table"
-			continue
-		case block == "keyvalue":
-			fields = fields[1:]
-		case strings.HasSuffix(fields[0], ":"):
-			fields = fields[1:]
-		}
-		for _, field := range fields {
-			if _, value, ok := strings.Cut(field, "="); ok {
-				field = value
-			}
-			for _, value := range strings.Split(field, ",") {
-				if value != "-" && value != "" {
-					found = append(found, value)
-				}
-			}
-		}
-	}
-	return found
-}
-
-// carries reports whether value holds fact in a string, as text prints it, or a number.
-func carries(value any, fact string) bool {
-	switch value := value.(type) {
-	case string:
-		return strings.Contains(value, fact) || strings.Contains(strings.ToLower(value), fact)
-	case float64:
-		return fmt.Sprint(value) == fact
-	case map[string]any:
-		for _, child := range value {
-			if carries(child, fact) {
-				return true
-			}
-		}
-	case []any:
-		for _, child := range value {
-			if carries(child, fact) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // Every fact a host command prints in text is in its --format json value: status of a run, events, result, submit and
 // cancel, whose verb is cancel and its action.
 func TestHostTextPrintsNoFactItsJSONLacks(t *testing.T) {
@@ -239,14 +180,12 @@ func TestHostTextPrintsNoFactItsJSONLacks(t *testing.T) {
 		"cancel": {cli(b, runCancel), []string{run}},
 	} {
 		value, text := hostJSON(t, test.command, test.args...)
-		for _, fact := range facts(text) {
+		for _, fact := range missingFacts(text, value) {
 			// Submit's text and JSON are two submissions; its run differs by design.
 			if name == "submit" && strings.HasPrefix(fact, "run-") || name == "cancel" && fact == "cancel" {
 				continue
 			}
-			if !carries(value, fact) {
-				t.Errorf("%s prints %q, which its JSON %v does not carry", name, fact, value)
-			}
+			t.Errorf("%s prints %q, which its JSON %v does not carry", name, fact, value)
 		}
 	}
 }

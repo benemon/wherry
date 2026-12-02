@@ -85,7 +85,7 @@ func TestRemoveUndoesAStaleHostAddForceOnRealBroker(t *testing.T) {
 func removeUndoesAStaleHostAddForce(t *testing.T, service *Service, pool, tenant, host string, bound func(), probe func(context.Context, string, string) error) {
 	t.Helper()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, pool, modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, pool, modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := hostFixture(t, service, ctx, tenant, host, filepath.Join(t.TempDir(), "host.yaml")); err != nil {
@@ -123,7 +123,7 @@ func TestNextCommandWithdrawsARemovedReceiversRestoredGrants(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, receiver := range []string{"receiver-a", "receiver-b"} {
@@ -159,7 +159,7 @@ func TestRemovalWithdrawsPeersReadOnTheProgressTopic(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, receiver := range []string{"receiver-a", "receiver-b"} {
@@ -209,7 +209,7 @@ func TestConvergeTouchesOnlyWhatWherryManages(t *testing.T) {
 		}
 	}
 	commands := []func() error{
-		func() error { return service.PoolApply(ctx, "pool-a", modelTerms(), false) },
+		func() error { _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); return err },
 		func() error {
 			return hostFixture(t, service, ctx, "tenant-a", "host-a", filepath.Join(t.TempDir(), "host.yaml"))
 		},
@@ -254,7 +254,7 @@ func TestSuspensionReassertsItsDeletionAfterItsRecord(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := hostFixture(t, service, ctx, "tenant-a", "host-a", filepath.Join(t.TempDir(), "host.yaml")); err != nil {
@@ -314,7 +314,7 @@ func grant(t *testing.T, service *Service, acl ACL) {
 func entitledHost(t *testing.T, service *Service) {
 	t.Helper()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := hostFixture(t, service, ctx, "tenant-a", "host-a", filepath.Join(t.TempDir(), "host.yaml")); err != nil {
@@ -383,7 +383,7 @@ func TestPoolApplyFailingAfterItsRecordConverges(t *testing.T) {
 		cluster.Fault(kfake.Fault{Keys: []kmsg.Key{kmsg.CreateTopics}, Topic: CustodianTopic("pool-a"), Err: kerr.PolicyViolation})
 		return nil
 	})
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); !errors.Is(err, kerr.PolicyViolation) {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); !errors.Is(err, kerr.PolicyViolation) {
 		t.Fatalf("pool apply = %v, want the injected failure", err)
 	}
 	withdrawn(t, service, stray)
@@ -395,7 +395,7 @@ func TestRevocationFailingAfterAStaleRestoreConverges(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "receiver.yaml")); err != nil {
@@ -445,7 +445,7 @@ func TestReceiverUpdateConverges(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	config := modelConfig("receiver-a", "pool-a")
@@ -454,7 +454,7 @@ func TestReceiverUpdateConverges(t *testing.T) {
 	}
 	grant(t, service, stray)
 	config.Profiles[0].Replicas = 2
-	if _, err := service.ReceiverUpdate(ctx, config, false); err != nil {
+	if _, _, err := service.ReceiverUpdated(ctx, config, false); err != nil {
 		t.Fatal(err)
 	}
 	withdrawn(t, service, stray)
@@ -464,7 +464,7 @@ func TestReissueConverges(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "receiver.yaml")); err != nil {
@@ -485,7 +485,7 @@ func TestPoolRotateKeyConverges(t *testing.T) {
 	t.Cleanup(func() { snapshotWait = wait })
 	snapshotWait = 300 * time.Millisecond
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.PoolSuspend(ctx, "pool-a", true); err != nil {
@@ -513,7 +513,7 @@ func TestReceiverAddConvergesAfterItsRecord(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	grant(t, service, stray)
@@ -529,7 +529,7 @@ func TestConvergeWithdrawsAHostSpecificBinding(t *testing.T) {
 	_, service, closeFixture := kfakeService(t)
 	defer closeFixture()
 	ctx := context.Background()
-	if err := service.PoolApply(ctx, "pool-a", modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ReceiverAdd(ctx, modelConfig("receiver-a", "pool-a"), service.Broker, filepath.Join(t.TempDir(), "receiver.yaml")); err != nil {
@@ -571,7 +571,7 @@ func TestPoolApplyPinsRenewalAnswers(t *testing.T) {
 	if response, err := alter.RequestWith(context.Background(), service.Operator); err != nil || response.Resources[0].ErrorCode != 0 {
 		t.Fatalf("disable renewal answers: %v %v", response, err)
 	}
-	if err := service.PoolApply(context.Background(), pool, modelTerms(), false); err != nil {
+	if _, err := service.PoolApplied(context.Background(), pool, modelTerms(), false); err != nil {
 		t.Fatal(err)
 	}
 	request := kmsg.NewPtrDescribeConfigsRequest()

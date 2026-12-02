@@ -67,7 +67,7 @@ func TestSubmitStorageErrorAndLogShowMarkersForTheStorageKeys(t *testing.T) {
 	config := operator.ReceiverConfig{Receiver: "receiver-a", Pool: "pool-a", Profiles: []operator.ProfileSettings{{Name: "lab", Plugin: "nomad", Agent: "claude", Labels: map[string]string{"runtime": "exec"}}},
 		PluginSHA256: map[string]string{"nomad": fakeSHA256}}
 	for _, step := range []func() error{
-		func() error { return service.PoolApply(ctx, "pool-a", terms, false) },
+		func() error { _, err := service.PoolApplied(ctx, "pool-a", terms, false); return err },
 		func() error { return service.TenantAdd(ctx, "tenant-a") },
 		func() error { return service.TenantPoolAdd(ctx, "tenant-a", "pool-a") },
 		func() error { return service.HostAdd(ctx, "tenant-a", "host-a", hostA) },

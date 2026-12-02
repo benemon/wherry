@@ -720,7 +720,7 @@ func TestReceiverApplyGuidedPath(t *testing.T) {
 	localFixture(t, ".", "receiver-a")
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	receiverPath := filepath.Join("receivers", "receiver-a.yaml")
@@ -758,7 +758,7 @@ func TestReceiverApplyUsesTheFilesName(t *testing.T) {
 			service := operatorEnv(t)
 			localFixture(t, ".", "file-name")
 			terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-			if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
+			if _, err := service.PoolApplied(context.Background(), "pool-a", terms, false); err != nil {
 				t.Fatal(err)
 			}
 			head := "name: file-name\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n"
@@ -838,7 +838,7 @@ func TestReceiverApplyNewBrokerKeepsThePassword(t *testing.T) {
 	localFixture(t, ".", "receiver-a")
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll("receivers", 0o755); err != nil {
@@ -884,7 +884,7 @@ func TestReceiverApplyWithoutItsBundleIsRefused(t *testing.T) {
 	localFixture(t, ".", "receiver-a")
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	file := func(broker string) string {
@@ -926,7 +926,7 @@ func TestReceiverApplyForceKeepsTheBundlesBroker(t *testing.T) {
 	localFixture(t, ".", "receiver-a")
 	ctx := context.Background()
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(ctx, "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(ctx, "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nbroker: kafka.platform.internal:9093\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
@@ -978,7 +978,7 @@ func TestDryRunWritesNothingToTheWorkingDirectory(t *testing.T) {
 	service := operatorEnv(t)
 	localFixture(t, ".", "receiver-a")
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(context.Background(), "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(writeTree(t, map[string]string{"receiver.yaml": "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")}), "receiver.yaml")
@@ -1012,7 +1012,7 @@ func TestReceiverApplyForceTakesOnlyTheGivenFilesNameAndBroker(t *testing.T) {
 	service := operatorEnv(t)
 	localFixture(t, ".", "receiver-a")
 	terms := operator.Terms{Agents: []operator.AgentTerms{{Name: "claude"}}, DefaultAgent: "claude", DeliveryLimit: 5, LockDurationMS: 15000, ProducerByteRate: 1 << 20, RequestPercentage: 50}
-	if err := service.PoolApply(context.Background(), "pool-a", terms, false); err != nil {
+	if _, err := service.PoolApplied(context.Background(), "pool-a", terms, false); err != nil {
 		t.Fatal(err)
 	}
 	body := "name: receiver-a\npool: pool-a\nplugin_sha256: {nomad: " + fakeSHA256 + "}\n" + basePlugin + item("name: claude\nagent: claude\n", "      ")

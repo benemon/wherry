@@ -66,7 +66,7 @@ func newInitHost(t *testing.T, pools map[string]operator.Terms) initHost {
 
 func (h initHost) entitle(t *testing.T, pool string, terms operator.Terms) {
 	t.Helper()
-	if err := h.service.PoolApply(h.ctx, pool, terms, false); err != nil {
+	if _, err := h.service.PoolApplied(h.ctx, pool, terms, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.service.TenantPoolAdd(h.ctx, "tenant-a", pool); err != nil {
