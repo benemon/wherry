@@ -73,8 +73,8 @@ acme-agents  claude-code  true   claude-code-oauth-token  env:CLAUDE_CODE_OAUTH_
 
 SOURCE is where this host gets the value: `variable` for a catalog variable read where submits run, `env`, `file` or
 `command` for a source in `config.yaml`, `-` for none.
-When the variable is unset in the shell that runs `host init`, the agent is not ready and a `doc:` line names
-[Credential sources](#credential-sources):
+When the variable is unset in the shell that runs `host init`, the agent is not ready.
+A `doc:` line then names [Credential sources](#credential-sources):
 
 ```
 key_id=<key-id> registered
@@ -94,10 +94,7 @@ A git host or pool storage with no source prints a `Warning:` line each on stder
 When a topic has questions, use the arrows and Enter to choose, or choose Skip to leave a setting for later.
 Ctrl-C ends init with `interrupted`.
 When standard input or standard error is not a terminal, init asks nothing and prints the same result.
-For scripts, `wherry host init --format json` prints it as one object: `key_id`, `key_action`, `config`, `request` and
-`request_action` (when it sent one), `pools` (each `pool`, `agent`, `ready`, `credentials` as
-[`host receivers`](commands.md#wherry-host-receivers) lists them, and `doc`) and `missing` (each `kind`, `git_host` or
-`storage`, and `name`).
+For scripts, `wherry host init --format json` prints it as one object ([members](commands.md#wherry-host-init)).
 
 It writes `~/.config/wherry/config.yaml`, which names the bundle:
 
@@ -164,10 +161,11 @@ On the operator machine, in `wherry-prod/`, list the requests:
 wherry operator list requests
 ```
 
-It prints a line for your laptop's request:
+It prints a table with a row for your laptop's request:
 
 ```text
-request=<id> tenant=acme host=laptop kind=scram-sha-512 state=pending
+REQUEST  TENANT  HOST    KIND           STATE
+<id>     acme    laptop  scram-sha-512  pending
 ```
 
 Approve the request by its ID within 7 days:
@@ -189,10 +187,12 @@ nomad-1   acme-agents  live    0          1         1/1    4s   claude-code  -
 
 This output is the Nomad receiver's.
 The receiver name follows your receiver page.
-READY counts the profiles the receiver's live advertisement offers, of all its profiles; AGE is the advertisement's age.
+READY counts the profiles the receiver's live advertisement offers, of all its profiles.
+AGE is the advertisement's age.
 `wherry host receivers --format json` adds each profile's plugin, labels and models, and each credential with its target
-and status: `ready` means this host has a value for the credential, `missing` that this shell has no
-`CLAUDE_CODE_OAUTH_TOKEN` and the configuration names no source.
+and status.
+`ready` means this host has a value for the credential.
+`missing` means this shell has no `CLAUDE_CODE_OAUTH_TOKEN` and the configuration names no source.
 
 ## Check that it worked
 

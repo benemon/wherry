@@ -39,7 +39,6 @@ Key    Value
 ---    -----
 run    run-<32 hex>
 state  task_state_completed
-model  <model>
 
 wherry is working
 ```

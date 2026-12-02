@@ -95,9 +95,9 @@ broker's: run `init` again with the Kafka super user.
 exclusive lock on `operator.lock` in the working directory before their first
 read, and hold it until they exit, their waits included. The file is never
 removed, and `operator init` adds it to `.gitignore`. A command that finds the
-lock held waits for it with no timeout, and prints once on standard error,
-as text whatever `--format` says, the command that holds it, followed by what
-you may do about it:
+lock held waits for it with no timeout. It prints the command that holds the
+lock once on standard error, followed by what you may do about it. It prints
+this as text whatever `--format` says:
 
 ```text
 Warning: operator.lock held by "<command>" (pid <n> on <host>); to go first, interrupt it and run it again afterwards
@@ -704,7 +704,7 @@ Prerequisites: the operator's working directory.
    each request it approves.
 
 3. The host uses the new password from its next command, which prints
-   `credential <id> approved; now in use`. Nothing needs to be handed over.
+   `request=<id> approved` on standard error. Nothing needs to be handed over.
    A running `wherry host mcp` keeps its old password and is restarted by
    the host's user after the approval.
 
@@ -728,7 +728,7 @@ requests. What to do depends on what it printed:
 `reject` of a request whose approval has begun fails with `approval of <id>
 has begun; run approve to finish it`: run `approve`, or close the approval with
 `revoke`. A host that connects with its requested password while an approval
-is under way prints `approval of <id> is in progress`; run `approve` to finish
+is under way prints `request=<id> approving`; run `approve` to finish
 it. Never interrupt an `approve` ([Concurrent operator commands](#concurrent-operator-commands)).
 A pass that stops for any reason, the machine's included, leaves its approval
 open; the next `approve` finishes it, so run that before anything else for
@@ -958,7 +958,7 @@ topics of each ended tenant, the key topic of each ended host of a live
 tenant, the key and progress topics of each ended receiver, and each pool's
 signature task topics that no live receiver's recorded profile uses, with the
 offsets each retains.
-[`wherry operator check`](commands.md#wherry-operator-check) gives the lines.
+[`wherry operator check`](commands.md#wherry-operator-check) prints them as a table.
 Retention empties the data topics on its own: a feed and transcript topic
 within 30 days of a record, a trace topic within 7, a task and progress topic
 within the pool's bounds. The key topics keep their records forever. An ended

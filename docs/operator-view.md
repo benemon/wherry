@@ -24,7 +24,7 @@ wherry operator view --dir /srv/wherry/operator
 ```
 
 The command reads `wherry.operator`, every key topic, advertisements,
-custodian snapshots and progress topics. It then reads every pool's events
+key custodian snapshots and progress topics. It then reads every pool's events
 and every tenant's feed from `--window` ago. The default window is 24 hours.
 It reads bounded batches until each topic reaches the listed end. Standard
 error reports the rebuilt run count and duration. Standard output prints one
@@ -65,8 +65,8 @@ the acting hosts and receivers decide who may write at that time. A removed
 receiver's completed run remains. A still-credentialed receiver's status from
 a closed interval also remains. The view shows each such signed fact with its
 `signer`. The signer comes from the verified key owner in the configuration.
-It never comes from record text, so a wrap the custodian signed naming another
-receiver is labelled with the custodian. Operator, progress and trace records
+It never comes from record text, so a wrap the key custodian signed naming another
+receiver is labelled with the key custodian. Operator, progress and trace records
 are unsigned and authenticated by their topic. A held run therefore carries
 the progress topic as `source` and carries no signer.
 
@@ -338,7 +338,7 @@ to the present, as a drag to the end does. Receiver status and health, capacity 
 no history, so they show the present, dimmed and described as `current`. A run between its admission and its end shows
 as `task_state_working`: its stage changes are not replayed. When a cap that
 drops runs cut the window short, the band before the oldest kept run
-is marked incomplete; a topic that predates the window marks the whole band.
+is marked incomplete; a topic marked `start expired` marks the whole band.
 
 Every other screen is a drawer beside the map.
 
@@ -369,7 +369,7 @@ shown, and Runs as replayed to it unless the run list was cut; the other rows ha
 | Loaded | When the view finished reading its history from Kafka. |
 | Runs | The runs in the window, and how many the page lists when the list was cut to fit the response. |
 | Records waiting | Records held for a key or for their run to appear, each for up to 10 minutes. |
-| Unreadable, Refused, Mismatched, Expired or Retracted records; Refused transcript chunks; Retracted transcript indexes | Records not applied, by reason, when any were. |
+| Unreadable, Refused, Mismatched, Expired or Retracted records; Refused transcript chunks; Retracted transcript indexes; Invalid tasks | Records not applied, by reason, when any were. |
 | Runs dropped, Run histories trimmed, Progress notes dropped, Digests dropped, Waiting records dropped, Topics not followed, Oversized records, Responses cut, Updates cut, Sessions dropped, Transcripts cut, Traces cut, Reads turned away, Cached reads dropped | A [bound](#bounds) reached, with how often, when it was. |
 | Errors | Errors since the view started, counted to 10; the view's log has each one. |
 

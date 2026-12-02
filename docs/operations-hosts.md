@@ -404,10 +404,11 @@ With `--git`, the agent returns its commits as `changes.bundle`, or as
 `changes.patch` with `--git-changes patch`, which `result` writes like any
 output, and the parent applies them with its own credentials;
 `--git-changes none` asks for neither. A run that commits nothing returns no
-changes file and completes all the same:
+changes file and completes all the same. `result` prints the next step under
+its OUTPUT table on standard output:
 
 ```
-apply with: git am /home/me/.local/state/wherry/runs/run-.../outputs/changes.patch
+  next: git am /home/me/.local/state/wherry/runs/run-.../outputs/changes.patch
 ```
 
 On a pool with storage, a bundle over the pool's output limit returns
@@ -416,20 +417,20 @@ through the pool's bucket by itself.
 For a run submitted with `--git .`, `result`, and `submit --wait`, fetch the
 bundle into the repository `submit` read, as the branch `wherry/<run>`,
 leaving the working tree, the index and `HEAD` as they are, and print the
-next step:
+next step under the OUTPUT table:
 
 ```
-fetched into wherry/run-...: git merge wherry/run-...
+  next: git merge wherry/run-...
 ```
 
 Review the branch, merge it, and delete it. The branch is never moved: a
-`wherry/<run>` at another commit is left, with
-`not fetched (exists); fetch with: git fetch <path> HEAD`, and so is a
+`wherry/<run>` at another commit is left, with `not_fetched: exists` and
+`next: git fetch <path> HEAD`, and so is a
 repository that is gone or a bundle git refuses, each with its reason, while
 the bundle stays at its output path
 ([`result`](commands.md#wherry-host-result-run-id)). The fetch runs in the
 foreground of `result`, indexing the bundle with its object checks, for up
-to 10 minutes, `not fetched (timeout)` past them; a refused fetch may leave
+to 10 minutes, `not_fetched: timeout` past them; a refused fetch may leave
 unreferenced objects in `.git/objects`, which `git gc` removes. The MCP
 `result` tool and `submit` with `wait` report the same in `fetched_ref` and
 `not_fetched`.

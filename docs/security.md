@@ -23,10 +23,11 @@ the agent's credentials or of another task credential. Only the agent's run
 can read its credentials, and the platform's boundary enforces it, as each
 [plugin](plugins.md)'s README states.
 
-`wherry host receivers` prints each of an agent's credentials on its own line,
-with its name, its target and whether this host has a source for it, such as
-`credential=github-token target=env:GH_TOKEN status=missing optional=true`.
-It runs no `command` source: one shows `status=unchecked`.
+`wherry host init` prints a row for each of an agent's credentials, with its
+name, its target, its source and its STATUS, such as `missing` when this host
+has no source for it. `wherry host receivers --format json` gives the same in
+each profile's `credentials`, with `optional` set for an optional one.
+Neither runs a `command` source: one shows the status `unchecked`.
 
 A host takes each credential of the placed agent from the first source it
 has: the source its [client configuration](configuration-host.md#client-configuration)
@@ -286,8 +287,8 @@ pool whose terms list the agent's credentials.
        command: [vault, print, token]
    ```
 
-2. Run `wherry host receivers` and check that the agent lists no required
-   credential as `missing`.
+2. Run `wherry host receivers --format json` and check that the agent lists no
+   required credential with the status `missing`.
 
 3. Submit the task. Give each task credential its target with
    `--credential <name>:file=<file>` or `--credential <name>:env=<variable>`, and name
@@ -358,8 +359,8 @@ per-workspace keys.
    submits run. A host keeps it from the pool's runs by removing its source
    and unsetting its variable. Leaving it out of a task does not withhold it.
 
-5. On each host, run `wherry host receivers` and check that the line for
-   `credential=acme-agents-anthropic-api-key` does not read `status=missing`.
+5. On each host, run `wherry host receivers --format json` and check that the
+   credential `acme-agents-anthropic-api-key` does not have the status `missing`.
 
 ### Rotate a pool's credential
 
