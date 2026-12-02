@@ -125,7 +125,7 @@ func writeReceivers(stdout, stderr io.Writer, output receiversOutput) error {
 		rows = append(rows, []string{receiver.ReceiverID, receiver.Pool, receiver.Status, strconv.FormatInt(receiver.InFlight, 10),
 			strconv.FormatInt(receiver.Capacity, 10), fmt.Sprintf("%d/%d", ready, len(receiver.Profiles)), age, cellList(agents), receiver.Gated})
 	}
-	return writeTable(stdout, stderr, "receivers", []string{"receiver", "pool", "status", "in_flight", "capacity", "ready", "age", "agents", "gated"}, rows)
+	return writeTable(stdout, stderr, "receivers", []string{"receiver", "pool", "status", "in_flight", "capacity", "ready", "last_advertised", "agents", "gated"}, rows)
 }
 
 // writeSubmitted prints submit's action line, and on stderr the hidden entries its directory inputs skipped and the

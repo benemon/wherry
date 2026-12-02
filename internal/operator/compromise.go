@@ -107,7 +107,7 @@ func awaitSnapshot(ctx context.Context, reader *Reader, state State, pool string
 		}
 		if time.Since(reported) >= snapshotProgress {
 			reported = time.Now()
-			fmt.Fprintf(progress, "waiting: custodian, up to %s\n", time.Until(deadline).Truncate(time.Second))
+			fmt.Fprintf(progress, "waiting: key custodian, up to %s\n", time.Until(deadline).Truncate(time.Second))
 		}
 		select {
 		case <-ctx.Done():

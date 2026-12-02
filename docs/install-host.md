@@ -181,14 +181,14 @@ wherry host receivers
 ```
 
 ```text
-RECEIVER  POOL         STATUS  IN_FLIGHT  CAPACITY  READY  AGE  AGENTS       GATED
-nomad-1   acme-agents  live    0          1         1/1    4s   claude-code  -
+RECEIVER  POOL         STATUS  IN_FLIGHT  CAPACITY  READY  LAST_ADVERTISED  AGENTS       GATED
+nomad-1   acme-agents  live    0          1         1/1    4s               claude-code  -
 ```
 
 This output is the Nomad receiver's.
 The receiver name follows your receiver page.
 READY counts the profiles the receiver's live advertisement offers, of all its profiles.
-AGE is the advertisement's age.
+LAST_ADVERTISED is the age of the latest advertisement.
 `wherry host receivers --format json` adds each profile's plugin, labels and models, and each credential with its target
 and status.
 `ready` means this host has a value for the credential.

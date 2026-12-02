@@ -230,7 +230,7 @@ func TestRotateKeyReportListsRetainedTasksUnderSuspectKeys(t *testing.T) {
 		if result.err != nil {
 			t.Fatal(result.err)
 		}
-		if !strings.HasPrefix(waiting.String(), "waiting: custodian, up to ") {
+		if !strings.HasPrefix(waiting.String(), "waiting: key custodian, up to ") {
 			t.Fatalf("progress %q", waiting.String())
 		}
 		return result.report

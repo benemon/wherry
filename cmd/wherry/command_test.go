@@ -472,7 +472,7 @@ func TestReceiversJSONOutputShape(t *testing.T) {
 	if err := runReceivers(b.ctx, b.client, nil, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if header := strings.Fields(strings.Split(stdout.String(), "\n")[0]); !slices.Equal(header, []string{"RECEIVER", "POOL", "STATUS", "IN_FLIGHT", "CAPACITY", "READY", "AGE", "AGENTS", "GATED"}) {
+	if header := strings.Fields(strings.Split(stdout.String(), "\n")[0]); !slices.Equal(header, []string{"RECEIVER", "POOL", "STATUS", "IN_FLIGHT", "CAPACITY", "READY", "LAST_ADVERTISED", "AGENTS", "GATED"}) {
 		t.Fatalf("receivers header %q", header)
 	}
 	if row := tableRow(stdout.String(), "receiver-a"); len(row) != 9 || !slices.Equal(row[:6], []string{"receiver-a", "pool-a", "live", "0", "1", "1/1"}) || !slices.Equal(row[7:], []string{"claude", "-"}) {

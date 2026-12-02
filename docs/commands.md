@@ -1033,7 +1033,7 @@ snapshot with `suspended_for` set to the record's `wherry.operator` offset,
 before it decides any request. The command returns once the key custodian
 has acknowledged: it waits up to 5 minutes for a snapshot whose
 `suspended_for` is at or above its record's offset, writing
-`waiting: custodian, up to <duration>` to standard error every 10 seconds,
+`waiting: key custodian, up to <duration>` to standard error every 10 seconds,
 `<duration>` being the time left of the 5 minutes, then prints
 `pool=<pool> suspended`. After that no new start opens. With no
 acknowledgement it fails with
@@ -1085,7 +1085,7 @@ times do not decide it. Hosts encrypt to the new key once they read that
 snapshot.
 
 The command waits up to 5 minutes for a snapshot whose `rotated_for` is at
-or above its record's offset, writing `waiting: custodian, up to <duration>`
+or above its record's offset, writing `waiting: key custodian, up to <duration>`
 to standard error every 10 seconds, `<duration>` being the time left of the 5
 minutes. With none, it fails with
 `pool <pool>'s key custodian published no snapshot rotated for the rotate-key request at wherry.operator offset <offset> within 5m0s; the request stands`.
@@ -1915,9 +1915,9 @@ Lists the receivers of every pool the tenant is entitled to, sorted by pool
 and receiver, one row each:
 
 ```
-RECEIVER  POOL         STATUS  IN_FLIGHT  CAPACITY  READY  AGE  AGENTS        GATED
-r1        acme-agents  live    1          4         2/2    5s   claude,codex  -
-r2        acme-agents  live    0          2         1/1    9s   claude        suspended
+RECEIVER  POOL         STATUS  IN_FLIGHT  CAPACITY  READY  LAST_ADVERTISED  AGENTS        GATED
+r1        acme-agents  live    1          4         2/2    5s               claude,codex  -
+r2        acme-agents  live    0          2         1/1    9s               claude        suspended
 ```
 
 | Column | Content |
@@ -1926,7 +1926,7 @@ r2        acme-agents  live    0          2         1/1    9s   claude        su
 | STATUS | `live` when the latest advertisement is dated within 120 seconds of now, either side, `stale` otherwise, `silent` when there is none, and `ended` after the receiver's membership end |
 | IN_FLIGHT, CAPACITY | the runs the receiver holds and the tasks it claims at once, totals over its profiles from its latest advertisement |
 | READY | the profiles its live advertisement offers, of all its profiles |
-| AGE | the latest advertisement's age; `-` with none |
+| LAST_ADVERTISED | the latest advertisement's age; `-` with none |
 | AGENTS | its profiles' agents, comma-separated |
 | GATED | for a live receiver, why its latest advertisement says it claimed no task, as the wire gives it: the first of `suspended`, `no_ready_offer`, `pending_run` and `draining` that held, as under [why a run waits](#why-a-run-waits); `-` while it claims or when not live |
 

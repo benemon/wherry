@@ -40,7 +40,7 @@ alert on the platform's series it lists follows this runbook.
 Confirm it:
 
 1. Run `wherry host receivers`. The receiver's `STATUS` is `stale` or `silent`,
-   or `ended` after a revocation, and `AGE` shows the age of its
+   or `ended` after a revocation, and `LAST_ADVERTISED` shows the age of its
    latest advertisement.
 2. Read the receiver's log.
    - `waiting for configuration` repeats while `wherry.operator` holds no
