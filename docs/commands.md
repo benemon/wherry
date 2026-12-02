@@ -42,7 +42,8 @@ long form, `--name`, and the operator's resources are flags
   `-l, --selector`, `-a, --agent` and `-m, --model`. Every other flag is long
   only; `-h` is help.
 - `-F, --format json|yaml` prints a command's result as one JSON object, or
-  the same object as YAML, on standard output. Any other value exits with
+  the same object as YAML, on standard output. Each command lists the
+  object's members in a table. Any other value exits with
   status 2. Under `--format`, a failed command prints its error on standard
   error as an object, `{"error": "<text>"}` with `next` when the text
   form gives it. The command keeps its exit status. An error in the flags
@@ -56,8 +57,8 @@ long form, `--name`, and the operator's resources are flags
   ([paths](configuration-host.md#client-configuration)).
   A leading `~/` is expanded.
 - A command's flags may come before or after its `<run-id>`.
-- A failed command prints `Error: <error>` on standard error and exits
-  with status 1. `result`, and `submit --wait`, have their own [exit codes](#exit-codes).
+- A failed command exits with status 1. `result`, and `submit --wait`, have
+  their own [exit codes](#exit-codes).
 - Durations use Go syntax, such as `90s`, `45m` or `720h`, and must be
   positive. [`remove`](#wherry-operator-remove) gives the rules for
   `--timeout`.
@@ -73,6 +74,54 @@ long form, `--name`, and the operator's resources are flags
   markers they printed. A host maps a marker with the run's redaction key
   in `state_dir`, and prints a marker as it is when the run's record holds
   no 32-byte key.
+
+### Output
+
+Without `--format`, a command prints its result in these forms:
+
+| Form | Stream | Shape |
+| --- | --- | --- |
+| action line | standard output | the object's identity as `key=value` pairs, then the verb, such as `created` |
+| result line | standard output | `<key>: <value>` under an action line, indented two spaces |
+| `next:`, `alt:` | as the line they follow | `next: <command>`, a command to run next, or `alt: <command>`, one to run instead, indented two spaces under an action line, `Warning:` or `Error:`; `(on the <where>)` follows a command that runs elsewhere |
+| `Warning:` | standard error | `Warning: <fact>`; the command goes on |
+| `Error:` | standard error | `Error: <error>`; the command exits non-zero |
+| Key/Value | standard output | rows under `Key` and `Value` headers and their rule; a multi-line value is the last row |
+| table | standard output | rows under upper-case headers in aligned columns, `-` for an empty cell and a list in a cell comma-separated; with no rows, nothing on standard output and `No <kinds>`, such as `No receivers`, on standard error |
+
+An action line with a result line and a `next:` line:
+
+```text
+tenant=ben host=work created
+  bundle: bundles/hosts/ben/work.bundle
+  next: wherry host init work.bundle (on the host)
+```
+
+A warning with a `next:` line:
+
+```text
+Warning: no custodian yet
+  next: wherry operator approve r1
+```
+
+A Key/Value block:
+
+```text
+Key      Value
+---      -----
+run      run-a
+state    task_state_working
+message  line one
+line two
+```
+
+A table:
+
+```text
+TENANT  POOLS        HOSTS
+ben     acme-agents  mbp,work
+carol   -            -
+```
 
 ### Names
 
@@ -320,8 +369,13 @@ principal=wherry.operator created
   password_file: <dir>/operator.password
 ```
 
-With `--format json` the fields are `principal`, `password_file` and
-`action`.
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `principal` | string | `wherry.operator` |
+| `password_file` | string | the password file's path |
+| `action` | string | `created` or `configured` |
 
 Running `init` again rotates `wherry.operator`'s password: Kafka holds one
 SCRAM credential per user and mechanism, so commands still running with the old password
@@ -399,12 +453,13 @@ Warning: tenant=<tenant> host=<host> is on its enrolment password
   next: wherry operator list requests
 ```
 
-With neither, it prints `check: ok`. With `--format json` the fields are
-`ok`, `credentials` and `leftovers`. `ok` is false only when a host has a
-credential problem. `credentials` holds one `{tenant, host, credential}` per
-such host, `credential` being `none` or `enrolment`. `leftovers` holds one
-`{topic, tenant, host, receiver, pool, offsets, holds_keys}` per topic, an
-owner field omitted when it has none.
+With neither, it prints `check: ok`. `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `ok` | boolean | false only when a host has a credential problem |
+| `credentials` | array of objects | one `{tenant, host, credential}` per host with a credential problem, `credential` being `none` or `enrolment` |
+| `leftovers` | array of objects | one `{topic, tenant, host, receiver, pool, offsets, holds_keys}` per topic, an owner member omitted when it has none, `offsets` an integer and `holds_keys` a boolean |
 
 The topics are, in this order: an ended tenant's `wherry.tenant.<tenant>`,
 `wherry.tenant.<tenant>.transcript`, `wherry.traces.<tenant>` and each of its
@@ -452,8 +507,7 @@ wherry operator list requests
 ```
 
 Lists what `wherry.operator` records, as a table in deterministic name
-order, and changes nothing. A list with no rows prints nothing on standard
-output and `No <kinds>`, such as `No receivers`, on standard error. `list
+order, and changes nothing. `list
 tenants` prints each live tenant with the pools it is entitled to and its live
 hosts, a list in a cell comma-separated:
 
@@ -470,9 +524,15 @@ receivers` prints each live receiver and its pool. A host or
 receiver is live until its removal starts: revoking and ended ones are
 omitted from every form, as are ended tenants.
 
-With `--format json` each form is one object keyed by its plural, an empty
-list as `[]`: `{"tenants": [{tenant, pools, hosts}]}`, `{"hosts": [{tenant,
-host}]}`, `{"pools": [{pool}]}` and `{"receivers": [{receiver, pool}]}`.
+`--format json` prints each form as one object keyed by its plural, an empty
+list as `[]`:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenants` | array of objects | `list tenants`: one `{tenant, pools, hosts}` per tenant, `pools` and `hosts` arrays of strings |
+| `hosts` | array of objects | `list hosts`: one `{tenant, host}` per host |
+| `pools` | array of objects | `list pools`: one `{pool}` per pool |
+| `receivers` | array of objects | `list receivers`: one `{receiver, pool}` per receiver |
 
 `list requests` reads `wherry.requests` as well, and prints one row per
 [credential request](#wherry-operator-approve) it holds, sorted by tenant,
@@ -504,10 +564,14 @@ their signature does not verify against the current key of the host they
 name, or they name another host than the one that signed them; such a record
 has no request to be listed under. The warnings for live hosts with no
 credential ID or on their enrolment password follow, as
-[`operator check`](#wherry-operator-check) prints them. With `--format json`
-the fields are `requests`, one `{request, tenant, host, kind, state}` each,
-`bad_signature`, the count, and `credentials`, as `check` gives them. `list
-requests` takes no lock and changes nothing.
+[`operator check`](#wherry-operator-check) prints them. `list requests` takes
+no lock and changes nothing. `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `requests` | array of objects | one `{request, tenant, host, kind, state}` per request |
+| `bad_signature` | integer | the records dropped for a bad signature |
+| `credentials` | array of objects | as [`check`](#wherry-operator-check) gives them |
 
 ### `wherry operator show`
 
@@ -669,8 +733,14 @@ pool=acme-agents created
   file: pools/acme-agents.yaml
 ```
 
-With `--format json` the fields are `pool`, `action`, `file` (omitted unless
-the guided path wrote it) and `dry_run`.
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `pool` | string | the pool |
+| `action` | string | `created`, `configured` or `unchanged` |
+| `file` | string | the file the guided path wrote; omitted otherwise |
+| `dry_run` | boolean | true with `--dry-run` |
 
 With `--dry-run`, it makes the same checks, among them the stranded
 receivers, the lock duration ceiling, the record limit and the partitions of
@@ -804,10 +874,17 @@ bundle, `restart: true` and the install guide. It reads only the file's
 `name` and `broker`, does not change the receiver's configuration record, and
 takes no `--dry-run`.
 
-With `--format json` the fields are `receiver`, `action`
-(`created|configured|unchanged|reissued`), `bundle` (omitted when none was
-written), `restart`, `doc`, `local_config` and `local_config_state` (omitted
-with `--force`).
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `receiver` | string | the receiver |
+| `action` | string | `created`, `configured`, `unchanged` or `reissued` |
+| `bundle` | string | the bundle written; omitted when none was |
+| `restart` | boolean | true when the receiver must restart on the bundle |
+| `doc` | string | the receiver page for its platform |
+| `local_config` | string | the receiver's local configuration file; omitted with `--force` |
+| `local_config_state` | string | the local configuration's state; omitted with `--force` |
 
 ### `wherry operator add`
 
@@ -822,7 +899,14 @@ added twice, so `add` does not take `--pool`.
 
 #### `add --tenant <tenant>`
 
-Records a new tenant and creates its feed and transcript topics at 2 MiB per record batch and its trace topic `wherry.traces.<tenant>` at 1 MiB ([Tracing](tracing.md#topics-and-grants)), and prints `tenant=<tenant> created`; `--format json` gives `tenant` and `action`. Refuses a tenant that exists or has ended, with `tenant=<tenant> exists` or `tenant=<tenant> ended`: a tenant name can never return.
+Records a new tenant and creates its feed and transcript topics at 2 MiB per record batch and its trace topic `wherry.traces.<tenant>` at 1 MiB ([Tracing](tracing.md#topics-and-grants)), and prints `tenant=<tenant> created`. Refuses a tenant that exists or has ended, with `tenant=<tenant> exists` or `tenant=<tenant> ended`: a tenant name can never return.
+
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `action` | string | `created` |
 
 #### `add --tenant <tenant> --host <host>`
 
@@ -867,8 +951,15 @@ next:
       where: host
 ```
 
-`bundle` is the path under `--dir` when given; a `next` entry's `where` is omitted for a
-command that runs where `add` does. A host that exists is refused with
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `host` | string | the host |
+| `action` | string | `created` |
+| `bundle` | string | the bundle's path, under `--dir` when given |
+| `next` | array of objects | `{command, where}`: `wherry host init <bundle>`, `where` omitted for a command that runs where `add` does |
+
+A host that exists is refused with
 `tenant=<tenant> host=<host> exists` and
 `next: wherry operator revoke --tenant <tenant> --host <host>`, which under
 `--format` is the error object on standard error.
@@ -904,8 +995,12 @@ removing a tenant with hosts takes time. Record appends and final convergences a
 hosts' revocation steps 2-5 run in parallel. Re-run after failure to continue, including on a
 revoking host. On an ended tenant, converges and retries bundle directory removal. Refuses an absent
 tenant. Removal revokes access; retained data and receiver grants remain. There is no `--timeout`
-option on tenant removal. It prints `tenant=<tenant> removed`; `--format json` gives `tenant` and
-`action`.
+option on tenant removal. It prints `tenant=<tenant> removed`. `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `action` | string | `removed` |
 
 Tenant command states:
 
@@ -949,10 +1044,15 @@ receiver=r1 removed
 `remove --host` prints the same, its action line
 `tenant=<tenant> host=<host> removed`. A rerun once the membership has ended prints
 `[6/6] membership ended (done)`. It stops at the first incomplete step and
-fails with that step, `Error: [<n>/6] <name>: <cause>`. With `--format json`
-the fields are the identity (`tenant` and `host`, or `receiver`), `action`
-and `steps`, one `{step, name, complete, until}` per step, `until` only on
-step 5; the progress lines still print on standard error.
+fails with that step, `Error: [<n>/6] <name>: <cause>`. Under `--format`
+the progress lines still print on standard error. `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant`, `host` | string | the host's identity; omitted for a receiver |
+| `receiver` | string | the receiver; omitted for a host |
+| `action` | string | `removed` |
+| `steps` | array of objects | one `{step, name, complete, until}` per step, `step` an integer, `complete` a boolean and `until` the end of step 5's wait, on step 5 only |
 
 Once the revocation is complete, it deletes the receiver's bundle,
 `bundles/receivers/<receiver>.bundle`: its principal can never log in again.
@@ -978,11 +1078,17 @@ records anything.
 wherry operator allow --tenant <tenant> --pool <pool>
 ```
 
-Entitles an existing live tenant to an existing pool and grants the tenant's hosts and the pool's receivers their ACLs, printing `tenant=<tenant> pool=<pool> allowed`. An ended entitlement can be added again. A live entitlement converges, applies quotas and prints `unchanged` in place of `allowed`, with exit status zero. `--format json` gives `tenant`, `pool` and `action`. It refuses when the pool's records do not fit the
+Entitles an existing live tenant to an existing pool and grants the tenant's hosts and the pool's receivers their ACLs, printing `tenant=<tenant> pool=<pool> allowed`. An ended entitlement can be added again. A live entitlement converges, applies quotas and prints `unchanged` in place of `allowed`, with exit status zero. It refuses when the pool's records do not fit the
 [record limit](configuration-operator.md#record-limit) with the tenant's feed and
 transcript topic counted, or when the `retention.ms` of either is below the
 pool's `start_by_limit` plus six hours, and records nothing. It applies
-each host's [quotas](configuration-operator.md#quotas).
+each host's [quotas](configuration-operator.md#quotas). `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `pool` | string | the pool |
+| `action` | string | `allowed` or `unchanged` |
 
 ### `wherry operator deny`
 
@@ -994,8 +1100,14 @@ Ends the entitlement immediately and converges access grants. Recomputes each li
 quotas across its remaining pools, deleting quotas when none remain, and prints
 `tenant=<tenant> pool=<pool> denied`. An absent or ended entitlement
 converges and applies quotas again, prints `unchanged` in place of `denied`, and exits zero.
-`--format json` gives `tenant`, `pool` and `action`. Both pool commands
-refuse absent tenants (use `add --tenant`) and ended tenants.
+Both pool commands
+refuse absent tenants (use `add --tenant`) and ended tenants. `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `pool` | string | the pool |
+| `action` | string | `denied` or `unchanged` |
 
 ### `wherry operator suspend`
 
@@ -1039,9 +1151,15 @@ acknowledgement it fails with
 `pool <pool>'s suspend record is written at wherry.operator offset <offset>, but its key custodian did not acknowledge it within 5m0s; it is not yet in effect`.
 When the pool has no snapshot it returns at once, printing
 `pool=<pool> suspended` and then `Warning: no custodian yet` on standard
-error: nothing opens until a custodian reads the record. `--format json`
-gives `pool`, `action` and `warnings`, the warning's text.
+error: nothing opens until a custodian reads the record.
 A custodian whose advertisement has gone stale is still awaited, since it can still open requests.
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `pool` | string | the pool |
+| `action` | string | `suspended`, or `resumed` for [`resume`](#wherry-operator-resume) |
+| `warnings` | array of strings | each warning's text, `[]` with none |
 
 ### `wherry operator resume`
 
@@ -1055,7 +1173,8 @@ from the pool again at their next refresh of `wherry.operator`. The key
 custodian serves first starts from the pass that acknowledges the record
 with `resumed_for` in its snapshot, and the command waits for that
 acknowledgement as `suspend` does, printing `pool=<pool> resumed`, with
-`Warning: no custodian yet` when the pool has none.
+`Warning: no custodian yet` when the pool has none. `--format json` prints
+what `suspend` does.
 
 ### `wherry operator rotate`
 
@@ -1117,9 +1236,17 @@ run-a  acme    k1      a,b          2026-10-30T10:02:00Z
 the scan, and is left out when they retain none; with no task listed the
 table is `No tasks` on standard error. It ends with
 `Warning: tasks deleted by retention are not listed` on standard error.
-With `--format json` the fields are `pool`, `action`, `suspect_keys`,
-`oldest_task` and `oldest_task_age` (omitted with none), `tasks`, one `{run,
-tenant, key_id, credentials, appended}` each, and `warnings`.
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `pool` | string | the pool |
+| `action` | string | `rotated` |
+| `suspect_keys` | array of strings | the suspect key IDs |
+| `oldest_task` | string | the append time of the oldest task retained; omitted with none |
+| `oldest_task_age` | string | its age; omitted with none |
+| `tasks` | array of objects | one `{run, tenant, key_id, credentials, appended}` per task, `credentials` an array of strings |
+| `warnings` | array of strings | each warning's text |
 
 The credential names are the task's own credentials and every credential
 any terms record of the pool on `wherry.operator` gives the task's agent,
@@ -1135,8 +1262,7 @@ host with the broker in `operator.yaml` and the tenant's S3 key pair as
 rotated pair so reaches the host without a new password. It prints
 `tenant=<tenant> host=<host> refreshed` with `bundle: <bundle>` and
 `next: wherry host init <file> (on the host)` when the bundle changed, or
-`unchanged` with the bundle alone; `--format json` gives `tenant`, `host`,
-`bundle`, `action` and `next`. A rerun
+`unchanged` with the bundle alone. A rerun
 changes nothing, so a refresh interrupted between a tenant's hosts is run
 again for each of them. Hand the refreshed bundle to the host as the first
 was. Its user runs `wherry host init <bundle>`, which replaces the host's
@@ -1146,7 +1272,15 @@ bundle, or a kept one carrying the CA earlier operators wrote, naming
 `revoke --tenant <tenant> --host <host>`, which reissues the host with a new
 password; and a bundle that is another principal's. It takes no lock: do not
 run it beside a `revoke` of the same host, whose new bundle it can replace with
-the one it read.
+the one it read. `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `host` | string | the host |
+| `bundle` | string | the bundle's path |
+| `action` | string | `refreshed` or `unchanged` |
+| `next` | array of objects | `{command, where}`: `wherry host init <bundle>` on the host; omitted when unchanged |
 
 ### `wherry operator approve`
 
@@ -1196,10 +1330,16 @@ failed:
 request=3f9c0a1e7b5d4c2a9e8f6b1d0c7a5e3f tenant=acme host=mbp approved
 ```
 
-With `--format json` it prints `{"requests": [...]}`, each
-`{request, tenant, host, action}` with `action` `approved` or `expired`, or
-`{request, error, next, alt}` for a failure; a failure still exits non-zero
-with the list on standard output.
+A failure still exits non-zero, with the list on standard output.
+`--format json` prints `requests`, an array with one object per request:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `request` | string | the request's ID |
+| `tenant`, `host` | string | the host that sent it |
+| `action` | string | `approved` or `expired`; omitted for a failure |
+| `error` | string | the failure; omitted otherwise |
+| `next`, `alt` | array of objects | `{command}` for a failure, as its `next:` and `alt:` lines give them |
 
 A request whose credential ID is no longer the host's is `stale` and is never
 approved; the host files a new one. `approve <id>` of a request that is not
@@ -1233,12 +1373,17 @@ says what to do after each.
 wherry operator reject <id>
 ```
 
-Records the request with that ID rejected, prints `request=<id> rejected`
-(`--format json`: `request` and `action`), and deletes
+Records the request with that ID rejected, prints `request=<id> rejected`, and deletes
 decided requests as `approve` does. It holds the
 [operator lock](operations-operator.md#concurrent-operator-commands). It
 refuses an approval that has begun with `approval of <id> has begun; run
 approve to finish it`, and does nothing for an ID two hosts' requests share.
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `request` | string | the request's ID |
+| `action` | string | `rejected` |
 
 ### `wherry operator revoke`
 
@@ -1280,8 +1425,16 @@ tenant=<tenant> host=<host> revoked
 
 and on standard error
 `Warning: a session opened with the old password can last up to <duration> more`.
-`--format json` gives `tenant`, `host`, `bundle`, `action`, `next` and
-`warnings`.
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `host` | string | the host |
+| `bundle` | string | the bundle's path |
+| `action` | string | `revoked` |
+| `next` | array of objects | `{command, where}`: `wherry host init <bundle>` on the host |
+| `warnings` | array of strings | each warning's text |
 
 The host is offline until its user runs `wherry host init` with the new
 bundle, which files a credential request at once. A refused login at step 5
@@ -1320,7 +1473,14 @@ tenant=acme recorded
   next: wherry operator rotate --tenant acme --host laptop --storage
 ```
 
-`--format json` gives `tenant`, `storage`, `action` and `next`, one per host.
+`--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `tenant` | string | the tenant |
+| `storage` | string | the file holding the pair |
+| `action` | string | `recorded` |
+| `next` | array of objects | `{command}`: `wherry operator rotate --tenant <tenant> --host <host> --storage`, one per live host |
 
 On a terminal it asks for the access key, then the secret key, each with a
 masked input that prints nothing back and no answer line, as `operator init`
@@ -1486,8 +1646,8 @@ key_id=<new key id> rotated
   old_key_id: <old key id>
 ```
 
-With `--format json` it prints `{"key_id": "<new key id>", "old_key_id": "<old key id>", "action": "rotated"}`.
-Its fields may change in any release. The procedure is stop, rotate, start:
+`--format json` prints the members `host rotate --key` prints
+([`host rotate`](#wherry-host-rotate)). Its fields may change in any release. The procedure is stop, rotate, start:
 [Rotate a receiver key](operations-receivers.md#rotate-a-receiver-key).
 
 ### Plugins
@@ -1795,16 +1955,17 @@ Warning: tenant=tenant-a entitled to no pool
   next: wherry host init
 ```
 
-`--format json` prints the result as one object, its shape unstable until
-the [stability line](#conventions) lists it:
+`--format json` prints:
 
-| Member | Content |
-| --- | --- |
-| `key_id`, `key_action` | the host key's ID, and `registered` |
-| `config` | the configuration's path |
-| `request`, `request_action` | the credential request's ID, and `sent`; omitted without a new enrolment |
-| `pools` | `{pool, agent, ready, credentials, doc}` per entitled agent, `credentials` as [`host receivers`](#wherry-host-receivers) lists them and `doc` the `doc:` link, omitted when there is none |
-| `missing` | `{kind, name}` per Git host (`git_host`) and pool storage (`storage`) without a source |
+| Member | Type | Description |
+| --- | --- | --- |
+| `key_id` | string | the host key's ID |
+| `key_action` | string | `registered` |
+| `config` | string | the configuration's path |
+| `request` | string | the credential request's ID; omitted without a new enrolment |
+| `request_action` | string | `sent`; omitted without a new enrolment |
+| `pools` | array of objects | one `{pool, agent, ready, credentials, doc}` per entitled agent, `ready` a boolean, `credentials` as [`host receivers`](#wherry-host-receivers) lists them and `doc` the `doc:` link, omitted when there is none |
+| `missing` | array of objects | one `{kind, name}` per Git host (`git_host`) and pool storage (`storage`) without a source |
 
 ### `wherry host rotate`
 
@@ -1836,7 +1997,13 @@ Replaces the host key with a new one:
      old_key_id: <old key id>
    ```
 
-   `--format json` prints `{"key_id", "old_key_id", "action": "rotated"}`.
+   `--format json` prints:
+
+   | Member | Type | Description |
+   | --- | --- | --- |
+   | `key_id` | string | the new key's ID |
+   | `old_key_id` | string | the old key's ID |
+   | `action` | string | `rotated` |
 
 Stop every other wherry process of the host first, such as the MCP server
 and any `wherry result`; they hold the old key.
@@ -1859,9 +2026,15 @@ password never leaves the host: the request carries the salt and the salted
 password, which the operator [approves](#wherry-operator-approve). While the
 request is pending, `host rotate --scram` sends the same request again,
 signed again when the host key has changed, and prints
-`request=<id> resent`. `--format json` prints `{"request", "action", "resent"}`.
-`action` is `sent`, or the state the rotation found instead, as the lines
-below name it. `resent` is true for a request sent again. A host with no credential ID recorded, one enrolled
+`request=<id> resent`. `--format json` prints:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `request` | string | the request's ID |
+| `action` | string | `sent`, or the state the rotation found instead, as the lines below name it |
+| `resent` | boolean | true for a request sent again |
+
+A host with no credential ID recorded, one enrolled
 before host credential rotation, is refused with `no credential ID is recorded
 for this host; ask the operator to revoke and re-enrol it`.
 
@@ -1930,16 +2103,16 @@ A receiver with GATED set claims no task even when its profiles are ready
 and below `replicas`. With none, `No receivers` prints on standard error.
 
 `--format json` prints the [MCP `receivers` tool](mcp.md)'s result,
-`{"receivers": [...]}`, one object per receiver:
+`receivers`, an array with one object per receiver:
 
-| Member | Content |
-| --- | --- |
-| `receiver`, `pool` | strings |
-| `profiles` | `{name, plugin, agent, inline_limit, models, default_model, credentials, labels, ready, replicas, in_flight}`, `credentials` holding `{name, env, file, description, optional, configured, source, variable, status}`, `env` or `file` the target, `source` `file`, `env` or `command` from the configuration or `variable` for the credential's own catalog variable, `variable` the variable an `env` or `variable` source reads, and `status` `ready`, `unchecked`, `unset` or `missing`; `replicas` and `in_flight` are 0 for a profile that is not ready; optional values are omitted when unset |
-| `capacity`, `in_flight` | integers from the latest advertisement, totals over the receiver's profiles |
-| `last_advertised` | RFC 3339 time of the latest advertisement; omitted when there is none |
-| `status` | `live`, `stale`, `silent` or `ended` |
-| `gated` | for a live receiver, why its latest advertisement says it claimed no task; omitted while it claims or when not live |
+| Member | Type | Description |
+| --- | --- | --- |
+| `receiver`, `pool` | string | the receiver and its pool |
+| `profiles` | array of objects | `{name, plugin, agent, inline_limit, models, default_model, credentials, labels, ready, replicas, in_flight}`, `credentials` holding `{name, env, file, description, optional, configured, source, variable, status}`, `env` or `file` the target, `source` `file`, `env` or `command` from the configuration or `variable` for the credential's own catalog variable, `variable` the variable an `env` or `variable` source reads, and `status` `ready`, `unchecked`, `unset` or `missing`; `replicas` and `in_flight` are 0 for a profile that is not ready; optional values are omitted when unset |
+| `capacity`, `in_flight` | integer | from the latest advertisement, totals over the receiver's profiles |
+| `last_advertised` | string | RFC 3339 time of the latest advertisement; omitted when there is none |
+| `status` | string | `live`, `stale`, `silent` or `ended` |
+| `gated` | string | for a live receiver, why its latest advertisement says it claimed no task; omitted while it claims or when not live |
 
 A profile's credentials are the agent's in the pool's terms, in the terms'
 order. A credential's `status` is `ready` for a file source or a set
@@ -1973,17 +2146,25 @@ run=<id> submitted
 and `Warning: unsupplied credentials: <name,...>` on standard error when the
 placed agent has optional credentials this host could not resolve, or fails
 with `no matching live receiver` when no live signature satisfies the
-agent, model and selector. `--format json` prints the [MCP `submit`
-tool](mcp.md)'s result: `run`, `pool`, `action` (`submitted`), `next` (the
-`wherry result` command that collects the run), `unsupplied` and
-`skipped_hidden`, each omitted when empty, and with `--wait` `result`, the
-object `result --format json` prints, or `error`, `{code, message}`, when
-the wait failed before the run ended. The agent's credentials come from the sources
+agent, model and selector. The agent's credentials come from the sources
 the [client configuration](configuration-host.md#client-configuration) names,
 else from their [catalog variables](credential-variables.md) in the
 submitting process; each distinct source resolves once per submit, and a
 configured source that fails refuses the task, as does a required
 credential, or a named optional one, with no value.
+
+`--format json` prints the [MCP `submit` tool](mcp.md)'s result:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `run` | string | the run's ID |
+| `pool` | string | the pool the task was placed in |
+| `action` | string | `submitted` |
+| `next` | array of objects | `{command}`: the `wherry result` command that collects the run |
+| `unsupplied` | array of strings | the optional credentials this host could not resolve; omitted when empty |
+| `skipped_hidden` | integer | the hidden entries skipped beneath input directories; omitted when 0 |
+| `result` | object | with `--wait`, the object `result --format json` prints |
+| `error` | object | with `--wait`, `{code, message}` when the wait failed before the run ended |
 
 Before it publishes, it folds the host's key topic and refuses when the host
 key is not the topic's current key, since receivers admit a task only under
@@ -2351,11 +2532,17 @@ run.
 ### `wherry host cancel <run-id>`
 
 Publishes a signed cancel of the run to its pool's events and prints
-`run=<id> cancel requested`; `--format json` prints the [MCP `cancel`
-tool](mcp.md)'s result, `{"run": "<id>", "action": "requested"}`. For a run
+`run=<id> cancel requested`. For a run
 this host resubmitted after it lost its pool key, the cancel goes to the last
 replacement, and `run` names it. A run cancelled after it lost its pool key, before this host resubmitted
-it, is not resubmitted.
+it, is not resubmitted. `--format json` prints the [MCP `cancel`
+tool](mcp.md)'s result:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `run` | string | the run cancelled: the last run of its resubmission chain |
+| `action` | string | `requested` |
+| `skipped` | integer | the run's records that failed verification; omitted when 0 |
 
 A receiver applies the cancel when it holds the run or claims it. Until a
 receiver reports a status of the run, `status` and `result` show
@@ -2603,11 +2790,20 @@ RUN        POOL         MODEL              STATE
 <run>      acme-agents  claude-sonnet-5-5  task_state_working
 ```
 
-`--format json` prints the [MCP `status` tool](mcp.md)'s result,
-`{"runs": [...]}`, with or without `<run-id>`: each run's `run`, `pool`,
-`state` as the enum (`TASK_STATE_WORKING`), `model`, `message` (the status
-message, or the waiting, unclaimed and cancel notes joined by `; `),
-`updated`, `redacted` and `replaced_by`.
+`--format json` prints the [MCP `status` tool](mcp.md)'s result, with or
+without `<run-id>`: `runs`, an array with one object per run, and
+`skipped`, the records that failed verification, omitted when 0. Each run has:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `run` | string | the run's ID |
+| `pool` | string | its pool |
+| `state` | string | the state as the enum, such as `TASK_STATE_WORKING` |
+| `model` | string | the model its placement names; omitted with none |
+| `message` | string | the status message, or the waiting, unclaimed and cancel notes joined by `; `; omitted with none |
+| `updated` | string | RFC 3339 time of the latest status, else of the submission or echo |
+| `redacted` | object | redaction markers in the message, a count per name; omitted with none |
+| `replaced_by` | string | the run that resubmits this one; omitted otherwise |
 
 The list holds the runs in this host's records in `state_dir` and the runs
 a receiver echoed on the tenant feed, which include runs from the tenant's
@@ -2673,9 +2869,15 @@ ATTEMPT  CHUNKS
 
 MESSAGE is the status's message, its lines joined by spaces, `-` when it has
 none, with each redaction marker shown as `wherry status` shows it.
-`--format json` prints the [MCP `events` tool](mcp.md)'s result: `run`,
-`events` (`attempt`, `kind`, `state` as the enum, `receiver`, `time`,
-`message`) and `chunks` (`attempt`, `chunks`).
+`--format json` prints the [MCP `events` tool](mcp.md)'s result:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `run` | string | the run's ID |
+| `events` | array of objects | one `{attempt, kind, state, receiver, time, message}` per status, `attempt` an integer, `state` as the enum and `message` omitted with none |
+| `chunks` | array of objects | one `{attempt, chunks}` per attempt, both integers |
+| `redacted` | object | redaction markers in the messages, a count per name; omitted with none |
+| `skipped` | integer | the records that failed verification; omitted when 0 |
 
 ### `wherry host logs <run-id>`
 
@@ -2752,7 +2954,12 @@ Prints the binary's release as `version=<release>` and its commit as
 git tag, such as `v<version>`. A build from an untagged commit prints a Go
 pseudo-version, and a build without git information prints `(devel)` and an
 empty revision. A build from a working tree with uncommitted changes adds
-`modified=true`. It reads no configuration. With `--format json` it prints
-`{"version": "<release>", "revision": "<commit>", "modified": <bool>}`, with
-`modified` always present. Its fields may change in any release. Scripts that guard on the
-release read the `version=` line.
+`modified=true`. It reads no configuration. Scripts that guard on the
+release read the `version=` line. `--format json` prints, its fields open to
+change in any release:
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `version` | string | the release |
+| `revision` | string | the commit |
+| `modified` | boolean | true for a build with uncommitted changes |
