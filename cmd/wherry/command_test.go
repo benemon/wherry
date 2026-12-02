@@ -1148,10 +1148,10 @@ func TestUsageErrors(t *testing.T) {
 		}, "usage: wherry host rotate --key|--scram [--format json|yaml] [--config-file <file>]"},
 		{"receiver rotate without --key", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "rotate"}, stderr, stderr)
-		}, "usage: wherry receiver rotate --key [--config-file <file>]"},
+		}, "usage: wherry receiver rotate --key [--format json|yaml] [--config-file <file>]"},
 		{"receiver rotate with an extra argument", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "rotate", "--key", "extra"}, stderr, stderr)
-		}, "usage: wherry receiver rotate --key [--config-file <file>]"},
+		}, "usage: wherry receiver rotate --key [--format json|yaml] [--config-file <file>]"},
 		{"receiver run with the removed rotation flag", func(stderr *bytes.Buffer) error {
 			return run([]string{"receiver", "run", "--rotate-key"}, stderr, stderr)
 		}, "flag provided but not defined: -rotate-key"},

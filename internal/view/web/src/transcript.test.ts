@@ -63,7 +63,7 @@ describe('the transcript cursor', () => {
     const c = take(initial(), caps, 'tail').state;
     expect(c.truncated).toEqual(['transcript_bytes', 'response_bytes']);
     expect(c.evicted).toBe(1);
-    expect(stateText(c, true)).toBe('Transcript cut · following');
+    expect(stateText(c, true)).toBe('transcript cut · following');
     expect(follow(c)).toEqual({ from: 48, limit: 1000 });
   });
 

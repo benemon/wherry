@@ -311,8 +311,7 @@ type rotatedTask struct {
 	Appended    string   `json:"appended"`
 }
 
-// poolRotated is what rotate --pool prints: the suspect keys, the oldest retained task and its age at now, and every
-// retained task wrapped to a suspect key.
+// poolRotated is what rotate --pool prints.
 type poolRotated struct {
 	Pool          string        `json:"pool"`
 	Action        string        `json:"action"`
@@ -361,7 +360,7 @@ func writePoolRotated(stdout, stderr io.Writer, rotated poolRotated) error {
 	return writeWarnings(stderr, rotated.Warnings)
 }
 
-// hostBundled is what rotate --storage and revoke print: the host's bundle and the host init that installs it.
+// hostBundled is what rotate --storage and revoke print.
 type hostBundled struct {
 	Tenant   string   `json:"tenant"`
 	Host     string   `json:"host"`
@@ -427,8 +426,7 @@ func writeRequestsApproved(stdout, stderr io.Writer, approved requestsApproved) 
 	return nil
 }
 
-// storageRecorded is what storage --tenant prints: the file holding the pair and the rotation that refreshes each live
-// host's bundle with it.
+// storageRecorded is what storage --tenant prints.
 type storageRecorded struct {
 	Tenant  string `json:"tenant"`
 	Storage string `json:"storage"`

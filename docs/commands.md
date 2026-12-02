@@ -1460,7 +1460,7 @@ the line [`suspend`](#wherry-operator-suspend) shows.
 ### `wherry receiver rotate`
 
 ```sh
-wherry receiver rotate --key [--config-file <file>] [--format json|yaml]
+wherry receiver rotate --key [--format json|yaml] [--config-file <file>]
 ```
 
 Replaces the receiver's signing key while the receiver is stopped. It reads

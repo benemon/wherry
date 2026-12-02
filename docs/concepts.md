@@ -483,5 +483,5 @@ CLI's text print them lower-cased, and `--format json` keeps the enum.
 | following | the transcript of a run not yet ended, asked again for later lines | the operator view |
 | Loading | the view is reading its history from Kafka | the operator view |
 | Run histories cut, Run history cut | a cap cut the retained facts of runs, or of this run | the view's bounds `run_*` |
-| Transcripts cut, Transcript cut | a transcript bound cut a page, in total or of this transcript | the view's bounds `transcript_*` |
+| Transcripts cut, transcript cut | a transcript bound cut a page, in total or of this transcript | the view's bounds `transcript_*` |
 | Traces cut, Trace cut | a trace bound cut a scan, in total or of this trace | the view's bounds `trace_*` |

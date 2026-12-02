@@ -185,7 +185,7 @@ func readReceiverLocalConfig(path string) (receiverLocalConfig, *x509.CertPool, 
 
 func runReceiver(args []string, stdout, stderr io.Writer) (err error) {
 	const usage = "usage: wherry receiver <run|rotate --key> [--config-file <file>]"
-	const rotateUsage = "usage: wherry receiver rotate --key [--config-file <file>] [--format json|yaml]"
+	const rotateUsage = "usage: wherry receiver rotate --key [--format json|yaml] [--config-file <file>]"
 	if len(args) == 1 && slices.Contains([]string{"-h", "-help", "--help"}, args[0]) {
 		fmt.Fprintln(stderr, usage)
 		return flag.ErrHelp

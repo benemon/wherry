@@ -485,9 +485,7 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, format s
 	return nil
 }
 
-// hostInitialised is what host init prints: the host key registered, the configuration, the credential request a new
-// enrolment sent, each entitled agent's credentials and the git hosts and pool storage the configuration has no source
-// for.
+// hostInitialised is what host init prints.
 type hostInitialised struct {
 	KeyID         string          `json:"key_id"`
 	KeyAction     string          `json:"key_action"`
