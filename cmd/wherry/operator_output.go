@@ -534,7 +534,7 @@ func lockWaitWarning(holder *operatorLockHolder) (string, []hint) {
 	}
 	fact := fmt.Sprintf("operator.lock held by %q (pid %d on %s)", holder.Command, holder.PID, holder.Host)
 	if holder.Verb == "revoke" || holder.Verb == "remove" {
-		return fact, []hint{{Command: fmt.Sprintf("kill -INT %d", holder.PID), Where: holder.Host}, {Command: holder.Command}}
+		return fact + " interrupt=safe", []hint{{Command: fmt.Sprintf("kill -INT %d", holder.PID), Where: holder.Host}, {Command: holder.Command}}
 	}
-	return fact, nil
+	return fact + " interrupt=unsafe", nil
 }

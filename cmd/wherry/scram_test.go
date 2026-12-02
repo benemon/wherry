@@ -560,11 +560,11 @@ func TestOperatorLockOrdersTheCommandsBetweenProcesses(t *testing.T) {
 		args   []string
 		line   string
 	}{
-		{"approve", []string{"approve", id}, ")\n"},
-		{"revoke", []string{"reject", id}, ")\n  next: kill -INT "},
-		{"remove", []string{"revoke", "--tenant", "tenant-a", "--host", "host-b"}, ")\n  next: kill -INT "},
-		{"approve", []string{"remove", "--host", "host-b", "--tenant", "tenant-a"}, ")\n"},
-		{"approve", []string{"remove", "--tenant", "tenant-a"}, ")\n"},
+		{"approve", []string{"approve", id}, ") interrupt=unsafe\n"},
+		{"revoke", []string{"reject", id}, ") interrupt=safe\n  next: kill -INT "},
+		{"remove", []string{"revoke", "--tenant", "tenant-a", "--host", "host-b"}, ") interrupt=safe\n  next: kill -INT "},
+		{"approve", []string{"remove", "--host", "host-b", "--tenant", "tenant-a"}, ") interrupt=unsafe\n"},
+		{"approve", []string{"remove", "--tenant", "tenant-a"}, ") interrupt=unsafe\n"},
 	} {
 		holder := lockHolder(t, test.holder)
 		records := len(e.state().Hosts) + len(e.state().Decisions)

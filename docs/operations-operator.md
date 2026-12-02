@@ -84,7 +84,7 @@ holds every bundle ([Security](security.md#the-operator-working-directory)).
 To rotate `wherry.operator`'s password, run `init` again with the super
 user. Commands then use the new password. A re-run also creates any trace
 topic the install lacks and grants `wherry.operator` `Describe` on the pool
-groups, which an install set up before them needs once. When every operator command fails
+groups. When every operator command fails
 to log in, an interrupted `init` left `operator.password` behind the
 broker's: run `init` again with the Kafka super user.
 
@@ -100,7 +100,7 @@ For a `revoke` or `remove` holder it adds the commands that let you go first:
 interrupt the holder, then run it again after your command:
 
 ```text
-Warning: operator.lock held by "wherry operator revoke --tenant ben --host work" (pid 12 on mbp)
+Warning: operator.lock held by "wherry operator revoke --tenant ben --host work" (pid 12 on mbp) interrupt=safe
   next: kill -INT 12 (on the mbp)
   next: wherry operator revoke --tenant ben --host work
 ```
@@ -108,7 +108,7 @@ Warning: operator.lock held by "wherry operator revoke --tenant ben --host work"
 For any other holder it prints the line alone:
 
 ```text
-Warning: operator.lock held by "wherry operator approve" (pid 12 on mbp)
+Warning: operator.lock held by "wherry operator approve" (pid 12 on mbp) interrupt=unsafe
 ```
 
 Interrupt only a `revoke` or a `remove`, which you run again

@@ -279,8 +279,8 @@ func TestLockWaitWarning(t *testing.T) {
 	warn(&operatorLockHolder{Command: "wherry operator approve", Verb: "approve", PID: 12, Host: "mbp"})
 	warn(&operatorLockHolder{Command: "wherry operator revoke --tenant ben --host work", Verb: "revoke", PID: 12, Host: "mbp"})
 	warn(nil)
-	want := `Warning: operator.lock held by "wherry operator approve" (pid 12 on mbp)
-Warning: operator.lock held by "wherry operator revoke --tenant ben --host work" (pid 12 on mbp)
+	want := `Warning: operator.lock held by "wherry operator approve" (pid 12 on mbp) interrupt=unsafe
+Warning: operator.lock held by "wherry operator revoke --tenant ben --host work" (pid 12 on mbp) interrupt=safe
   next: kill -INT 12 (on the mbp)
   next: wherry operator revoke --tenant ben --host work
 Warning: operator.lock held by another operator command
