@@ -50,7 +50,7 @@ func TestWaitPrintsTheWholeReply(t *testing.T) {
 	}{
 		{name: "whole", chunks: reply, stdout: reply},
 		{name: "cut", chunks: reply, stdout: reply, cut: true, stderr: "Warning: reply cut at the pool's limit\n"},
-		{name: "rejected", chunks: reply[:wire.OutputChunk] + " the END", stdout: reply[:wire.MaxText], stderr: "Warning: reply rejected by this host: size or hash mismatch; printed its preview\n"},
+		{name: "rejected", chunks: reply[:wire.OutputChunk] + " the END", stdout: reply[:wire.MaxText], stderr: "Warning: reply rejected by this host: size or hash mismatch\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			b, runID := replyRun(t, reply, test.chunks, reply, test.cut)

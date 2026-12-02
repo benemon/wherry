@@ -280,7 +280,7 @@ func writeReply(stdout, stderr io.Writer, reply waitReply, notes waitNotes) erro
 	switch {
 	case reply.Reply == nil:
 	case reply.Reply.Rejected != "":
-		writeWarning(stderr, "reply rejected by this host: "+reply.Reply.Rejected+"; printed its preview", nil)
+		writeWarning(stderr, "reply rejected by this host: "+reply.Reply.Rejected, nil)
 	case reply.Reply.Cut:
 		writeWarning(stderr, "reply cut at the pool's limit", nil)
 	}

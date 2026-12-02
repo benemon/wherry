@@ -463,7 +463,10 @@ func hostInit(ctx context.Context, path, bundle string, caCert *string, format s
 		}
 	}
 	if len(pools) == 0 {
-		if err = writeWarning(prompts, "this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>", nil); err != nil {
+		// Init connected with the bundle, so its principal is wherry.tnt.<tenant>.<host>.
+		tenant, _, _ := strings.Cut(strings.TrimPrefix(installed.Principal, strings.TrimSuffix(operator.TenantPrincipal("", ""), ".")), ".")
+		next := []hint{{Command: "wherry operator allow --tenant " + tenant + " --pool <pool>", Where: "operator"}, {Command: "wherry host init"}}
+		if err = writeWarning(prompts, "tenant="+tenant+" entitled to no pool", next); err != nil {
 			return err
 		}
 	}

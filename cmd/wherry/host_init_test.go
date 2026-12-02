@@ -213,7 +213,10 @@ func TestHostInitWithoutAnEntitlement(t *testing.T) {
 	if _, err := operator.ReadBundle(filepath.Join(h.dir, "bundle.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(prompts, "Warning: this host's tenant is entitled to no pool yet; run wherry host init again once the operator runs allow --tenant <tenant> --pool <pool>") {
+	want := "Warning: tenant=tenant-a entitled to no pool\n" +
+		"  next: wherry operator allow --tenant tenant-a --pool <pool> (on the operator)\n" +
+		"  next: wherry host init\n"
+	if !strings.Contains(prompts, want) {
 		t.Fatalf("init printed\n%s\nwant it told to run again once entitled", prompts)
 	}
 }

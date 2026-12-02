@@ -1216,7 +1216,7 @@ non-zero. An error the broker returns for the user is printed alone, and
 changed nothing. A timeout, a lost connection or an interrupt prints:
 
 ```text
-Error: request=<id> still approving; the broker may still apply it
+Error: request=<id> still approving error="<broker error>"
   next: wherry operator approve <id>
   alt: wherry operator revoke --tenant <tenant> --host <host>
 ```
@@ -1791,10 +1791,13 @@ for existing files, with references to sources, never values. A re-run
 keeps existing entries and asks only for missing settings. When standard
 input or standard error is not a terminal, or with `TERM=dumb`, init asks
 nothing and prints the same result; S3 storage is listed missing only when
-the bundle carries no pair. With no entitlement it prints
-`Warning: this host's tenant is entitled to no pool yet; run wherry host init
-again once the operator runs allow --tenant <tenant> --pool <pool>` on
-standard error.
+the bundle carries no pair. With no entitlement it prints on standard error:
+
+```text
+Warning: tenant=tenant-a entitled to no pool
+  next: wherry operator allow --tenant tenant-a --pool <pool> (on the operator)
+  next: wherry host init
+```
 
 `--format json` prints the result as one object, its shape unstable until
 the [stability line](#conventions) lists it:
@@ -2433,8 +2436,9 @@ verified bytes print whole in place of the preview the message carries, and
 `result` writes no file of it. Standard error then says
 `Warning: reply cut at the pool's limit` when the reply was longer than the
 pool's `reply_limit`, or
-`Warning: reply rejected by this host: <reason>; printed its preview` when the chunks
-do not verify, with a reason as for an output.
+`Warning: reply rejected by this host: <reason>` when the chunks
+do not verify, with a reason as for an output. The preview the message
+carries then prints in their place.
 
 `result` writes each output that [verifies](a2a-extension-v1.md#inputs-and-outputs)
 against the result, at its relative path beneath the outputs directory, and

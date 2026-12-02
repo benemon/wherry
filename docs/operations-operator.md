@@ -96,16 +96,23 @@ exclusive lock on `operator.lock` in the working directory before their first
 read, and hold it until they exit, their waits included. The file is never
 removed, and `operator init` adds it to `.gitignore`. A command that finds the
 lock held waits for it with no timeout. It prints the command that holds the
-lock once on standard error, followed by what you may do about it. It prints
-this as text whatever `--format` says:
+lock once on standard error. It prints this as text whatever `--format` says.
+For a `revoke` or `remove` holder it adds the commands that let you go first:
+interrupt the holder, then run it again after your command:
 
 ```text
-Warning: operator.lock held by "<command>" (pid <n> on <host>); to go first, interrupt it and run it again afterwards
-Warning: operator.lock held by "<command>" (pid <n> on <host>); do not interrupt it
+Warning: operator.lock held by "wherry operator revoke --tenant ben --host work" (pid 12 on mbp)
+  next: kill -INT 12 (on the mbp)
+  next: wherry operator revoke --tenant ben --host work
 ```
 
-The first line is for a `revoke` or `remove` holder, the second for any
-other. Interrupt only a `revoke` or a `remove`, which you run again
+For any other holder it prints the line alone:
+
+```text
+Warning: operator.lock held by "wherry operator approve" (pid 12 on mbp)
+```
+
+Interrupt only a `revoke` or a `remove`, which you run again
 afterwards, and never an `approve`, which you leave to finish: an
 interrupted `approve` can leave its upsert on its way to the broker
 ([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)).
@@ -721,7 +728,7 @@ requests. What to do depends on what it printed:
 
 | Output | Meaning | Next step |
 | --- | --- | --- |
-| `Error: request=<id> still approving; the broker may still apply it`, with `next:` approve again and `alt:` revoke the host | The credential update timed out, lost its connection or was interrupted. The broker may still apply it, at any time ([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)). | Run `approve` again before anything else for that host: the next pass sets the same password and records the decision. If the host is in doubt, revoke its password. |
+| `Error: request=<id> still approving error="<broker error>"`, with `next:` approve again and `alt:` revoke the host | The credential update timed out, lost its connection or was interrupted. The broker may still apply it, at any time ([An upsert the broker makes later](security.md#an-upsert-the-broker-makes-later)). | Run `approve` again before anything else for that host: the next pass sets the same password and records the decision. If the host is in doubt, revoke its password. |
 | an error alone | The update was refused, or applied without its decision being recorded. The approval stays open. | Fix the cause and run `approve` again. An approval no pass can finish is closed by [`revoke`](#revoke-a-host-s-password). |
 | an error, then `next: wherry operator revoke --tenant <tenant> --host <host>` | The decision record was refused: a `revoke` or `remove --host` of the host ran from another copy of the operator directory meanwhile ([The operator lock](security.md#the-operator-lock)). | Run `revoke` for the host again, or `remove --host` again for a host being removed. |
 

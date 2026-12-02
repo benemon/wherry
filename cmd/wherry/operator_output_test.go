@@ -121,11 +121,11 @@ func TestOperatorShapes(t *testing.T) {
 	for _, test := range []shape{
 		{"approve", approved, func(stdout, stderr *bytes.Buffer) error { return writeRequestsApproved(stdout, stderr, approved) },
 			"request=3f9c tenant=ben host=work approved\nrequest=77aa tenant=ben host=old expired\n",
-			"Error: request=9e8f still approving; the broker may still apply it\n  next: wherry operator approve 9e8f\n  alt: wherry operator revoke --tenant ben --host mbp\n",
+			"Error: request=9e8f still approving error=\"timed out\"\n  next: wherry operator approve 9e8f\n  alt: wherry operator revoke --tenant ben --host mbp\n",
 			map[string]any{"requests": []any{
 				map[string]any{"request": "3f9c", "tenant": "ben", "host": "work", "action": "approved"},
 				map[string]any{"request": "77aa", "tenant": "ben", "host": "old", "action": "expired"},
-				map[string]any{"request": "9e8f", "tenant": "ben", "host": "mbp", "error": "request=9e8f still approving; the broker may still apply it",
+				map[string]any{"request": "9e8f", "tenant": "ben", "host": "mbp", "error": "request=9e8f still approving error=\"timed out\"",
 					"next": []any{map[string]any{"command": "wherry operator approve 9e8f"}}, "alt": []any{map[string]any{"command": "wherry operator revoke --tenant ben --host mbp"}}},
 			}}},
 		{"check", report, func(stdout, stderr *bytes.Buffer) error { return writeChecked(stdout, stderr, report) },
@@ -257,17 +257,23 @@ func TestReceiverDocIsADocsPage(t *testing.T) {
 	}
 }
 
-// Waiting for operator.lock is one Warning: line naming the holder, which an approve's says not to interrupt.
+// Waiting for operator.lock is one Warning: line naming the holder, with how to go first only for a revoke or remove.
 func TestLockWaitWarning(t *testing.T) {
-	holder := &operatorLockHolder{Command: "wherry operator approve", Verb: "approve", PID: 12, Host: "mbp"}
-	if got := lockWaitWarning(holder); got != `operator.lock held by "wherry operator approve" (pid 12 on mbp); do not interrupt it` {
-		t.Errorf("approve holder: %s", got)
+	var out strings.Builder
+	warn := func(holder *operatorLockHolder) {
+		fact, next := lockWaitWarning(holder)
+		writeWarning(&out, fact, next)
 	}
-	holder.Command, holder.Verb = "wherry operator revoke --tenant ben --host work", "revoke"
-	if got := lockWaitWarning(holder); !strings.HasSuffix(got, "; to go first, interrupt it and run it again afterwards") {
-		t.Errorf("revoke holder: %s", got)
-	}
-	if got := lockWaitWarning(nil); got != "operator.lock held by another operator command" {
-		t.Errorf("unreadable holder: %s", got)
+	warn(&operatorLockHolder{Command: "wherry operator approve", Verb: "approve", PID: 12, Host: "mbp"})
+	warn(&operatorLockHolder{Command: "wherry operator revoke --tenant ben --host work", Verb: "revoke", PID: 12, Host: "mbp"})
+	warn(nil)
+	want := `Warning: operator.lock held by "wherry operator approve" (pid 12 on mbp)
+Warning: operator.lock held by "wherry operator revoke --tenant ben --host work" (pid 12 on mbp)
+  next: kill -INT 12 (on the mbp)
+  next: wherry operator revoke --tenant ben --host work
+Warning: operator.lock held by another operator command
+`
+	if out.String() != want {
+		t.Errorf("printed\n%s\nwant\n%s", out.String(), want)
 	}
 }

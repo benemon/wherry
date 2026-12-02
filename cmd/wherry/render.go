@@ -36,8 +36,8 @@ func (e formatErr) Error() string { return e.err.Error() }
 
 func (e formatErr) Unwrap() error { return e.err }
 
-// hint is a command that follows an action, error or warning: where it runs when not where the user is, host or
-// receiver.
+// hint is a command that follows an action, error or warning: where it runs when not where the user is, operator,
+// host or receiver.
 type hint struct {
 	Command string `json:"command"`
 	Where   string `json:"where,omitempty"`
