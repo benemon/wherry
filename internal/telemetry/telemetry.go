@@ -159,7 +159,7 @@ func New(ctx context.Context, role string, names Names, opts []kgo.Opt, logger *
 	}
 	// The resource is the role's identity and the SDK's own attributes alone: no environment, host or process detector.
 	attrs := append(serviceOf(role, names), semconv.ServiceNamespace(role))
-	res, err := resource.New(ctx, resource.WithSchemaURL(semconv.SchemaURL), resource.WithTelemetrySDK(), resource.WithAttributes(attrs...))
+	res, err := resource.New(ctx, resource.WithTelemetrySDK(), resource.WithAttributes(attrs...))
 	if err != nil {
 		return nil, err
 	}
