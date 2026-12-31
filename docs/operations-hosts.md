@@ -525,29 +525,54 @@ Prerequisites: `wherry` on the harness's `PATH`, and the client
 configuration, bundle, host key and credential files readable by the
 harness user.
 
-1. Install the plugin. In Claude Code, add this repository as a
-   marketplace and install the plugin from it, as
-   [Claude Code's plugin documentation](https://docs.anthropic.com/en/docs/claude-code/plugins)
-   describes:
+### Codex
 
-   ```sh
-   claude plugin marketplace add benemon/wherry
-   claude plugin install wherry@wherry
-   ```
+Add the [marketplace](https://developers.openai.com/codex/plugins/build/)
+and install the plugin with the Codex CLI.
 
-   Another harness installs `plugins/wherry` through its own plugin
-   mechanism.
-2. Check the connection with the `receivers` tool, which lists the
-   receivers the tenant may use.
+```sh
+codex plugin marketplace add benemon/wherry
+codex plugin add wherry@wherry
+```
 
-The packaged `plugins/wherry/mcp.json` starts `wherry host mcp` with the default
-configuration path, or the path `WHERRY_CONFIG` names in the harness's
-environment. For a configuration elsewhere, set `WHERRY_CONFIG` there, keep
-it at the default path or link the default path to it, or register a server of your own that runs
-`wherry host mcp --config-file <file>` and disable the packaged one, for example with
-[`claude mcp add wherry -- wherry host mcp --config-file <file>`](https://docs.anthropic.com/en/docs/claude-code/mcp)
-in Claude Code. A plugin update replaces the packaged `mcp.json`, so edits to it
-do not last.
+For a local checkout, replace the first command with
+`codex plugin marketplace add /path/to/wherry`. Check the installation with
+`codex plugin list --marketplace wherry` and `codex mcp get wherry`.
+Start a new session and ask `$wherry:wherry` to list receivers and available
+profiles. This checks the connection without submitting a task.
+
+The packaged server reads the default host configuration. Codex can filter
+the environment it passes to stdio servers. For a different configuration,
+register an override under the same server name. Check for an existing
+override before replacing it.
+
+```sh
+codex mcp add wherry -- wherry host mcp --config-file /absolute/path/to/config.yaml
+```
+
+Use `codex mcp remove wherry` to remove that override and return to the
+packaged server. Restart the session after changing the configuration.
+
+### Claude Code
+
+Add this repository as a [marketplace](https://docs.anthropic.com/en/docs/claude-code/plugins)
+and install the plugin.
+
+```sh
+claude plugin marketplace add benemon/wherry
+claude plugin install wherry@wherry
+```
+
+Check the connection with `receivers`. For a different configuration,
+set `WHERRY_CONFIG` in the server environment or disable the packaged
+server and [register your own](https://docs.anthropic.com/en/docs/claude-code/mcp)
+with `claude mcp add wherry -- wherry host mcp --config-file <file>`.
+
+### Shared server and skill
+
+The packaged `plugins/wherry/mcp.json` starts `wherry host mcp`. The server
+reads the path in its own `WHERRY_CONFIG` environment variable when set,
+otherwise the default path. A plugin update replaces the packaged file.
 
 The server sends an input, or reads a `prompt` given as `@<file>`, only from beneath its input
 roots: the client configuration's `input_roots`, or its working directory
@@ -557,6 +582,7 @@ can send to remote agents; list only directories meant for that.
 `plugins/wherry` packages the server with the `wherry` Agent Skill:
 
 - `plugin.json`, `mcp.json` and `skills/` form an Agent Plugins 1.0 bundle.
+- The repository's `.agents/plugins/marketplace.json` lists that bundle for Codex.
 - `.claude-plugin/plugin.json` is the Claude Code manifest for the same
   skill and server, and the repository's `.claude-plugin/marketplace.json`
   lists it as the `wherry` marketplace.
