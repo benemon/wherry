@@ -1,7 +1,20 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "wherry",
+  "version": "0.1.0",
+  "author": { "name": "Benjamin Holmes" },
   "description": "Run subagent tasks on other compute through wherry and collect their results.",
   "repository": "https://github.com/benemon/wherry",
-  "keywords": ["subagents", "delegation", "mcp"]
+  "keywords": ["subagents", "delegation", "mcp"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Wherry",
+        "shortDescription": "Delegate tasks to remote agents and collect their results.",
+        "developerName": "Benjamin Holmes",
+        "category": "Developer Tools",
+        "defaultPrompt": "List the Wherry receivers and show which profiles have capacity. Do not submit a task."
+      }
+    }
+  }
 }

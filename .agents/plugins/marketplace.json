@@ -1,0 +1,20 @@
+{
+  "name": "wherry",
+  "interface": {
+    "displayName": "Wherry"
+  },
+  "plugins": [
+    {
+      "name": "wherry",
+      "source": {
+        "source": "local",
+        "path": "./plugins/wherry"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
