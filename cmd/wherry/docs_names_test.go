@@ -174,6 +174,38 @@ func TestMCPDocumentedNames(t *testing.T) {
 	docEqual(t, "error codes", listed, slices.Compact(slices.Sorted(slices.Values(codes))))
 }
 
+func TestCodexMarketplace(t *testing.T) {
+	var market struct {
+		Name    string `json:"name"`
+		Plugins []struct {
+			Name   string `json:"name"`
+			Source struct {
+				Source string `json:"source"`
+				Path   string `json:"path"`
+			} `json:"source"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal([]byte(docRead(t, "../../.agents/plugins/marketplace.json")), &market); err != nil {
+		t.Fatal(err)
+	}
+	var plugin struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(docRead(t, "../../plugins/wherry/plugin.json")), &plugin); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range market.Plugins {
+		if entry.Name == plugin.Name && entry.Source.Source == "local" && entry.Source.Path == "./plugins/wherry" {
+			want := "codex plugin add " + entry.Name + "@" + market.Name
+			if !slices.Contains(strings.Split(docRead(t, "../../docs/operations-hosts.md"), "\n"), want) {
+				t.Errorf("operations-hosts.md lacks %q", want)
+			}
+			return
+		}
+	}
+	t.Fatalf("Codex marketplace does not list %q from ./plugins/wherry", plugin.Name)
+}
+
 func TestAgentDocumentedNames(t *testing.T) {
 	_, list, ok := strings.Cut(docRead(t, "../../plugins/AGENTS.snippet.md"), "its tools do the\nsame: ")
 	if !ok {
